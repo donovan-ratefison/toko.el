@@ -330,6 +330,7 @@ An empty new card goes with its last placement."
         (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
           (let ((live (tahiry-send-to-agent (rary-node q) "fake")))
             (should (eq (rary-node-format (rary-node live)) 'live))
+            (should (string-prefix-p "[running] fake" (rary-node-title (rary-node live))))
             (should (cl-find-if (lambda (e) (and (eq (rary-edge-kind e) 'flow)
                                                  (equal (rary-edge-from e) q)))
                                 (rary-node-edges live)))
@@ -370,7 +371,7 @@ An empty new card goes with its last placement."
                      (lambda () (not (process-live-p (plist-get run :process))))))
             (accept-process-output nil 0.2)
             (should (rary-node live))
-            (should (string-match-p "failed, exit 3" (buffer-name (plist-get run :out))))
+            (should (string-prefix-p "[failed, exit 3] fake" (rary-node-title (rary-node live))))
             (should (string-match-p "model is not available"
                                     (with-current-buffer (plist-get run :out) (buffer-string))))
             (should (tahiry-agent--buttons (rary-node live)))
@@ -394,6 +395,16 @@ An empty new card goes with its last placement."
         (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
           (should-error (tahiry-send-to-agent (rary-node q) "fake") :type 'user-error)
           (should (= (length (rary-nodes)) 1)))))))
+
+(ert-deftest tahiry-test-action-bar-and-assets ()
+  "Send and Tags replace Copy and Duplicate on a card; images go to assets/."
+  (tahiry-test--with-db
+    (pcase-let ((`(,buf ,q) (tahiry-test--agent-board)))
+      (with-current-buffer buf
+        (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node q)))
+                       '(edit tahiry-send tahiry-tags image color delete)))
+        (should (equal (rary-image-directory)
+                       (file-name-as-directory (expand-file-name "assets" tahiry-directory))))))))
 
 (provide 'tahiry-test)
 ;;; tahiry-test.el ends here

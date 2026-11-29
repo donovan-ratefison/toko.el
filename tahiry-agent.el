@@ -108,7 +108,7 @@ Return the ID of the live node."
     (unless (executable-find (car command))
       (user-error "The program %s is not on the PATH" (car command)))
     (tahiry-agent--confirm command dir)
-    (let* ((out (generate-new-buffer (format "%s: running" agent)))
+    (let* ((out (generate-new-buffer agent))
            (err (generate-new-buffer (format " *tahiry %s stderr*" agent)))
            (board (current-buffer))
            (proc (let ((default-directory dir))
@@ -120,6 +120,7 @@ Return the ID of the live node."
                                      (rary-node-y node) 440 240)))
            (live (let ((rary-inhibit-undo t))
                    (rary-live-add-buffer out (car spot) (cadr spot)))))
+      (rary-live-set-status live "running")
       (with-current-buffer out
         (insert (propertize (format "%s in %s\nWaiting for the answer...\n"
                                     (mapconcat #'identity command " ")
@@ -208,13 +209,13 @@ Return the ID of the live node."
       (accept-process-output errproc 0.1))
     (when (buffer-live-p out)
       (with-current-buffer out
-        (rename-buffer (format "%s: failed, exit %s" (plist-get run :agent) code) t)
         (goto-char (point-max))
         (when (buffer-live-p err)
           (insert (with-current-buffer err (buffer-string))))
         (insert (propertize (format "\n[failed, exit %s] Right click > Run again.\n" code)
                             'face 'error))))
     (when (rary-node live)
+      (rary-live-set-status live (format "failed, exit %s" code))
       (dolist (edge (rary-node-edges live))
         (let ((rary-inhibit-undo t))
           (rary-update-edge (rary-edge-id edge) :kind 'dashed))))

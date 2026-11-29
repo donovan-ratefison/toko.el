@@ -36,8 +36,7 @@
 (require 'xml)
 (require 'crm)
 
-(defvar rary-image--temp)
-(declare-function rary-image--kill "rary-image" ())
+(defvar rary-image-assets-directory)
 
 (defgroup tahiry nil
   "Card workspace on rary boards."
@@ -634,21 +633,11 @@ back to it.  Keys of rary boards work, and:
                                             rary-format-functions)
               tahiry--dirty-nodes (make-hash-table :test #'equal)
               tahiry--dirty-edges (make-hash-table :test #'equal))
-  ;; ponytail: rary has no public setter for the assets directory of a
-  ;; board without a file.  The images of the cards go to assets/ of
-  ;; `tahiry-directory', and the kill of the board must not delete them.
-  (setq-local rary-image--temp (file-name-as-directory (expand-file-name "assets" tahiry-directory)))
-  (make-directory rary-image--temp t)
+  ;; The images of the cards go to assets/ of `tahiry-directory'.
+  (setq-local rary-image-assets-directory
+              (file-name-as-directory (expand-file-name "assets" tahiry-directory)))
   (add-hook 'kill-buffer-hook #'tahiry--killed nil t)
   (add-hook 'rary-context-menu-functions #'tahiry--context-menu 95 t))
-
-(defun tahiry--keep-assets ()
-  "Keep the images when the board buffer goes.
-`rary-mode-hook' adds a kill function that deletes a temporary assets
-directory; `tahiry-board-mode-hook' runs after it."
-  (remove-hook 'kill-buffer-hook #'rary-image--kill t))
-
-(add-hook 'tahiry-board-mode-hook #'tahiry--keep-assets)
 
 (defun tahiry-open-board (board)
   "Show board BOARD (an ID) in the selected window and return its buffer."
@@ -663,9 +652,6 @@ directory; `tahiry-board-mode-hook' runs after it."
                    buf))))
     (tahiry--exec "UPDATE boards SET opened = ? WHERE id = ?" (list (float-time) board))
     (pop-to-buffer-same-window buf)
-    ;; A board that was hidden can miss a draw (a theme change): draw it.
-    (with-current-buffer buf
-      (rary-redraw))
     (unless (nth 1 (tahiry--board-row board))
       ;; No saved view: fit the cards to the window, once it has its size.
       (redisplay)
@@ -674,18 +660,8 @@ directory; `tahiry-board-mode-hook' runs after it."
 
 (defun tahiry--fit-view ()
   "Show all nodes of the board, at a zoom of 1.25 at most."
-  (when-let* ((nodes (rary-nodes))
-              (win (get-buffer-window (current-buffer))))
-    ;; ponytail: logical pixels of the window; a HiDPI scale is not counted.
-    (let* ((x0 (apply #'min (mapcar #'rary-node-x nodes)))
-           (y0 (apply #'min (mapcar #'rary-node-y nodes)))
-           (x1 (apply #'max (mapcar (lambda (n) (+ (rary-node-x n) (rary-node-w n))) nodes)))
-           (y1 (apply #'max (mapcar (lambda (n) (+ (rary-node-y n) (rary-node-h n))) nodes)))
-           (w (window-body-width win t))
-           (h (window-body-height win t))
-           (zoom (max 0.1 (min 1.25 (/ (- w 96.0) (- x1 x0)) (/ (- h 96.0) (- y1 y0))))))
-      (rary-set-view (- (/ (+ x0 x1) 2.0) (/ w 2.0 zoom)) (- (/ (+ y0 y1) 2.0) (/ h 2.0 zoom))
-                     zoom))))
+  (when (rary-nodes)
+    (apply #'rary-set-view (rary-fit-target 48 1.25))))
 
 (defun tahiry--current-board ()
   "Return the board buffer of the selected window, else the last used one, or nil."
@@ -886,22 +862,18 @@ This is in `rary-context-menu-functions' of a board of tahiry."
                 :run (lambda (id) (rary-select (list id))
                        (call-interactively #'tahiry-set-tags))))))
 
-(defun tahiry--bar-buttons (orig node)
-  "Call ORIG, the button function of rary, for NODE.
-On a card of tahiry, put Send and Tags after Edit, in place of Copy and
-Duplicate: a bar has 6 buttons at most, and rary gives 6 to a card."
+(defun tahiry--bar-buttons (node buttons)
+  "Return the action bar BUTTONS of NODE for a board of tahiry.
+On a card, put Send and Tags after Edit, in place of Copy and
+Duplicate: a bar has 6 buttons at most, and rary gives 6 to a card.
+This is in `rary-node-actions-filter-functions'."
   (if (not (and tahiry--board (tahiry--node-card node)))
-      (funcall orig node)
+      buttons
     (let ((own (cl-remove-if (lambda (b) (memq (plist-get b :key) '(copy duplicate)))
-                             (let ((rary-node-actions-functions nil))
-                               (funcall orig node)))))
-      (ntake 6 (cons (car own) (append (tahiry--card-buttons node) (cdr own)))))))
+                             buttons)))
+      (cons (car own) (append (tahiry--card-buttons node) (cdr own))))))
 
-;; ponytail: rary cuts the buttons of `rary-node-actions-functions' when
-;; its own 6 buttons fill the bar, and has no public way to drop one.
-;; This advice on a private function is the gap; see the README.
-(with-eval-after-load 'rary-actions
-  (advice-add 'rary-actions--buttons :around #'tahiry--bar-buttons))
+(add-hook 'rary-node-actions-filter-functions #'tahiry--bar-buttons)
 
 ;;; Find
 

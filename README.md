@@ -123,7 +123,7 @@ agent with the card text as the prompt: the title, an empty line, then
 the text.
 
 1. A live node of rary shows the output next to the card, with a `flow`
-   edge. Its title is the state: `claude: running`.
+   edge. Its title starts with the state: `[running] claude`.
 2. When the program exits with 0, its standard output becomes a new
    card "Answer: TITLE" (Markdown, `tahiry-agent-answer-format`), at
    the place of the live node, with an edge from the question card. The
@@ -185,11 +185,9 @@ Safety rules:
 - The z-order of all nodes of a board is written at each save.
 - `tahiry-find` reads the titles of all cards that are not archived.
 - There is no import from Toko or from other tools.
-- rary cuts the action bar at 6 buttons, and gives 6 to a card. tahiry
-  replaces Copy and Duplicate by Send and Tags with an advice on a
-  private function of rary (`rary-actions--buttons`). The assets
-  directory of a board also uses a private variable of rary
-  (`rary-image--temp`).
+- A bar has 6 buttons at most, and rary gives 6 to a card: on a card,
+  Send and Tags take the place of Copy and Duplicate (`M-w` and `d`
+  still work).
 - Only GNU/Linux was tested.
 
 ## License
