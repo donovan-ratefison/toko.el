@@ -1,0 +1,47 @@
+EMACS ?= /home/donovan/apps/emacs-canvas/bin/emacs
+RARY ?= /home/donovan/dev/rary
+THEME ?= modus-operandi
+
+# rary is not compiled in $(RARY).  The rules compile the files of
+# rary that tahiry loads in $(ELC), through links to the sources:
+# nothing is written in $(RARY).  With load-prefer-newer, a newer
+# source wins over an old .elc file.
+ELC = out/elc
+RARY_EL = rary-motion rary rary-fx rary-actions rary-image rary-group rary-text rary-live
+EL = tahiry.el tahiry-library.el tahiry-agent.el tahiry-demo.el
+LOAD = -L . -L $(ELC) -L $(RARY) --eval "(setq load-prefer-newer t)"
+
+# A clean Emacs: no init file, maximized frame without bars, theme $(1).
+clean-emacs = $(EMACS) -Q -mm $(LOAD) \
+  --eval "(setq inhibit-startup-screen t)" \
+  --eval "(progn (tool-bar-mode -1) (menu-bar-mode -1) (scroll-bar-mode -1) (load-theme '$(1) t))"
+
+.PHONY: test elc compile demo check shots video
+
+test:
+	$(EMACS) -Q --batch $(LOAD) -l test/tahiry-test.el -f ert-run-tests-batch-and-exit
+
+# The Lisp files of rary, without its module.
+elc:
+	mkdir -p $(ELC)
+	for f in $(RARY_EL); do ln -sf $(RARY)/$$f.el $(ELC)/$$f.el; done
+	ln -sfn $(RARY)/icons $(ELC)/icons
+	$(EMACS) -Q --batch $(LOAD) -f batch-byte-compile $(foreach f,$(RARY_EL),$(ELC)/$(f).el)
+
+# Compile tahiry with warnings as errors, then delete its .elc files:
+# a stale .elc file never hides a newer .el file.
+compile: elc
+	$(EMACS) -Q --batch $(LOAD) --eval "(setq byte-compile-error-on-warn t)" \
+	  -f batch-byte-compile $(EL) test/tahiry-test.el; \
+	  status=$$?; rm -f *.elc test/*.elc; exit $$status
+
+# A demo database in a new temporary directory: your data does not change.
+demo: elc
+	$(call clean-emacs,$(THEME)) -l tahiry-demo --eval "(run-with-timer 0.5 nil 'tahiry-demo)"
+
+check: compile test
+	! grep -rnP '\x{2014}' --exclude-dir=out --exclude-dir=.git .
+
+# Screenshots and a video of the agent flow on a private X server, in out/.
+shots: elc
+	scripts/shots.sh out $(EMACS) $(LOAD)
