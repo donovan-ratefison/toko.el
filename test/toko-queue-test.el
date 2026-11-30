@@ -13,6 +13,7 @@
 (require 'ert)
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-queue)
+(require 'toko-stack)
 ;; Load it now: a load inside a test replaces the stub of `notifications-notify'.
 (when (featurep 'dbusbind)
   (require 'notifications))
@@ -368,6 +369,194 @@ agent waits 1 second."
       (toko-agent-stop (toko-queue-test--running q2))
       (with-current-buffer runs
         (should-not tabulated-list-entries)))))
+
+;;; The queue survives a restart
+
+(defun toko-queue-test--rows ()
+  "Return the rows of the table queued: (CARD AGENT MODEL EXTRA CARDS), in order."
+  (toko--select "SELECT card, agent, model, extra, cards FROM queued ORDER BY id"))
+
+(defun toko-queue-test--restart (buf)
+  "Act as a restart of Emacs for the board buffer BUF, then open the database.
+No hook runs: the board buffer goes, the processes end, the queue in
+memory is empty and the database closes.  Return the messages of the
+resume, the newest first, after the queued sends came back."
+  (let ((runs (when-let* ((table (buffer-local-value 'toko-agent--runs buf)))
+                (cl-loop for run being the hash-values of table collect run)))
+        (messages nil))
+    (with-current-buffer buf
+      (let ((kill-buffer-hook nil))
+        (kill-buffer buf)))
+    (dolist (run runs)
+      (when (process-live-p (plist-get run :process))
+        (delete-process (plist-get run :process)))
+      (dolist (b (list (plist-get run :view) (plist-get run :out) (plist-get run :err)))
+        (when (buffer-live-p b)
+          (kill-buffer b))))
+    (setq toko-agent--queue nil)
+    (toko-close)
+    (cl-letf (((symbol-function 'message)
+               (lambda (fmt &rest args) (when fmt (push (apply #'format fmt args) messages)))))
+      (toko-db)
+      (should (toko-test--wait (lambda () (cl-find-if (lambda (m) (string-prefix-p "toko: " m))
+                                                      messages)))))
+    messages))
+
+(ert-deftest toko-queue-test-restart ()
+  "A queued send is saved; after a restart it comes back and runs in order."
+  (toko-queue-test--with-agent
+    (let* ((board toko--board)
+           (q2 (toko-queue-test--card "Second card"))
+           (q3 (toko-queue-test--card "Third card"))
+           (q4 (toko-queue-test--card "Fourth card"))
+           (c2 (toko--node-card (rary-node q2)))
+           (c3 (toko--node-card (rary-node q3)))
+           (c4 (toko--node-card (rary-node q4))))
+      (toko-send-to-agent (rary-node q) "fake")
+      (toko-agent-send (rary-node q2) "fake" :model "opus" :extra '("--effort" "high"))
+      ;; A send of two cards keeps its cards.
+      (toko-agent-send (list (rary-node q3) (rary-node q4)) "fake")
+      (should (equal (toko-queue-test--rows)
+                     `((,c2 "fake" "opus" "[\"--effort\",\"high\"]" nil)
+                       (,c3 "fake" nil nil ,(format "[%S,%S]" c3 c4)))))
+      (should (equal (string-trim toko-queue--mode-line) "toko: 1 running, 2 queued"))
+      (let ((messages (toko-queue-test--restart buf)))
+        (should (member "toko: 2 queued sends resumed" messages)))
+      ;; The board is back without a window; the first send runs, the
+      ;; second one waits in the queue, with a new row.
+      (let ((buf (toko--board-buffer board)))
+        (should buf)
+        (should-not (get-buffer-window buf))
+        (with-current-buffer buf
+          (let ((runs (toko-agent-runs)))
+            (should (equal (mapcar (lambda (r) (list (plist-get r :card) (plist-get r :queued))) runs)
+                           `((,c2 nil) (,c3 1))))
+            (should (equal (rary-node-title (rary-node (plist-get (nth 1 runs) :live)))
+                           "[queued 1] fake: Third card")))
+          (should (equal (toko-queue-test--rows) `((,c3 "fake" nil nil ,(format "[%S,%S]" c3 c4)))))
+          (should (equal (string-trim toko-queue--mode-line) "toko: 1 running, 1 queued"))
+          (with-current-buffer (save-window-excursion (toko-runs) (get-buffer "*toko runs*"))
+            (should (equal (mapcar (lambda (e) (aref (cadr e) 1)) tabulated-list-entries)
+                           '("Second card" "Third card"))))
+          (should (toko-test--wait (lambda () (toko-queue-test--answers (rary-node-id (toko--card-node c3))))
+                                   20))
+          (let ((a2 (car (toko-queue-test--answers (rary-node-id (toko--card-node c2)))))
+                (a3 (car (toko-queue-test--answers (rary-node-id (toko--card-node c3))))))
+            (should (<= (plist-get (toko-thread-row a2) :created) (plist-get (toko-thread-row a3) :created)))
+            ;; The options came back; the send of two cards has an edge from each.
+            (should (string-match-p "--model opus --effort high" (nth 1 (toko-test--log log))))
+            (let ((answer (rary-node-id (toko--card-node a3))))
+              (should (equal (sort (mapcar (lambda (e) (toko--node-card (rary-node (rary-edge-from e))))
+                                           (cl-remove-if-not (lambda (e) (equal (rary-edge-to e) answer))
+                                                             (rary-node-edges answer)))
+                                   #'string<)
+                             (sort (list c3 c4) #'string<)))))
+          (should-not (toko-queue-test--rows))
+          (should-not toko-agent--queue))))))
+
+(ert-deftest toko-queue-test-restart-dropped ()
+  "After a restart, a send whose card left its board goes with a message."
+  (toko-queue-test--with-agent
+    (let* ((q2 (toko-queue-test--card "Second card"))
+           (q3 (toko-queue-test--card "Third card"))
+           (q4 (toko-queue-test--card "Fourth card"))
+           (c2 (toko--node-card (rary-node q2)))
+           (c3 (toko--node-card (rary-node q3)))
+           (c4 (toko--node-card (rary-node q4))))
+      (toko-send-to-agent (rary-node q) "fake")
+      (toko-send-to-agent (rary-node q2) "fake")
+      (toko-send-to-agent (rary-node q3) "fake")
+      (toko-send-to-agent (rary-node q4) "fake")
+      ;; A deleted card takes its row with it.
+      (toko--exec "DELETE FROM cards WHERE id = ?" (list c4))
+      (should (equal (mapcar #'car (toko-queue-test--rows)) (list c2 c3)))
+      (toko--exec "DELETE FROM placements WHERE card = ?" (list c2))
+      (let ((messages (toko-queue-test--restart buf)))
+        (should (member "toko: the queued send to fake was dropped: The card is not on its board"
+                        messages))
+        (should (member "toko: 1 queued send resumed" messages)))
+      (should (equal (mapcar (lambda (r) (plist-get r :card)) (toko-agent-runs)) (list c3)))
+      (should-not (toko-queue-test--rows))
+      (with-current-buffer (plist-get (car (toko-agent-runs)) :board)
+        (toko-agent-stop (plist-get (car (toko-agent-runs)) :live))))))
+
+(ert-deftest toko-queue-test-restart-hidden-card ()
+  "After a restart, a queued send of a card that a stack hides runs from the stack."
+  (toko-queue-test--with-agent
+    (let* ((board toko--board)
+           (q2 (toko-queue-test--card "Second card"))
+           (q3 (toko-queue-test--card "Third card"))
+           (c2 (toko--node-card (rary-node q2))))
+      (ignore q)
+      (rary-add-edge q2 q3)
+      (toko-flush)
+      (toko-stack-collapse q2)
+      (should-not (toko--card-node c2))
+      ;; The send waited in the queue when Emacs stopped.
+      (toko--exec "INSERT INTO queued (card, board, agent, context, clear, created)
+                   VALUES (?, ?, 'fake', 'card', 0, ?)" (list c2 board (float-time)))
+      (should (member "toko: 1 queued send resumed" (toko-queue-test--restart buf)))
+      (with-current-buffer (toko--board-buffer board)
+        (should (toko-test--wait (lambda () (toko-thread-children c2)) 20))
+        ;; The stack stays collapsed and the answer joins it.
+        (let ((stack (toko-stack-hiding c2)))
+          (should stack)
+          (should (equal (car (last (toko-stack-members stack))) (car (toko-thread-children c2)))))
+        (should-not (toko-queue-test--rows))))))
+
+(ert-deftest toko-queue-test-queued-rows ()
+  "Each path that drops a queued send deletes its row."
+  (toko-queue-test--with-agent
+    (let* ((q2 (toko-queue-test--card "Second card"))
+           (q3 (toko-queue-test--card "Third card"))
+           (q4 (toko-queue-test--card "Fourth card"))
+           (c4 (toko--node-card (rary-node q4)))
+           (l1 (toko-send-to-agent (rary-node q) "fake"))
+           (l2 (toko-send-to-agent (rary-node q2) "fake"))
+           (l3 (toko-send-to-agent (rary-node q3) "fake")))
+      (toko-send-to-agent (rary-node q4) "fake")
+      (should (= (length (toko-queue-test--rows)) 3))
+      ;; Remove from the queue.
+      (toko-agent-stop l2)
+      (should (= (length (toko-queue-test--rows)) 2))
+      ;; Stop in the list of the running sends.
+      (with-current-buffer (save-window-excursion (toko-runs) (get-buffer "*toko runs*"))
+        (toko-queue-test--goto 1)
+        (should (equal (aref (tabulated-list-get-entry) 1) "Third card"))
+        (toko-runs-stop))
+      (should-not (rary-node l3))
+      (should (equal (mapcar #'car (toko-queue-test--rows)) (list c4)))
+      ;; A delete of the live node.
+      (let ((l4 (plist-get (cl-find c4 (toko-agent-runs) :key (lambda (r) (plist-get r :card))
+                                    :test #'equal)
+                           :live)))
+        (rary-delete-node l4))
+      (should-not (toko-queue-test--rows))
+      ;; The send starts: its row goes.
+      (let ((l5 (toko-send-to-agent (rary-node q2) "fake")))
+        (should (toko-queue-test--rows))
+        (toko-agent-stop l1)
+        (should-not (rary-node l5))
+        (should-not (toko-queue-test--rows))
+        ;; The kill of the board buffer.
+        (toko-send-to-agent (rary-node q3) "fake")
+        (should (toko-queue-test--rows))
+        (kill-buffer buf)
+        (should-not (toko-queue-test--rows))))))
+
+(ert-deftest toko-queue-test-later-same-time ()
+  "Scheduled sends with the same time start in the order of their IDs."
+  (toko-queue-test--with-agent
+    (let* ((nodes (list q (toko-queue-test--card "Second card") (toko-queue-test--card "Third card")))
+           (at (+ (float-time) 1)))
+      (dolist (n nodes)
+        (toko-send-later (rary-node n) "fake" at))
+      (should (toko-test--wait (lambda () (toko-queue-test--answers (car (last nodes)))) 30))
+      (let ((times (mapcar (lambda (n) (plist-get (toko-thread-row (car (toko-queue-test--answers n)))
+                                                  :created))
+                           nodes)))
+        (should (equal times (sort (copy-sequence times) #'<))))
+      (should-not (toko--select "SELECT 1 FROM scheduled")))))
 
 (provide 'toko-queue-test)
 ;;; toko-queue-test.el ends here

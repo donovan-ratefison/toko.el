@@ -85,10 +85,10 @@
   (should-not (toko-agent--danger 'pi toko-args-test--skip)))
 
 (defun toko-args-test--caution ()
-  "Return the caution text of the Permissions row, or nil."
+  "Return the caution text of the Permissions row (in Options), or nil."
   (plist-get (cl-find-if (lambda (i) (and (eq (plist-get i :face) 'dim)
                                           (string-prefix-p "Caution:" (plist-get i :text))))
-                         (plist-get (cl-find "Permissions" (plist-get (rary-panel) :sections)
+                         (plist-get (cl-find "Options" (plist-get (rary-panel) :sections)
                                              :key (lambda (s) (plist-get s :label)) :test #'equal)
                                     :items))
              :text))

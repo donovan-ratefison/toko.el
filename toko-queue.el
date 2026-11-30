@@ -12,6 +12,8 @@
 
 ;; The queue of each agent is in toko-agent.el.  This file adds:
 ;;
+;; - `toko-queue-resume': the queued sends of the table queued come back
+;;   when the database opens, so a restart of Emacs keeps them.
 ;; - `toko-send-later': a send at a later time.  The table scheduled
 ;;   keeps it, so it survives a restart of Emacs.  A timer starts it,
 ;;   and the send goes through the queue of its agent.  The card shows
@@ -30,6 +32,7 @@
 (require 'toko-agent)
 (require 'toko-capture)
 
+(declare-function toko-stack-send-from "toko-stack" (card fn))
 (declare-function toko-send-dialog "toko-ui" (node &optional later))
 (declare-function notifications-notify "notifications" (&rest params))
 
@@ -71,8 +74,12 @@ order of their times."
 
 (defun toko-scheduled-restore ()
   "Start the timers of the scheduled sends of the open database.
-A send whose time passed while Emacs was closed starts at once.  The
-database calls this function each time it opens."
+A send whose time passed while Emacs was closed starts at once.  Then
+the queued sends of the table queued come back (`toko-queue-resume').
+The database calls this function each time it opens."
+  (when (toko--select "SELECT 1 FROM queued LIMIT 1")
+    ;; Not inside the open of the database: the sends open board buffers.
+    (run-at-time 0 nil #'toko-queue-resume (toko-queue--file)))
   (clrhash toko--card-labels)
   (pcase-dolist (`(,id ,card ,at) (toko--select "SELECT id, card, at FROM scheduled ORDER BY at"))
     (toko-queue--arm id at)
@@ -83,26 +90,29 @@ database calls this function each time it opens."
 ;;;###autoload
 (defun toko-send-later (node agent time &optional context clear model extra)
   "Send the card of NODE to AGENT at TIME, a float time.
+NODE can also be a list of 2 or more card nodes: see `toko-agent-send'.
 CONTEXT, CLEAR, MODEL and EXTRA are the options of `toko-agent-send'.  The
 table scheduled keeps the send until it starts.  At TIME the send goes
 through the queue of AGENT.  Return the ID of the scheduled send.
 AGENT nil shows the Send dialog of NODE with the field Send at
 \(`toko-send-dialog') in place of a send.  Interactively, use the
-selected card and show that dialog."
-  (interactive (list (toko--selected-card) nil nil))
+selected card, or the selected cards, and show that dialog."
+  (interactive (list (toko-agent--selection) nil nil))
   (if agent
       (toko-agent-send node agent :when time :model model :context context :clear clear :extra extra)
     (toko-send-dialog node t)))
 
-(defun toko-queue-schedule (card agent time model context clear &optional extra)
+(defun toko-queue-schedule (card agent time model context clear &optional extra cards)
   "Save the send of CARD to AGENT at TIME in the table scheduled.
-MODEL, CONTEXT, CLEAR and EXTRA are the options of the send.  EXTRA is
-saved as a JSON list.  Use `toko-agent-send': it checks the agent and
-asks first.  Return the ID of the scheduled send."
-  (toko--exec "INSERT INTO scheduled (card, board, agent, model, context, clear, at, extra)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+MODEL, CONTEXT, CLEAR and EXTRA are the options of the send.  CARDS
+non-nil is the list of the cards of a send of several cards, CARD
+first.  EXTRA and CARDS are saved as JSON lists.  Use
+`toko-agent-send': it checks the agent and asks first.  Return the ID
+of the scheduled send."
+  (toko--exec "INSERT INTO scheduled (card, board, agent, model, context, clear, at, extra, cards)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
               (list card toko--board agent model (symbol-name (or context 'card)) (if clear 1 0)
-                    (float time) (and extra (json-serialize (vconcat extra)))))
+                    (float time) (toko-agent--json extra) (toko-agent--json cards)))
   (let ((id (caar (toko--select "SELECT last_insert_rowid()"))))
     (toko-queue--arm id time)
     (toko-queue--show-labels card)
@@ -111,29 +121,68 @@ asks first.  Return the ID of the scheduled send."
              (format-time-string "%F %H:%M" time))
     id))
 
+(defun toko-queue--start (card board agent model context clear extra cards)
+  "Start a saved send of CARD on BOARD to AGENT, through the queue of AGENT.
+MODEL, CONTEXT, CLEAR, EXTRA and CARDS are the values of a row of the
+table scheduled or queued.  The send opens its board buffer without a
+window.  A card that a stack hides sends from the stack (see
+`toko-stack-send-from').  The user accepted the send before: it does
+not ask again.  Return the ID of the live node, or signal an error."
+  (with-current-buffer (toko-board-buffer board)
+    (toko-stack-send-from
+     card (lambda (node)
+            (toko-agent--start node agent :model model :context (intern context) :clear (eql clear 1)
+                               :extra (toko-agent--unjson extra) :cards (toko-agent--unjson cards)
+                               :asked t)))))
+
 (defun toko-queue--due (file id)
   "Start the scheduled send ID of the database FILE.
-Do nothing when FILE is not the database of `toko-directory'.  The send
-opens its board buffer without a window and goes through the queue of
-its agent.  The user accepted the send when it was scheduled: it does
-not ask again.  An error shows as a message."
+Do nothing when FILE is not the database of `toko-directory'.  The
+sends with the same time or an earlier one start too, in the order of
+their times and IDs: timers with the same time do not run in their
+order.  Each send goes through the queue of its agent (see
+`toko-queue--start').  An error shows as a message."
   (remhash (cons file id) toko-queue--timers)
-  (when-let* (((equal file (toko-queue--file)))
-              (row (car (toko--select "SELECT card, board, agent, model, context, clear, extra
-                                         FROM scheduled WHERE id = ?" (list id)))))
-    (pcase-let ((`(,card ,board ,agent ,model ,context ,clear ,extra) row))
-      (toko--exec "DELETE FROM scheduled WHERE id = ?" (list id))
+  (when (equal file (toko-queue--file))
+    (pcase-dolist (`(,row ,card ,board ,agent ,model ,context ,clear ,extra ,cards)
+                   (toko--select "SELECT id, card, board, agent, model, context, clear, extra, cards
+                                    FROM scheduled
+                                   WHERE at <= (SELECT at FROM scheduled WHERE id = ?)
+                                   ORDER BY at, id" (list id)))
+      (toko--exec "DELETE FROM scheduled WHERE id = ?" (list row))
       (toko-queue--show-labels card)
       (toko-queue--scheduled-changed)
       (condition-case err
-          (with-current-buffer (toko-board-buffer board)
-            (toko-agent--start (rary-node-id (or (toko--card-node card)
-                                                 (user-error "The card is not on its board")))
-                               agent :model model :context (intern context) :clear (eql clear 1)
-                               :extra (and extra (json-parse-string extra :array-type 'list))
-                               :asked t))
+          (toko-queue--start card board agent model context clear extra cards)
         (error (message "The scheduled send to %s did not start: %s"
                         agent (error-message-string err)))))))
+
+(defun toko-queue-resume (file)
+  "Bring back the queued sends of the table queued of the database FILE.
+Do nothing when FILE is not the database of `toko-directory'.  The
+sends come back in their order: each one opens its board buffer
+without a window and goes through the queue of its agent, so the first
+send of each agent starts.  A send whose card is not on its board goes,
+with a message.  The database calls this function when it opens."
+  (when (equal file (toko-queue--file))
+    (let ((n 0)
+          ;; The database can open again in the same session: the sends
+          ;; that still wait in memory do not come twice.
+          (waiting (mapcar (lambda (r) (plist-get (toko-agent--queued-run (car r) (cdr r)) :row))
+                           toko-agent--queue)))
+      (pcase-dolist (`(,id ,card ,board ,agent ,model ,context ,clear ,extra ,cards)
+                     (toko--select "SELECT id, card, board, agent, model, context, clear, extra, cards
+                                      FROM queued ORDER BY id"))
+        (unless (memql id waiting)
+          ;; The send gets a new row when it waits again.
+          (toko--exec "DELETE FROM queued WHERE id = ?" (list id))
+          (condition-case err
+              (progn (toko-queue--start card board agent model context clear extra cards)
+                     (cl-incf n))
+            (error (message "toko: the queued send to %s was dropped: %s"
+                            agent (error-message-string err))))))
+      (when (> n 0)
+        (message "toko: %d queued %s resumed" n (if (= n 1) "send" "sends"))))))
 
 (defun toko-queue-cancel (id)
   "Cancel the scheduled send ID."

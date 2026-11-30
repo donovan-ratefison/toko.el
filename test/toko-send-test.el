@@ -327,5 +327,29 @@
     (should-not (toko-setting "none"))
     (toko-queue-cancel (caar (toko--select "SELECT id FROM scheduled")))))
 
+(ert-deftest toko-send-test-migrate-queued ()
+  "A database at version 8 gets the table queued and the column scheduled.cards."
+  (toko-test--with-db
+    (let ((db (sqlite-open (expand-file-name "toko.db" toko-directory))))
+      (dolist (steps (take 8 toko--migrations))
+        (dolist (sql steps)
+          (sqlite-execute db sql)))
+      (sqlite-execute db "PRAGMA user_version = 8")
+      (sqlite-execute db "INSERT INTO cards (id, title, created, updated) VALUES ('c1', 'Old', 1, 1)")
+      (sqlite-execute db "INSERT INTO boards (id, name) VALUES (1, 'B')")
+      (sqlite-execute db "INSERT INTO scheduled (card, board, agent, context, clear, at, extra)
+                          VALUES ('c1', 1, 'claude', 'card', 0, 1e12, '[\"-x\"]')")
+      (sqlite-close db))
+    (should (= (caar (toko--select "PRAGMA user_version")) (length toko--migrations)))
+    (should (equal (toko--select "SELECT agent, extra, cards FROM scheduled")
+                   '(("claude" "[\"-x\"]" nil))))
+    (should-not (toko--select "SELECT 1 FROM queued"))
+    (toko--exec "INSERT INTO queued (card, board, agent, context, clear, created)
+                 VALUES ('c1', 1, 'claude', 'card', 0, 1)")
+    ;; The rows go with their card.
+    (toko--exec "DELETE FROM cards WHERE id = 'c1'")
+    (should-not (toko--select "SELECT 1 FROM queued"))
+    (should-not (toko--select "SELECT 1 FROM scheduled"))))
+
 (provide 'toko-send-test)
 ;;; toko-send-test.el ends here

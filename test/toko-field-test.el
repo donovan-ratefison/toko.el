@@ -60,7 +60,7 @@
           (should-not (toko-agent-runs))
           (rary-panel--set 'custom-model "opus-9")
           (should-not (toko-field-test--error 'custom-model))
-          ;; Send at: the detail shows the time that Org reads.
+          ;; Send at: the footer shows the time that Org reads.
           (ert-simulate-keys (kbd "RET") (rary-panel--set 'when 'pick))
           (should (equal (toko-field-test--error 'at) "Type a time"))
           (should-not (toko-field-test--detail 'at))
@@ -75,7 +75,7 @@
           (should-not (toko--select "SELECT 1 FROM scheduled"))
           (rary-panel--set 'at "+2d 10:00")
           (let ((at (toko-ui--parse-time "+2d 10:00")))
-            (should (equal (toko-field-test--detail 'at) (toko-ui--date at)))
+            (should (equal (plist-get (rary-panel) :footer) (concat "Sends " (toko-ui--date at))))
             (should-not (toko-field-test--error 'at))
             (rary-panel--press 'send)
             (should (equal (toko--select "SELECT agent, model, at FROM scheduled")

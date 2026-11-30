@@ -165,7 +165,15 @@ A link to rary.el (for example in a build directory) leads to its target."
         created REAL NOT NULL)"
      "ALTER TABLE scheduled ADD COLUMN model TEXT")
     ;; 8: the extra arguments of a scheduled send, a JSON list (toko-agent.el).
-    ("ALTER TABLE scheduled ADD COLUMN extra TEXT"))
+    ("ALTER TABLE scheduled ADD COLUMN extra TEXT")
+    ;; 9: the queued sends, so they survive a restart, and the cards of a
+    ;; send of several cards, a JSON list (toko-agent.el, toko-queue.el).
+    ("CREATE TABLE queued (id INTEGER PRIMARY KEY,
+        card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+        board INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        agent TEXT NOT NULL, model TEXT, context TEXT NOT NULL, clear INTEGER NOT NULL,
+        extra TEXT, cards TEXT, created REAL NOT NULL)"
+     "ALTER TABLE scheduled ADD COLUMN cards TEXT"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -1390,7 +1398,7 @@ after View.  This is in `rary-node-actions-filter-functions'."
     (delq nil
           (list (cl-find 'edit buttons :key (lambda (b) (plist-get b :key)))
                 (list :key 'toko-send :icon (toko--icon "send") :tip "Send to agent (a)"
-                      :run (toko--on-card #'toko-send-to-agent))
+                      :run #'toko-agent-send-button)
                 (list :key 'toko-copy-text :icon (toko--icon "copy") :tip "Copy text (w)"
                       :run (toko--on-card #'toko-copy-text))
                 (and (toko-card-images node)
@@ -1883,6 +1891,7 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-boards-panel "toko-ui" "Show the boards panel." t)
 (autoload 'toko-look "toko-ui" "Show the look panel of the board." t)
 (autoload 'toko-send-now "toko-agent" "Send the selected card with the last choices." t)
+(autoload 'toko-agent-send-button "toko-agent" "Show the Send dialog from the action bar.")
 (declare-function toko-ui-setup "toko-ui" ())
 (declare-function toko-ui-welcome "toko-ui" ())
 (declare-function toko-ui-update-title "toko-ui" ())
