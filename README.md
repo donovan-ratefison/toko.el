@@ -538,6 +538,73 @@ Two equal versions next to each other show as one row.
 
 From Lisp, `(toko-history CARD)` takes a card ID or the node of a card.
 
+## Import from Toko
+
+`M-x toko-import` reads a JSON export of the Toko desktop app and adds
+its boards and cards to toko.el. The export file and the data of the
+Toko app do not change.
+
+### Make the export in Toko
+
+- All data: Settings > Data > Export all data. The file is
+  `toko-export-YYYY-MM-DD.json`.
+- One board: Export board in the menu of the board. The file is
+  `toko-board-NAME-DATE.json`.
+
+### The command
+
+`M-x toko-import` reads the file name (the default directory is
+`~/Documents/`, only `.json` files show). A file that is not a Toko
+export (no JSON, or no `app` "toko" with `version` 1) gives the error
+"The file is not a Toko export".
+
+The import is one transaction: an error leaves the database as it was.
+Then the buffer `*toko import*` shows the counts: boards made or
+updated, new, updated and unchanged cards, placements, groups, edges,
+old texts in the history, board images, agent answers, comments, and
+the skipped parts. Click a board name (or `RET` on it) to open the
+board. `q` (or Quit in the header line) closes the summary.
+
+An open board of an imported board reads its cards again. A 3 MB export
+imports in less than one second.
+
+### What is imported
+
+| Toko | toko.el |
+|---|---|
+| Board | A new board with the same name. When the name exists, the name is "NAME (Toko)", then "NAME (Toko 2)". An import never merges into a board of yours. |
+| Card | A Markdown card: title, text, tags, color, creation and update times, archived. A card on two Toko boards is one card on two boards. |
+| Card text | The Markdown of Toko as you typed it (no `&amp;`, no `\_`; a code block does not change). The automatic title line of Toko leaves the text when it is the same as the title. |
+| Tags | Lower case. A space or another character that a tag cannot have becomes `-`: "Code Review" becomes `code-review`. |
+| Color | The nearest color of `rary-colors` (teal becomes Green). |
+| Revisions | The old texts in the history (`h`), the newest first, 50 at most. |
+| Placement | The place and the size on the board. A card that has no height in Toko gets the height of its text, 200 at most (Toko shows such a card short). |
+| Frame | A group (rary frame) with its title and color. Its cards are in the group. |
+| Board link | An edge with its label. |
+| Card link (merged from, variant of...) | A dashed edge with the relation as label, on each imported board that has the two cards. |
+| Card image | A file `assets/toko-ID.png` (or `.svg`) and an image link at the end of the card text. A JPEG, GIF or WebP image becomes PNG (this needs ImageMagick, GraphicsMagick or ffmpeg). |
+| Board image | A card "Image" with the image, at the place of the image. |
+| Comments | At the end of the card text, under the heading "Comments", each with its date. toko.el has no comments, so they stay with the card and the search finds them. |
+| Agent answer | A Herdr reply or a robot answer (origin `herdr` or `robot`) becomes the answer of a thread, after its question (the card of the link to the answer). The agent name comes from the Toko comment "Reply from AGENT". It has no session: Reply on it starts a new conversation. |
+
+Skipped, and counted in the summary: labels, robots, dock items, board
+groups, saved highlights, and images without image data. Board
+backgrounds, views, ratings, reminders and the card status (other than
+archived) are not imported.
+
+### Import again
+
+The table `imports` keeps the Toko ID of each imported board and card.
+A second import of the same file makes no duplicates:
+
+- A card changes only when its Toko update time is newer than its
+  update time in toko.el. Its old text goes to the history. So a card
+  that you changed in toko.el after the import keeps your text, unless
+  it changed in Toko after your change.
+- A board that you imported before gets the new cards, placements and
+  edges. The cards that you moved keep their place.
+- A board or a card that you deleted in toko.el comes back as new.
+
 ## Where the data lives
 
 - `toko-directory` (default `~/.local/share/toko.el/`, or
@@ -558,6 +625,9 @@ From Lisp, `(toko-history CARD)` takes a card ID or the node of a card.
 - The table `scheduled` has one row per send at a later time: the card,
   the board, the agent, the context, the clear choice and the time. A
   row goes when its send starts or when you cancel it.
+- The table `imports` has the Toko ID of each imported board, card
+  and board image, and its ID in toko.el (see
+  [Import from Toko](#import-from-toko)).
 
 ## Limits
 
@@ -580,7 +650,12 @@ From Lisp, `(toko-history CARD)` takes a card ID or the node of a card.
 - The library shows 500 cards at most for one search.
 - The z-order of all nodes of a board is written at each save.
 - `toko-find` reads the titles of all cards that are not archived.
-- There is no import from Toko or from other tools.
+- `toko-import` reads the JSON exports of the Toko app only. There is
+  no import from other tools. Labels, robots and saved highlights of
+  Toko are not imported. A re-import adds the new revisions of Toko
+  only to a new card, not to a card that exists. A re-import with an
+  open board reloads that board: the live node of a running agent on
+  it goes away.
 - A bar has 6 buttons at most, and rary gives 6 to a card: on a card,
   Send and Tags take the place of Copy and Duplicate (`M-w` and `d`
   still work). On an answer card, Reply also takes the place of the
