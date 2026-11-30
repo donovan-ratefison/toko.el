@@ -626,7 +626,9 @@ The library uses it to show the new state.")
   "j" #'toko-find
   "/" #'toko-library
   "s" #'toko-library
-  "h" #'toko-history)
+  "h" #'toko-history
+  "v" #'toko-thread
+  "V" #'toko-threads)
 
 (define-derived-mode toko-board-mode rary-mode "Toko"
   "Major mode of a board of toko.
@@ -646,7 +648,8 @@ back to it.  Keys of rary boards work, and:
   (add-hook 'kill-buffer-hook #'toko--killed nil t)
   (add-hook 'rary-context-menu-functions #'toko--context-menu 95 t)
   ;; The agent buttons and menu items show on the answer cards of earlier sessions too.
-  (require 'toko-agent))
+  (require 'toko-agent)
+  (require 'toko-thread))
 
 (defun toko-board-buffer (board)
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
@@ -844,6 +847,7 @@ Interactively, read them with completion of the existing tags."
       (pop-to-buffer (current-buffer)))))
 
 (declare-function toko-agent-answer-p "toko-agent" (node))
+(declare-function toko-thread-row "toko-agent" (card))
 
 (defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
@@ -859,6 +863,8 @@ This is in `rary-context-menu-functions' of a board of toko."
                   :keys "C-u a"))
     (when (toko-agent-answer-p node)
       (define-key-after menu [toko-reply] '(menu-item "Reply" toko-agent-reply)))
+    (when (toko-thread-row (toko--node-card node))
+      (define-key-after menu [toko-thread] '(menu-item "View thread" toko-thread :keys "v")))
     (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
     (define-key-after menu [toko-history] '(menu-item "History" toko-history :keys "h")))
   menu)
@@ -923,6 +929,8 @@ This is in `rary-node-actions-filter-functions'."
 (autoload 'toko-capture "toko-capture" "Make a card from the region or a capture buffer." t)
 (autoload 'toko-send-region "toko-capture" "Make a card from the region and send it to an agent." t)
 (autoload 'toko-capture-org-target "toko-capture" "Go to a new buffer for an org-capture of a card.")
+(autoload 'toko-thread "toko-thread" "Show the thread of a card as a chat." t)
+(autoload 'toko-threads "toko-thread" "Show the list of the threads of the agents." t)
 
 (provide 'toko)
 ;;; toko.el ends here

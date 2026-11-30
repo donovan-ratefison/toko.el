@@ -110,12 +110,14 @@ The keys are :kind :program :directory and :args."
           :directory (or (plist-get plist :directory) (toko-board-directory))
           :args (plist-get plist :args))))
 
-(defun toko-agent-command (agent session)
+(defun toko-agent-command (agent session &optional fork)
   "Return the arguments of a run of AGENT, after the program.
 AGENT is a plist of `toko-agents' with the keys :kind and :args.
-SESSION is the conversation to continue, or nil for a new one.
-claude: -p --output-format json [--resume SESSION] ARGS...
-pi: -p --mode json [--session-id SESSION] ARGS...
+SESSION is the conversation to continue, or nil for a new one.  FORK
+non-nil continues a copy of SESSION in a new session: the original
+session does not change.
+claude: -p --output-format json [--resume SESSION [--fork-session]] ARGS...
+pi: -p --mode json [--session-id SESSION | --fork SESSION] ARGS...
 plain: ARGS...
 The prompt is never an argument: it goes to the standard input."
   (let ((kind (plist-get agent :kind))
@@ -124,7 +126,9 @@ The prompt is never an argument: it goes to the standard input."
         args
       (append (list "-p")
               (if (eq kind 'claude) '("--output-format" "json") '("--mode" "json"))
-              (and session (list (if (eq kind 'claude) "--resume" "--session-id") session))
+              (and session (if (eq kind 'claude)
+                               (append (list "--resume" session) (and fork '("--fork-session")))
+                             (list (if fork "--fork" "--session-id") session)))
               args))))
 
 (defun toko-agent--session-id (value)
@@ -264,6 +268,20 @@ the current session of AGENT."
           (plist-get row :session)
         (toko-agent-session agent)))))
 
+(defun toko-agent--fork-p (agent card)
+  "Return non-nil when a send of CARD to AGENT forks the session of its parent.
+This is so when the parent of CARD is an answer of AGENT with a
+session, and the parent has an older follow-up than CARD: the session
+of the answer continues in that follow-up, so CARD continues a copy."
+  ;; ponytail: the copy is of the whole session, so it also has the turns
+  ;; of the older follow-up.  A fork at a turn needs the agents to support it.
+  (when-let* ((parent (toko-thread-parent card))
+              (row (toko-thread-row parent))
+              ((equal (plist-get row :role) "answer"))
+              ((equal (plist-get row :agent) agent))
+              ((plist-get row :session)))
+    (not (equal (car (toko-thread-children parent)) card))))
+
 (defun toko-agent-answer-p (node)
   "Return non-nil when NODE shows the answer card of an agent."
   (when-let* ((card (toko--node-card node)))
@@ -355,6 +373,18 @@ Interactively, read the agent when there are several."
   "Return the start of the SESSION ID, for the live node."
   (substring session 0 (min 14 (length session))))
 
+(defvar toko-agent-start-functions nil
+  "Abnormal hook run when a run starts, with (QUESTION AGENT).
+QUESTION is the card ID of the question and AGENT the agent name.")
+
+(defvar toko-agent-answer-functions nil
+  "Abnormal hook run after an answer card exists, with (QUESTION ANSWER).
+QUESTION and ANSWER are card IDs.")
+
+(defvar toko-agent-fail-functions nil
+  "Abnormal hook run when a run fails or stops, with (QUESTION AGENT ERROR).
+QUESTION is a card ID, AGENT the agent name and ERROR the error text.")
+
 (cl-defun toko-agent--start (question agent &key context clear x y)
   "Run AGENT on the card of the node QUESTION.  Show the live node at X, Y.
 CONTEXT and CLEAR are the options of `toko-send-to-agent'.  Return the
@@ -367,7 +397,8 @@ ID of the live node."
          (node (or (rary-node question) (user-error "The question card is not on the board")))
          (card (toko--node-card node))
          (session (and (not (eq kind 'plain)) (toko-agent--resume agent card clear)))
-         (command (cons program (toko-agent-command def session)))
+         (fork (and session (toko-agent--fork-p agent card)))
+         (command (cons program (toko-agent-command def session fork)))
          (prompt (toko-agent-context-prompt card context)))
     (unless (file-directory-p dir)
       (user-error "The agent directory %s does not exist" dir))
@@ -390,6 +421,8 @@ ID of the live node."
                                (concat (format "%s in %s\n" (mapconcat #'identity command " ")
                                                (abbreviate-file-name dir))
                                        (cond (plain "")
+                                             (fork (format "Forks conversation %s\n"
+                                                           (toko-agent--short session)))
                                              (session (format "Continues conversation %s\n"
                                                               (toko-agent--short session)))
                                              (t "New conversation\n"))
@@ -424,6 +457,7 @@ ID of the live node."
       (process-put proc 'toko-live live)
       (process-send-string proc prompt)
       (process-send-eof proc)
+      (run-hook-with-args 'toko-agent-start-functions card agent)
       live)))
 
 (defun toko-agent--sentinel (proc _event)
@@ -493,6 +527,7 @@ run.  A new session becomes the current session of the agent."
     (when (get-buffer-window (current-buffer))
       (rary-reveal-node id))
     (run-hooks 'toko-cards-changed-hook)
+    (run-hook-with-args 'toko-agent-answer-functions (plist-get run :card) card)
     (message "The answer of %s is on the board" agent)
     id))
 
@@ -519,6 +554,8 @@ output, or nil."
       (dolist (edge (rary-node-edges live))
         (let ((rary-inhibit-undo t))
           (rary-update-edge (rary-edge-id edge) :kind 'dashed))))
+    (run-hook-with-args 'toko-agent-fail-functions (plist-get run :card) (plist-get run :agent)
+                        (or error (format "exit %s" code)))
     (message "%s failed: %s" (plist-get run :agent) (or error (format "exit %s" code)))))
 
 (defun toko-agent-run-again (live)
@@ -541,11 +578,18 @@ output, or nil."
     (user-error "Not an agent run"))
   (toko-agent--forget live))
 
+(defun toko-agent--stopped (run)
+  "Run `toko-agent-fail-functions' for RUN when its process still runs."
+  (when (process-live-p (plist-get run :process))
+    (run-hook-with-args 'toko-agent-fail-functions (plist-get run :card) (plist-get run :agent)
+                        "the run was stopped")))
+
 (defun toko-agent--forget (live)
   "Remove the LIVE node and its run."
   (let ((run (gethash live (toko-agent--runs)))
         (rary-inhibit-undo t))
     (remhash live (toko-agent--runs))
+    (toko-agent--stopped run)
     (toko-agent--kill run)
     (when (rary-node live)
       (rary-delete-node live))))
@@ -562,19 +606,32 @@ its node ID."
   (let ((node (rary-node answer)))
     (unless (and node (toko-agent-answer-p node))
       (user-error "Select the answer card of an agent"))
-    (let* ((card (toko-card-create :title toko--new-title :tags '("reply")))
-           (row (toko-card card))
-           (spot (toko-free-spot (rary-node-x node) (+ (rary-node-y node) (rary-node-h node) 60)
-                                 (rary-node-w node) 120))
-           (id (apply #'rary-add-node :x (car spot) :y (cadr spot) :w (rary-node-w node) :h 120
-                      :data (list :card card :tags (plist-get row :tags))
-                      (toko--node-plist row))))
-      (toko-thread-add card (toko--node-card node) "question")
-      (rary-add-edge answer id)
-      (toko-flush)
+    (let ((id (toko-agent-follow-up answer (toko--node-card node) toko--new-title)))
       (rary-select (list id))
       (rary-text-edit id)
       id)))
+
+(defun toko-agent-follow-up (node parent title &optional body format)
+  "Add a follow-up card under NODE on the current board.  Return its node ID.
+The card has TITLE, BODY, FORMAT (default `toko-default-format') and the
+tag reply.  It follows PARENT (a card ID or nil) in its thread.  When
+PARENT is non-nil, an edge goes from NODE to the new card."
+  (let* ((node-id node)
+         (node (rary-node node))
+         (card (toko-card-create :title title :body body :format format :tags '("reply")))
+         (row (toko-card card))
+         (spot (toko-free-spot (rary-node-x node) (+ (rary-node-y node) (rary-node-h node) 60)
+                               (rary-node-w node) 120))
+         (id (apply #'rary-add-node :x (car spot) :y (cadr spot) :w (rary-node-w node) :h 120
+                    :data (list :card card :tags (plist-get row :tags))
+                    (toko--node-plist row))))
+    (unless (string-empty-p (or body ""))
+      (rary-node-fit-height id))
+    (toko-thread-add card parent "question")
+    (when parent
+      (rary-add-edge node-id id))
+    (toko-flush)
+    id))
 
 (defun toko-agent--deleted (type id)
   "Stop the run of node ID when the user deletes it.
@@ -583,6 +640,7 @@ This is in `rary-delete-functions'."
               (toko-agent--runs)
               (run (gethash id toko-agent--runs)))
     (remhash id toko-agent--runs)
+    (toko-agent--stopped run)
     (toko-agent--kill run)))
 
 (add-hook 'rary-delete-functions #'toko-agent--deleted)

@@ -554,7 +554,7 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
             (should (equal (toko-agent-session "fake") "fake-session-2"))
             (should (equal (mapcar (lambda (b) (plist-get b :key))
                                    (rary-actions--buttons (rary-node a1-node)))
-                           '(edit toko-send toko-reply toko-tags color delete)))
+                           '(edit toko-send toko-reply toko-thread toko-tags delete)))
             (should (lookup-key (rary-context-menu (list 'node a1-node) 0 0) [toko-reply]))
             (let* ((reply (cl-letf (((symbol-function 'rary-text-edit) #'ignore))
                             (toko-agent-reply a1-node)))

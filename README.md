@@ -75,6 +75,8 @@ exits.
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
 | `a` | `toko-send-to-agent` | Send the selected card to an agent. |
 | `h` | `toko-history` | Show the old texts of the selected card, the newest first. |
+| `v` | `toko-thread` | Show the thread of the selected card as a chat (see [Threads](#threads)). |
+| `V` | `toko-threads` | Show the list of the threads. |
 
 Other commands: `toko-rename-board`, `toko-delete-board` (it asks
 first; the cards stay in the library), `toko-set-board-directory`
@@ -82,7 +84,8 @@ first; the cards stay in the library), `toko-set-board-directory`
 
 The action bar of a card (rest the pointer on a card) has Edit, Send to
 agent, Tags, Insert image, Color and Delete. The context menu of a card
-adds Send to agent..., Tags... and History.
+adds Send to agent..., Tags... and History. A card of a thread also has
+View thread, in its action bar and in its context menu.
 
 ## Library
 
@@ -239,8 +242,8 @@ The command line of a run:
 
 | Kind | Arguments after the program |
 |------|-----------------------------|
-| `claude` | `-p --output-format json [--resume SESSION] ARGS...` |
-| `pi` | `-p --mode json [--session-id SESSION] ARGS...` |
+| `claude` | `-p --output-format json [--resume SESSION [--fork-session]] ARGS...` |
+| `pi` | `-p --mode json [--session-id SESSION \| --fork SESSION] ARGS...` |
 | `plain` | `ARGS...` |
 
 A `plain` agent reads the card on its standard input. Its standard
@@ -256,6 +259,11 @@ conversation continues after a restart of Emacs. A send continues:
    comes from the same agent. So a thread stays in its own
    conversation;
 3. else the current session of the agent.
+
+In case 2, when the answer already has an older follow-up, the send
+continues a copy of the session (a fork): claude gets `--fork-session`,
+pi gets `--fork SESSION` in place of `--session-id SESSION`. So the
+session of the older follow-up does not change.
 
 After a good run, the session of its output becomes the current
 session of the agent.
@@ -320,6 +328,82 @@ agent has moved to another session.
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
 | `toko-agent-stop` | context menu of a running run | Stop the run. |
 
+## Threads
+
+`v` on a card (or View thread in its action bar or its context menu, or
+`M-x toko-thread`) shows its thread as a chat in the buffer
+`*toko thread: TITLE*`. The thread goes from the first question to the
+card, then follows the newest follow-up at each step. So a thread that
+you open on a question also shows its answer and the replies after it.
+A thread has one buffer: open it again and you get the same buffer.
+
+![A thread with a reply buffer at the bottom](docs/thread.png)
+
+- Each card is one message. Its heading line has "You" or the agent
+  name, the date and time, and on an answer the start of the session.
+  A title shows in bold, except the default "Answer: ..." title of an
+  answer.
+- The bodies show with the faces of `org-mode`, or of `markdown-mode`
+  when it is installed (else as plain text). Long lines wrap.
+- An answer has a bar at the left and a light background (the faces
+  `toko-thread-answer` and `toko-thread-bar`).
+- A card with more than one follow-up is a fork point: it shows
+  "2 branches". Click the button and choose a branch to show it.
+- During a run of the thread, the end of the buffer shows "AGENT is
+  answering...". The answer shows when it comes, and point goes to it
+  when point was at the end. A failed run shows "AGENT failed: ERROR.
+  Run again from the board.".
+
+| Key | Mouse | Action |
+|---|---|---|
+| `RET` | click the heading line, Show on board (header line) | Show the card on its board: reveal and select it. |
+| `n`, `p` | | Go to the next or the previous message. |
+| `r` | Reply | Write a reply to the last answer, then send it. |
+| `f` | Fork | Write a new question that forks the thread at the message at point, then send it. |
+| `e` | Export | Export the thread to a Markdown or Org file. `C-u e` puts the text in a new buffer. |
+| `o` | Edit | Open the card at point in the card editor of its board. |
+| `g` | Refresh | Read the thread again. |
+| `q` | Quit | Quit the window. |
+
+### Reply and fork
+
+`r` opens the buffer `*toko reply*` below the thread, in the format of
+`toko-default-format`. The first line is the title, the rest is the
+body. `C-c C-c` (or Send in the header line) makes the card as Reply on
+the board does: the tag `reply`, a place under the answer on the board
+of the answer, an edge from the answer. Then it sends the card to the
+agent of the last answer, in the session of that answer. `C-c C-k` (or
+Cancel) closes the buffer without a card; it asks first when the buffer
+has text.
+
+`f` does the same for the message at point:
+
+- On an answer, the new question follows that answer. When the answer
+  already has a follow-up, the send forks its session (see
+  [Conversations](#conversations)).
+- On a question with a parent, the new question follows the same parent.
+- On a first question, the new question starts a new thread, and its
+  send uses "Clear context first".
+
+### Export
+
+`e` asks for the format (Markdown or Org) and the file (the default is
+`TITLE.md` or `TITLE.org`), and asks before it overwrites a file. The
+text has a top heading with the title of the first question, then one
+heading per message ("You, DATE" or "AGENT, DATE") with the body. A
+body in the other format goes in a block without a conversion: a
+Markdown body in an Org file goes in a `#+begin_src markdown` block, an
+Org body in a Markdown file goes in a fenced `org` block.
+
+### List of the threads
+
+`V` on a board (or `M-x toko-threads`) shows the threads in the buffer
+`*toko threads*`: each first question that has an answer, with its
+agent, the number of messages of its newest branch and the date of its
+newest card. The newest thread comes first. `RET` (or a click on the
+title, or Open in the header line) opens the thread, `g` (or Refresh)
+reads the threads again.
+
 ## Where the data lives
 
 - `toko-directory` (default `~/.local/share/toko.el/`, or
@@ -353,7 +437,12 @@ agent has moved to another session.
 - A bar has 6 buttons at most, and rary gives 6 to a card: on a card,
   Send and Tags take the place of Copy and Duplicate (`M-w` and `d`
   still work). On an answer card, Reply also takes the place of the
-  image button.
+  image button. On a card of a thread, View thread takes the place of
+  the image button, or of the color button on an answer (`c` still
+  works).
+- A fork continues a copy of the whole session of the answer. When the
+  older follow-up was sent first, the copy also has its turns: claude
+  and pi cannot fork a session at an earlier turn.
 - Only GNU/Linux was tested.
 
 ## License

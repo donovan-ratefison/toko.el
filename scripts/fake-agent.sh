@@ -5,8 +5,9 @@
 # With the argument "--output-format json" it prints one claude result
 # object, and with "--mode json" the events of pi.  The session ID is
 # the value after --resume or --session-id, else a new one
-# (fake-session-N).  The answer says which turn of the conversation it
-# is.
+# (fake-session-N).  A fork (--fork-session of claude, --fork SESSION of
+# pi) also gets a new one.  The answer says which turn of the
+# conversation it is.
 #
 # Environment:
 #   FAKE_AGENT_DELAY  the wait in seconds (default 2).
@@ -30,9 +31,13 @@ for arg in "$@"; do
     --output-format:json) mode=claude ;;
     --mode:json) mode=pi ;;
     --resume:* | --session-id:*) session=$arg ;;
+    *:--fork-session | --fork:*) fork=1 ;;
   esac
   prev=$arg
 done
+if [ -n "${fork:-}" ]; then
+  session=
+fi
 
 state=${FAKE_AGENT_STATE:-}
 if [ -z "$session" ] && [ "$mode" != markdown ]; then
