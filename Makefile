@@ -16,7 +16,7 @@ clean-emacs = $(EMACS) -Q -mm $(LOAD) \
   --eval "(setq inhibit-startup-screen t)" \
   --eval "(progn (tool-bar-mode -1) (menu-bar-mode -1) (scroll-bar-mode -1) (load-theme '$(1) t))"
 
-.PHONY: test elc compile demo check shots video
+.PHONY: test elc compile demo run check shots video
 
 test:
 	$(EMACS) -Q --batch $(LOAD) -L test $(foreach f,$(wildcard test/*-test.el),--eval "(require '$(basename $(notdir $(f))))") -f ert-run-tests-batch-and-exit
@@ -38,6 +38,15 @@ compile: elc
 # A demo database in a new temporary directory: your data does not change.
 demo: elc
 	$(call clean-emacs,$(THEME)) -l toko-demo --eval "(run-with-timer 0.5 nil 'toko-demo)"
+
+# Your toko, without a change to your Emacs configuration: a clean Emacs
+# on your data in ~/.local/share/toko.el/ (or $$XDG_DATA_HOME/toko.el/),
+# with the agents of your PATH, and C-c n / C-c N for the capture.
+run: elc
+	$(call clean-emacs,$(THEME)) -l toko \
+	  --eval "(keymap-global-set \"C-c n\" 'toko-capture)" \
+	  --eval "(keymap-global-set \"C-c N\" 'toko-send-region)" \
+	  --eval "(run-with-timer 0.5 nil 'toko)"
 
 check: compile test
 	! grep -rnP '\x{2014}' --exclude-dir=out --exclude-dir=.git .

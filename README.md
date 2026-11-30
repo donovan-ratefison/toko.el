@@ -30,6 +30,7 @@ From the checkout, with rary in `/home/donovan/dev/rary` (or set
 | Command | What it does |
 |---|---|
 | `make demo` | Opens a clean Emacs with a demo database in a new temporary directory: two boards, cards with tags, a card on both boards, a group, an image in a card and an answer card. Your data does not change. Select a card and press `a` to send it to the demo agent (a small script). |
+| `make run` | Opens a clean Emacs (your init file does not load) on your own data in `~/.local/share/toko.el/`, with the agents of your `PATH`. `C-c n` captures, `C-c N` captures and sends. Use `THEME=modus-vivendi` for the dark theme. |
 | `make test` | Runs the ERT tests. Each test uses a new temporary database. |
 | `make check` | Compiles with warnings as errors, runs the tests and looks for the em dash character. |
 | `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. |
