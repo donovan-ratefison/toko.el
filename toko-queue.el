@@ -30,8 +30,7 @@
 (require 'toko-agent)
 (require 'toko-capture)
 
-(declare-function org-read-date "org" (&optional with-time to-time from-string prompt
-                                                 default-time default-input inactive))
+(declare-function toko-send-dialog "toko-ui" (node &optional later))
 (declare-function notifications-notify "notifications" (&rest params))
 
 ;;; Send later
@@ -42,13 +41,6 @@
 (defun toko-queue--file ()
   "Return the file name of the database of `toko-directory'."
   (expand-file-name "toko.db" toko-directory))
-
-(defun toko-queue-read-time ()
-  "Read a time with `org-read-date' and return it as a float time.
-For example \"+1h\", \"18:00\" or \"tomorrow 9:00\".  The minibuffer
-shows the resolved time as you type."
-  (require 'org)
-  (float-time (org-read-date t t nil "Send at (for example +1h, 18:00, tomorrow 9:00): ")))
 
 (defun toko-queue--label (at)
   "Return the label of a send at the float time AT: \"later 18:00\".
@@ -93,11 +85,14 @@ database calls this function each time it opens."
   "Send the card of NODE to AGENT at TIME, a float time.
 CONTEXT, CLEAR, MODEL and EXTRA are the options of `toko-agent-send'.  The
 table scheduled keeps the send until it starts.  At TIME the send goes
-through the queue of AGENT.  Interactively, use the selected card, read
-the agent, then the time.  Return the ID of the scheduled send."
-  (interactive (let ((node (toko--selected-card)))
-                 (list node (toko-agent--read) (toko-queue-read-time))))
-  (toko-agent-send node agent :when time :model model :context context :clear clear :extra extra))
+through the queue of AGENT.  Return the ID of the scheduled send.
+AGENT nil shows the Send dialog of NODE with the field Send at
+\(`toko-send-dialog') in place of a send.  Interactively, use the
+selected card and show that dialog."
+  (interactive (list (toko--selected-card) nil nil))
+  (if agent
+      (toko-agent-send node agent :when time :model model :context context :clear clear :extra extra)
+    (toko-send-dialog node t)))
 
 (defun toko-queue-schedule (card agent time model context clear &optional extra)
   "Save the send of CARD to AGENT at TIME in the table scheduled.

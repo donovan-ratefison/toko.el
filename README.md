@@ -89,12 +89,21 @@ exits.
 The title of the board shows at its top left: the board name and its
 number of cards (the cards that a stack hides count too, the archived
 cards do not). A click on
-it, or `b`, shows the boards panel: one row per board with its number
-of cards, the open board selected, and a row "New board...". `RET` (or
-Open, or a double click on a row) opens the selected board.
-Rename... reads a new name in the minibuffer. "New board..." reads the
-name of the new board and opens it. `M-x toko-switch-board` reads a
-board with completion in the minibuffer.
+it, or `b`, shows the boards panel: a search field, one row per board
+with its number of cards that are not archived, the open board
+selected, and a row "New board...". The search field has the focus:
+type to show only the boards whose name contains the text (the case
+does not matter), and the first match is selected. `RET` in the search
+field opens the first match; with no match, it shows the panel of a new
+board with the text as its name. Open, or a double click on a row,
+opens the selected board. `TAB` goes to the rows.
+
+"New board..." and Rename... show a small panel with a field Name and
+the buttons Create (or Rename) and Cancel. `RET` in the field creates
+or renames. An empty name, or a name of another board, shows its
+message under the field and does nothing. Cancel shows the boards
+again. `M-x toko-switch-board` reads a board with completion in the
+minibuffer.
 
 | Key | Command | Action |
 |---|---|---|
@@ -346,7 +355,9 @@ or Legend... in the context menu of the background) is a panel. It
 lists the tags of the cards of this board that have a style or a color:
 the color name and the style, and the number of cards. A click on a
 tag (or the arrow keys) selects its cards on the board. Tag list...
-shows the tag list (`#`).
+shows the tag list (`#`). With more than 8 tags, a filter field comes
+first, with the focus: type to show only the tags whose name contains
+the text (the case does not matter). `TAB` goes to the tags.
 
 ## Capture
 
@@ -455,47 +466,65 @@ once. `C-u a` sends at once with the same choices, without the dialog.
 
 | Part | What it shows |
 |---|---|
-| Agent | One row per agent: the name, then the kind, the directory and the conversation that the send continues ("Continues conversation c3039ab9", "Forks conversation ...", or "New conversation"). A badge shows `running` or `2 queued`. An agent whose program is not on the `PATH` is gray, with "Not installed: PROGRAM is not on the PATH". The last row is "Add an agent...". Under the rows, the models: Default model, the models of the agent, the custom models that you used with it, and "Custom...". A `plain` agent has Default model only. The models change with the agent. |
+| Agent | One row per agent: the name, then the kind, the directory and the conversation that the send continues ("Continues conversation c3039ab9", "Forks conversation ...", or "New conversation"). A badge shows `running` or `2 queued`. An agent whose program is not on the `PATH` is gray, with "Not installed: PROGRAM is not on the PATH". The last row is "Add an agent...". Under the rows, the models: Default model, the models of the agent, the custom models that you used with it, and "Custom...". "Custom..." shows the field Custom model under the models. A `plain` agent has Default model only. The models change with the agent. |
 | Permissions | claude only: one row of choices, Ask (the default, no flag), Plan, Accept edits, Skip all (see [Agent options](#agent-options)). With Skip all, a line "Caution: The agent runs every tool without asking. Use it only in a folder you trust." shows under the row. |
-| Options | One switch per other preset of the agent kind (claude: High effort; pi: its 3 presets), without a detail. A `plain` agent has no presets. Then the switch Clear context first (the send starts a new conversation), the extra arguments (No extra arguments, the current arguments, Edit arguments...), and the time (Send now, In 1 hour, Tomorrow 9:00, Pick a time...). With another time than Send now, the button is Schedule (see [Send later](#send-later)). |
+| Options | One switch per other preset of the agent kind (claude: High effort; pi: its 3 presets), without a detail. A `plain` agent has no presets. Then the switch Clear context first (the send starts a new conversation), the field Extra arguments, and the time (Send now, In 1 hour, Tomorrow 9:00, Pick a time...). "Pick a time..." shows the field Send at under the time. With another time than Send now, the button is Schedule (see [Send later](#send-later)). |
 | Context | The label gives the number of cards and the tokens of the prompt, for example "Context · 5 cards · ~1.2k tokens". The choices: This card, Last exchange, Whole chain. A card without a thread has This card only. Under them, the first 3 lines with text of the prompt, then the exact command line of the send, with the presets and the extra arguments at their place. |
 
 | Key or mouse | Action |
 |---|---|
 | `<up>`, `<down>`, `1` to `9` | Select an agent (the focus starts on the agent list). |
 | `TAB`, `S-TAB` | Go to the next or the previous part. |
-| `<left>`, `<right>` | Select the previous or the next model, permission, extra arguments choice, time or context. |
+| `<left>`, `<right>` | Select the previous or the next model, permission, time or context. |
+| `RET`, a printing character or a click on a field | Edit the field (see below). |
 | `SPC` | Turn the focused switch (a preset, or Clear context first) on or off. |
 | Click | Select a row, a segment or the switch. |
 | `RET`, Send (or Schedule), a double click on an agent | Send. |
 | `<escape>`, `C-g`, Cancel, a click out of the dialog | Close the dialog. Nothing is sent. |
 
-The dialog is drawn on the canvas by rary, and rary has no text field.
-So a free text comes from the minibuffer, and the dialog stays on the
-board:
+A free text is a field of the dialog. The minibuffer edits it, and the
+field shows the text and the caret as you type: all the editing keys
+of Emacs work, with the history (`M-p`, `M-n`). `RET` ends the edit,
+`TAB` ends it and goes to the next part, `C-g` gives back the text of
+before. The detail line under a field shows a problem at once, and
+Send refuses a field with a problem: the dialog stays, with the focus
+on that field.
 
-- "Custom..." model reads a model name. The history has the last custom
-  models of the agent, and the default is the newest one.
-- "Pick a time..." reads an Org date with a time, for example `+1h`,
-  `18:00` or `tomorrow 9:00`. The time shows as a new segment.
-- "Edit arguments..." reads a line of extra arguments. The input starts
-  with the current extra arguments, and each agent has its own history.
-  Toko splits the line as a shell does: `"a b"` and `'a b'` are one
-  argument. No shell runs. An empty line means no extra arguments.
-  The chip of the current arguments shows their first 36 characters;
-  the command line shows all of them.
-- "Add an agent..." reads the kind (`claude`, `pi` or `plain`), the
-  program of a `plain` agent, the name (the default is free), the
-  models (a space between two models; empty for the default models),
-  and the directory. When you keep the board directory, the agent
-  follows the agent directory of each board. Then toko adds the agent
-  to the table
-  `agents` (see [Agents added in toko](#agents-added-in-toko)) and
-  selects it.
+- Custom model ("Custom..." in the models): the edit starts at once.
+  The history has the custom models of the agent. A bad model name
+  (for example one that starts with `-`) shows "Not a valid model
+  name".
+- Extra arguments: the field starts with the extra arguments of the
+  last send to the agent, and each agent has its own history. The
+  placeholder is `--flag value`. Toko splits the text as a shell does:
+  `"a b"` and `'a b'` are one argument. No shell runs. An empty field
+  means no extra arguments. The command line changes at each key. A
+  quote that is not closed, or an option that toko sets itself (see
+  [Agent options](#agent-options)), shows its message under the field.
+- Send at ("Pick a time..."): the edit starts at once. The text is an
+  Org date with a time, for example `+1h`, `18:00`, `fri 9:00` or
+  `tomorrow 9:00`. The detail shows the time that Org reads, for
+  example "Tue 1 Dec, 18:00", or "Cannot read this time". A time in
+  the past is refused.
 
-`C-g` in the minibuffer keeps the old choice. A value that toko refuses
-(a bad model name, a name of an agent that exists, a program that is
-not on the `PATH`) shows its message and keeps the old choice too.
+"Add an agent..." shows the panel Add an agent in place of the dialog:
+
+- Kind: `claude`, `pi` or `plain`, with a line about the kind.
+- Program (`plain` only): a program on the `PATH`.
+- Name: empty for the name in gray (the kind name, or the program, with
+  a number when an agent has it).
+- Models (not `plain`): a space between two models; empty for the
+  default models.
+- Directory: by default the board directory. When you keep it, the
+  agent follows the agent directory of each board. A directory that
+  does not exist shows "This directory does not exist".
+
+A program that is not on the `PATH`, a name of an agent that exists or
+a bad model name shows its message under its field. Add refuses it.
+Add puts the agent in the table `agents` (see
+[Agents added in toko](#agents-added-in-toko)) and goes back to the
+Send dialog with the new agent selected. Cancel goes back with no
+change.
 
 The dialog sends one card. A send of several selected cards is not
 possible: send them one by one.
@@ -722,11 +751,13 @@ goes to the queue of the agent.
 
 ### Send later
 
-When in the Send dialog (In 1 hour, Tomorrow 9:00, Pick a time...),
-Send later... in the context menu of a card, or `A` on a board sends
-the card at a time that you give. The
-time is an Org date with a time, for example `+1h`, `18:00` or
-`tomorrow 9:00`. The minibuffer shows the resolved time as you type.
+When in the Send dialog (In 1 hour, Tomorrow 9:00, Pick a time...)
+sends the card at a time that you give. Send later... in the context
+menu of a card, or `A` on a board, shows the Send dialog with "Pick a
+time..." and the focus on the field Send at: type the time, then `RET`
+and `RET` again to schedule. The time is an Org date with a time, for
+example `+1h`, `18:00` or `tomorrow 9:00`. The field shows the time
+that Org reads as you type.
 
 - The first run of the command in its directory asks now, not at the
   time of the send: you can be away then.
@@ -822,7 +853,7 @@ place. A notification error never stops a run.
 | `toko-agent-clear-context` | context menu of the background | Start a new conversation at the next send. |
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
 | `toko-agent-stop` | context menu of a running run | Stop the run. |
-| `toko-send-later` | `A`, context menu of a card | Read the agent and the time, and send the selected card then. |
+| `toko-send-later` | `A`, context menu of a card | Show the Send dialog of the selected card with the field Send at. |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
 | `toko-runs` | `R`, mode line, context menu of the background | List the running and the queued sends. |
 
@@ -837,7 +868,7 @@ These functions give a dialog all the data of a send:
 | `(toko-agent-send-defaults CARD)` | The remembered choices of a send of CARD. |
 | `(toko-agent-describe-command AGENT MODEL CONTEXT CLEAR &optional CARD)` | The command line as a string, for example `claude -p --output-format json --resume c3039ab9 --model opus`. |
 | `(toko-agent-list)` | The agents: `toko-agents`, then the agents of the table. |
-| `(toko-send-dialog NODE)` | Show the Send dialog of NODE. |
+| `(toko-send-dialog NODE &optional LATER)` | Show the Send dialog of NODE. With LATER, the time is Pick a time... and the field Send at has the focus. |
 
 ## Threads
 
@@ -1192,9 +1223,6 @@ A second import of the same file makes no duplicates:
   draws the icon of a panel row in the text color.
 - An expand restores the places, the sizes and the edges of the cards,
   but not their z-order: the cards come back on top.
-- A panel of rary has no text field: the Send dialog and the boards
-  panel read a free text (a model, a time, an agent, a board name) in
-  the minibuffer.
 - The Send dialog sends one card. There is no send of several selected
   cards.
 - rary takes the accent color of a board from the face `region`. When

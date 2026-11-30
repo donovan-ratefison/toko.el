@@ -326,37 +326,55 @@ The list is in position order."
                         when (member tag (toko-tags-list (plist-get (rary-node-data n) :tags)))
                         collect (rary-node-id n))))
 
+(defvar-local toko-legend--filter ""
+  "In a board buffer, the text of the filter field of the legend.")
+
 (defun toko-legend--spec ()
-  "Return the panel spec of the legend of this board."
-  (let ((tags (toko-legend-tags)))
+  "Return the panel spec of the legend of this board.
+With more than 8 tags, a filter field comes first: the rows are the
+tags whose name contains its text, without case."
+  (let* ((all (toko-legend-tags))
+         (filter (and (> (length all) 8) toko-legend--filter))
+         (tags (if filter
+                   (cl-remove-if-not (lambda (tag) (string-search (downcase filter) (downcase tag))) all)
+                 all)))
     (list :title "Legend"
           :subtitle "Tags with a style or a color. A tag selects its cards."
           :icon (expand-file-name "tags.svg" toko--icons)
           :width 440
           :sections
           (list (list :items
-                      (list (if tags
-                                (list :type 'choice :key 'tag :radio nil
-                                      :rows (mapcar
-                                             (lambda (tag)
-                                               (let ((n (cl-count-if
-                                                         (lambda (n) (member tag (toko-tags-list (plist-get (rary-node-data n) :tags))))
-                                                         (rary-nodes))))
-                                                 (list :value tag :title (concat "#" tag)
-                                                       :detail (format "%s · %s"
-                                                                       (capitalize (or (plist-get (toko-tag tag) :color) "no color"))
-                                                                       (toko-tags--summary (plist-get (toko-tag tag) :style) t))
-                                                       :badge (format "%d %s" n (if (= n 1) "card" "cards")))))
-                                             tags))
-                              (list :type 'text :face 'dim
-                                    :text "No tag of this board has a style or a color. Set them in the tag list.")))))
+                      (append
+                       (and filter (list (list :type 'field :key 'filter :value filter
+                                               :placeholder "Filter tags")))
+                       (list (if tags
+                                 (list :type 'choice :key 'tag :radio nil
+                                       :rows (mapcar
+                                              (lambda (tag)
+                                                (let ((n (cl-count-if
+                                                          (lambda (n) (member tag (toko-tags-list (plist-get (rary-node-data n) :tags))))
+                                                          (rary-nodes))))
+                                                  (list :value tag :title (concat "#" tag)
+                                                        :detail (format "%s · %s"
+                                                                        (capitalize (or (plist-get (toko-tag tag) :color) "no color"))
+                                                                        (toko-tags--summary (plist-get (toko-tag tag) :style) t))
+                                                        :badge (format "%d %s" n (if (= n 1) "card" "cards")))))
+                                              tags))
+                               (list :type 'text :face 'dim
+                                     :text (if all "No tag matches the filter."
+                                             "No tag of this board has a style or a color. Set them in the tag list.")))))))
           :buttons '((:key tags :label "Tag list...")
                      (:key close :label "Close" :hint "RET" :primary t)))))
 
 (defun toko-legend--callback (action values)
-  "Answer the ACTION of the legend panel with its VALUES."
+  "Answer the ACTION of the legend panel with its VALUES.
+A new filter text filters the rows; a tag selects its cards."
   (pcase action
-    ('change (toko-legend-select (alist-get 'tag values)))
+    ('change (let ((filter (or (alist-get 'filter values) "")))
+               (if (equal filter toko-legend--filter)
+                   (toko-legend-select (alist-get 'tag values))
+                 (setq toko-legend--filter filter)
+                 (rary-panel-update (toko-legend--spec)))))
     ('tags (toko-tags))))
 
 ;;;###autoload
@@ -365,6 +383,7 @@ The list is in position order."
 A tag of the list selects its cards."
   (interactive)
   (toko--board-check)
+  (setq toko-legend--filter "")
   (rary-show-panel (toko-legend--spec) #'toko-legend--callback))
 
 (provide 'toko-tags)

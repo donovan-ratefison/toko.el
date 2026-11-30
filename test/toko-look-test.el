@@ -117,8 +117,9 @@
         (should (equal (rary-background) '(:color #x181b21 :pattern cross)))
         ;; A new board of the boards panel gets the default look.
         (execute-kbd-macro "b")
-        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "Fresh")))
-          (rary-panel--set 'board 'custom)))
+        (rary-panel--set 'board 'custom)
+        (rary-panel--set 'name "Fresh")
+        (rary-panel--press 'done))
       (with-current-buffer (window-buffer)
         (should (equal (toko-board-name toko--board) "Fresh"))
         (should (eq (rary-appearance) 'dark))

@@ -4,8 +4,8 @@
 
 ;;; Commentary:
 
-;; Run in batch with `make test'.  The Send dialog, the agent of "Add
-;; an agent...", the welcome panel, the board title and the boards
+;; Run in batch with `make test'.  The Send dialog, the panel Add an
+;; agent, the welcome panel, the board title and the boards
 ;; panel, the empty hint, the legend and the list of a stack.  The tests
 ;; drive the panels as the rary tests do: `rary-panel--set' changes a
 ;; value and calls the callback with `change', and the commands of the
@@ -14,6 +14,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'ert-x)
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-ui)
 (require 'toko-queue)
@@ -76,7 +77,7 @@
           ;; The defaults: the first agent, Default, This card, Now.
           (should (equal (rary-panel-values)
                          '((agent . "fake") (model . default) (group:Permissions . "Ask")
-                           (flag:High\ effort) (clear) (extra . none) (when . now) (context . card))))
+                           (flag:High\ effort) (clear) (extra . "") (when . now) (context . card))))
           (should (equal (toko-ui-test--labels 'model) '("Default model" "opus" "sonnet" "haiku" "Custom...")))
           (should (equal (toko-ui-test--labels 'context) '("This card" "Last exchange" "Whole chain")))
           (should (plist-get (nth 1 (plist-get (toko-ui-test--item 'context) :options)) :disabled))
@@ -86,15 +87,11 @@
           (rary-panel--set 'agent "fake-pi")
           (should (equal (toko-ui-test--labels 'model) '("Default model" "Custom...")))
           (rary-panel--set 'agent "fake")
-          ;; Custom... reads the model in the minibuffer and selects it.
-          (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "my-model")))
+          ;; Custom... shows the field Custom model and starts its edit.
+          (ert-simulate-keys (kbd "m y - m o d e l RET")
             (rary-panel--set 'model 'custom))
-          (should (equal (toko-ui-test--value 'model) "my-model"))
-          (should (member "my-model" (toko-ui-test--labels 'model)))
-          ;; C-g in the minibuffer keeps the old value.
-          (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (signal 'quit nil))))
-            (rary-panel--set 'model 'custom))
-          (should (equal (toko-ui-test--value 'model) "my-model"))
+          (should (eq (toko-ui-test--value 'model) 'custom))
+          (should (equal (toko-ui-test--value 'custom-model) "my-model"))
           (should (string-suffix-p "--model my-model" (toko-ui-test--command)))
           ;; Esc sends nothing.
           (rary-panel-cancel)
@@ -121,14 +118,14 @@
             (should (equal agent "fake"))
             (should (equal model "sonnet"))
             (should (< (abs (- at (+ (float-time) 3600))) 60)))
-          ;; Pick a time... reads the time and shows it as a chip.
+          ;; Pick a time... shows the field Send at and starts its edit.
           (rary-select (list q))
           (call-interactively #'toko-send-to-agent)
-          (let ((time (+ (float-time) 7200)))
-            (cl-letf (((symbol-function 'toko-queue-read-time) (lambda () time)))
-              (rary-panel--set 'when 'pick))
-            (should (equal (toko-ui-test--value 'when) time))
-            (should (= (length (toko-ui-test--labels 'when)) 5)))
+          (ert-simulate-keys (kbd "+ 2 h RET")
+            (rary-panel--set 'when 'pick))
+          (should (equal (toko-ui-test--value 'at) "+2h"))
+          (should (equal (toko-ui-test--labels 'when)
+                         '("Send now" "In 1 hour" "Tomorrow 9:00" "Pick a time...")))
           (rary-panel-cancel)
           ;; C-u a sends at once with the last choices, without the dialog.
           (rary-select (list q))
@@ -139,34 +136,59 @@
           (should (string-suffix-p "--model sonnet" (car (last (toko-test--log log))))))))))
 
 (ert-deftest toko-ui-test-add-agent ()
-  "Add an agent... reads a new agent, adds it to the table and selects it."
+  "Add an agent... shows a panel; Add adds the agent to the table and selects it."
   (toko-test--with-db
     (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
       (toko-ui-test--with-agents
         (with-current-buffer buf
           (rary-select (list q))
           (call-interactively #'toko-send-to-agent)
-          (let ((answers (list "" "opus-4 my-model")))
-            (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?c "claude")))
-                      ((symbol-function 'read-string)
-                       (lambda (_prompt &optional _init _hist default &rest _)
-                         (let ((a (pop answers))) (if (string-empty-p a) default a))))
-                      ((symbol-function 'read-directory-name) (lambda (&rest _) temporary-file-directory))
-                      ((symbol-function 'executable-find)
-                       (lambda (p &rest _) (and (member p '("claude")) "/usr/bin/claude"))))
-              (rary-panel--set 'agent 'custom)
-              (should (equal (toko-ui-test--value 'agent) "claude"))
-              (should (equal (toko-ui-test--labels 'model) '("Default model" "opus-4" "my-model" "Custom...")))
-              (should (member "claude" (toko-ui-test--labels 'agent)))))
+          (cl-letf (((symbol-function 'executable-find)
+                     (lambda (p &rest _) (and (member p '("claude")) "/usr/bin/claude"))))
+            (rary-panel--set 'agent 'custom)
+            (should (equal (plist-get (rary-panel) :title) "Add an agent"))
+            (should (equal (mapcar #'car (rary-panel-values)) '(kind name models directory)))
+            (should (equal (plist-get (toko-ui-test--item 'name) :placeholder) "claude"))
+            (should (equal (toko-ui-test--value 'directory) (abbreviate-file-name (toko-board-directory))))
+            (should (equal (plist-get (toko-ui-test--item 'directory) :detail)
+                           "The board directory: the agent follows the board"))
+            ;; plain: a field Program and no field Models; the name follows the program.
+            (rary-panel--set 'kind 'plain)
+            (should (equal (mapcar #'car (rary-panel-values)) '(kind program name directory)))
+            (rary-panel--set 'program "toko-no-such-program")
+            (should (equal (plist-get (toko-ui-test--item 'program) :detail)
+                           "toko-no-such-program is not on the PATH"))
+            (should (equal (plist-get (toko-ui-test--item 'name) :placeholder) "toko-no-such-program"))
+            (rary-panel--set 'kind 'claude)
+            (rary-panel--set 'models "opus-4 my-model")
+            (should (equal (plist-get (toko-ui-test--item 'models) :detail) "A space between two models"))
+            (rary-panel--set 'models "opus-4 -x")
+            (should (equal (plist-get (toko-ui-test--item 'models) :detail) "Not a valid model name: \"-x\""))
+            (rary-panel--set 'models "opus-4 my-model")
+            ;; A missing directory shows its error, and Add refuses it.
+            (rary-panel--set 'directory "/toko-no-such-directory")
+            (should (equal (plist-get (toko-ui-test--item 'directory) :detail)
+                           "This directory does not exist"))
+            (should-error (rary-panel--press 'add) :type 'user-error)
+            (should (equal (plist-get (rary-panel) :title) "Add an agent"))
+            (should (equal (toko-ui-test--value 'models) "opus-4 my-model"))
+            (rary-panel--set 'directory temporary-file-directory)
+            (rary-panel--press 'add)
+            ;; Back in the Send dialog, with the new agent.
+            (should (equal (toko-ui-test--value 'agent) "claude"))
+            (should (equal (toko-ui-test--labels 'model) '("Default model" "opus-4" "my-model" "Custom...")))
+            (should (member "claude" (toko-ui-test--labels 'agent))))
           (should (equal (toko--select "SELECT name, kind, models FROM agents")
                          '(("claude" "claude" "[\"opus-4\",\"my-model\"]"))))
           (should (equal (car (toko--select "SELECT directory FROM agents"))
                          (list (abbreviate-file-name (file-name-as-directory temporary-file-directory)))))
-          ;; An error keeps the old agent: the name exists.
-          (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?c "claude")))
-                    ((symbol-function 'read-string) (lambda (&rest _) "fake"))
-                    ((symbol-function 'read-directory-name) (lambda (&rest _) temporary-file-directory)))
-            (rary-panel--set 'agent 'custom))
+          ;; A name that exists shows its error; Cancel goes back with the old agent.
+          (rary-panel--set 'agent 'custom)
+          (rary-panel--set 'name "fake")
+          (should (equal (plist-get (toko-ui-test--item 'name) :detail) "The agent fake exists"))
+          (should-error (rary-panel--press 'add) :type 'user-error)
+          (rary-panel--press 'cancel-button)
+          (should (equal (plist-get (rary-panel) :title) "Send \"Refactor the parser\""))
           (should (equal (toko-ui-test--value 'agent) "claude"))
           (rary-panel-cancel))))))
 
@@ -221,14 +243,16 @@
         (should (equal (toko-ui-test--value 'board) toko--board))
         (should (equal (plist-get (car (plist-get (toko-ui-test--item 'board) :rows)) :detail) "2 cards"))
         (rary-panel--set 'board other)
-        (rary-panel-accept))
+        (rary-panel--press 'open))
       (should (eq (window-buffer) (toko--board-buffer other)))
       ;; b, then New board...
       (with-current-buffer (toko--board-buffer other)
         (execute-kbd-macro "b")
         (should (equal (plist-get (rary-panel) :title) "Boards"))
-        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "Fresh")))
-          (rary-panel--set 'board 'custom)))
+        (rary-panel--set 'board 'custom)
+        (should (equal (plist-get (rary-panel) :title) "New board"))
+        (rary-panel--set 'name "Fresh")
+        (rary-panel--press 'done))
       (should (equal (toko-board-name (buffer-local-value 'toko--board (window-buffer))) "Fresh")))))
 
 (ert-deftest toko-ui-test-empty-hint ()

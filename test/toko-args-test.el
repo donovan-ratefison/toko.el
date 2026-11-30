@@ -14,6 +14,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'ert-x)
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-ui-test (expand-file-name "toko-ui-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-queue-test (expand-file-name "toko-queue-test" (file-name-directory (macroexp-file-name))))
@@ -98,7 +99,9 @@
     (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
       (toko-ui-test--with-agents
         (let ((toko-agents (append toko-agents
-                                   `(("cat" :kind plain :program ,toko-test--fake-agent)))))
+                                   `(("cat" :kind plain :program ,toko-test--fake-agent))))
+              (toko-ui--extra-histories nil)
+              (toko-ui--extra-history nil))
           (with-current-buffer buf
             (rary-select (list q))
             (call-interactively #'toko-send-to-agent)
@@ -124,8 +127,8 @@
             (should (string-suffix-p "json --permission-mode acceptEdits" (toko-ui-test--command)))
             (rary-panel--set 'group:Permissions "Ask")
             (should (string-suffix-p "json" (toko-ui-test--command)))
-            (should (equal (toko-ui-test--labels 'extra) '("No extra arguments" "Edit arguments...")))
-            (should (eq (toko-ui-test--value 'extra) 'none))
+            (should (equal (toko-ui-test--value 'extra) ""))
+            (should (equal (plist-get (toko-ui-test--item 'extra) :placeholder) "--flag value"))
             ;; pi: its presets; plain: no preset, but Extra arguments.
             (rary-panel--set 'agent "fake-pi")
             (should (toko-ui-test--item 'flag:Read-only\ tools))
@@ -136,25 +139,31 @@
                                     (rary-panel-values)))
             (should (toko-ui-test--item 'extra))
             (rary-panel--set 'agent "fake")
-            ;; Skip all shows its caution; Edit... with quotes.
+            ;; Skip all shows its caution.  The field Extra arguments, with
+            ;; quotes: the minibuffer edits it, and the command line
+            ;; changes at each key.
             (rary-panel--set 'group:Permissions "Skip all")
             (should (equal (toko-args-test--caution)
                            (concat "Caution: The agent runs every tool without asking."
                                    " Use it only in a folder you trust.")))
-            (let (seen)
-              (cl-letf (((symbol-function 'read-string)
-                         (lambda (prompt initial history &rest _)
-                           (setq seen (list prompt initial history))
-                           "--add-dir \"/tmp/my dir\" --effort high")))
-                (rary-panel--set 'extra 'edit))
-              (should (equal seen '("Extra arguments for fake: " "" toko-ui--extra-history))))
-            (should (equal (plist-get toko-ui--send :extra) '("--add-dir" "/tmp/my dir" "--effort" "high")))
-            ;; The current arguments are a selected chip, cut at 36
-            ;; characters: the command line shows all of them.
-            (should (eq (toko-ui-test--value 'extra) 'set))
-            (should (equal (toko-ui-test--labels 'extra)
-                           '("No extra arguments" "--add-dir \"/tmp/my dir\" --effort ..."
-                             "Edit arguments...")))
+            (let ((real (symbol-function 'toko-ui--send-change))
+                  (commands nil))
+              (cl-letf (((symbol-function 'toko-ui--send-change)
+                         (lambda (values) (funcall real values) (push (toko-ui-test--command) commands))))
+                (ert-simulate-keys (kbd "- x SPC \" / t m p / m y SPC d i r \" RET")
+                  (toko-ui--edit 'extra)))
+              (should (equal (car commands)
+                             (concat toko-test--fake-agent " -p --output-format json"
+                                     " --dangerously-skip-permissions -x "
+                                     (shell-quote-argument "/tmp/my dir"))))
+              ;; One command per key; an open quote leaves the arguments out.
+              (should (= (length commands) 16))
+              (should (member (concat toko-test--fake-agent " -p --output-format json"
+                                      " --dangerously-skip-permissions")
+                              commands)))
+            (should (equal (car toko-ui--extra-history) "-x \"/tmp/my dir\""))
+            (rary-panel--set 'extra "--add-dir \"/tmp/my dir\" --effort high")
+            (should-not (plist-get (toko-ui-test--item 'extra) :detail))
             ;; The preview has 3 lines with text.
             (should (equal (plist-get (cl-find 'code (cl-loop for sec in (plist-get (rary-panel) :sections)
                                                               append (plist-get sec :items))
@@ -166,39 +175,32 @@
                            (concat toko-test--fake-agent " -p --output-format json"
                                    " --dangerously-skip-permissions --add-dir "
                                    (shell-quote-argument "/tmp/my dir") " --effort high")))
-            ;; Refused arguments keep the old value and say why.
+            ;; Refused arguments show why under the field, and Send refuses them.
             (dolist (case '(("--model opus" . "toko sets --model itself: use the Model choice")
                             ("-p" . "toko sets -p itself")
                             ("--session-id=x" . "toko sets --session-id itself")
                             ("\"a\nb\"" . "An extra argument contains a newline")
-                            ("\"\"" . "An extra argument is empty")))
-              (let (said)
-                (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (car case)))
-                          ((symbol-function 'message)
-                           (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
-                  (rary-panel--set 'extra 'edit))
-                (should (equal said (cdr case))))
-              (should (equal (plist-get toko-ui--send :extra)
-                             '("--add-dir" "/tmp/my dir" "--effort" "high"))))
-            ;; The second edit starts with the current arguments.
-            (let (initial)
-              (cl-letf (((symbol-function 'read-string)
-                         (lambda (_p init &rest _) (setq initial init) "--add-dir /tmp")))
-                (rary-panel--set 'extra 'edit))
-              (should (equal initial "--add-dir \"/tmp/my dir\" --effort high")))
-            ;; None clears them.
-            (rary-panel--set 'extra 'none)
-            (should-not (plist-get toko-ui--send :extra))
+                            ("\"\"" . "An extra argument is empty")
+                            ("--add-dir \"/tmp" . "A quote is not closed")))
+              (rary-panel--set 'extra (car case))
+              (should (equal (plist-get (toko-ui-test--item 'extra) :detail) (cdr case)))
+              (should (string-suffix-p "json --dangerously-skip-permissions" (toko-ui-test--command))))
+            (should (equal (cadr (should-error (rary-panel--press 'send) :type 'user-error))
+                           "A quote is not closed"))
+            (should (eq rary-panel--focus 'extra))
+            (should (equal (toko-ui-test--value 'extra) "--add-dir \"/tmp"))
+            (should-not (toko-agent-runs))
+            ;; Empty: no extra arguments.
+            (rary-panel--set 'extra "")
             (should (string-suffix-p "json --dangerously-skip-permissions" (toko-ui-test--command)))
-            (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "--add-dir /tmp")))
-              (rary-panel--set 'extra 'edit))
+            (rary-panel--set 'extra "--add-dir /tmp")
             ;; A change of an other value keeps the arguments.
             (rary-panel--set 'model "opus")
-            (should (equal (plist-get toko-ui--send :extra) '("--add-dir" "/tmp")))
+            (should (equal (toko-ui-test--value 'extra) "--add-dir /tmp"))
             (rary-panel--set 'model 'default)
-            ;; RET sends with them, and the dangerous preset asks.
+            ;; Send sends with them, and the dangerous preset asks.
             (toko-args-test--counting-asks
-              (rary-panel-accept)
+              (rary-panel--press 'send)
               (should (= asks 1)))
             (should (toko-send-test--wait-answers q 1))
             (should (equal (car (last (toko-test--log log)))
@@ -211,11 +213,14 @@
             (call-interactively #'toko-send-to-agent)
             (should (equal (toko-ui-test--value 'group:Permissions) "Skip all"))
             (should-not (toko-ui-test--value 'flag:High\ effort))
-            (should (equal (plist-get toko-ui--send :extra) '("--add-dir" "/tmp")))
-            ;; An other agent has its own last choices.
+            (should (equal (toko-ui-test--value 'extra) "--add-dir /tmp"))
+            ;; An other agent has its own last choices and history.
             (rary-panel--set 'agent "fake-pi")
-            (should-not (plist-get toko-ui--send :extra))
+            (should (equal (toko-ui-test--value 'extra) ""))
+            (should-not toko-ui--extra-history)
             (should (string-suffix-p "-p --mode json" (toko-ui-test--command)))
+            (rary-panel--set 'agent "fake")
+            (should (equal (car toko-ui--extra-history) "-x \"/tmp/my dir\""))
             (rary-panel-cancel)
             ;; C-u a uses them too.
             (rary-select (list q))
