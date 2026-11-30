@@ -114,7 +114,12 @@ A link to rary.el (for example in a build directory) leads to its target."
      "CREATE TABLE threads (card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
         parent TEXT REFERENCES cards(id) ON DELETE SET NULL,
         role TEXT NOT NULL, agent TEXT, session TEXT, created REAL NOT NULL)"
-     "CREATE INDEX threads_parent ON threads(parent)"))
+     "CREATE INDEX threads_parent ON threads(parent)")
+    ;; 3: the sends at a later time (toko-queue.el).
+    ("CREATE TABLE scheduled (id INTEGER PRIMARY KEY,
+        card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+        board INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        agent TEXT NOT NULL, context TEXT NOT NULL, clear INTEGER NOT NULL, at REAL NOT NULL)"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -142,7 +147,10 @@ Add a new step at the end; never change an old one.")
         (sqlite-pragma db "foreign_keys = ON")
         (toko--migrate db)
         (setq toko--db db
-              toko--db-file file)))
+              toko--db-file file)
+        ;; Each entry point opens the database first: the scheduled
+        ;; sends come back without a board on the screen.
+        (toko-scheduled-restore)))
     toko--db))
 
 (defun toko-close ()
@@ -358,9 +366,16 @@ a part of the body with the matches between the characters 1 and 2."
   "Return the node of CARD on the current board, or nil."
   (cl-find card (rary-nodes) :key #'toko--node-card :test #'equal))
 
-(defun toko--tag-markup (tags)
-  "Return the Pango markup line of the tag string TAGS, or nil."
-  (when-let* ((list (toko-tags-list tags)))
+(defvar toko--card-labels (make-hash-table :test #'equal)
+  "Hash table from a card ID to the list of its labels, for example \"later 18:00\".
+A label shows after the tags of the card, but it is not a tag and is
+not saved.")
+
+(defun toko--tag-markup (tags &optional labels)
+  "Return the Pango markup line of the tag string TAGS, or nil.
+LABELS is a list of texts that are not tags: they show after the tags,
+in italic."
+  (when-let* ((list (append (toko-tags-list tags) labels)))
     (concat "\n<span size=\"small\">"
             (mapconcat (lambda (tag)
                          (let ((color (cdr (assoc tag toko-tag-colors))))
@@ -371,14 +386,17 @@ a part of the body with the matches between the characters 1 and 2."
                                                                    (mapcar (lambda (c) (/ c 257))
                                                                            (color-values color)))))
                                        (xml-escape-string tag))
-                             (format "<span alpha=\"62%%\">#%s</span>" (xml-escape-string tag)))))
+                             (format (if (member tag labels) "<span alpha=\"62%%\"><i>%s</i></span>"
+                                       "<span alpha=\"62%%\">#%s</span>")
+                                     (xml-escape-string tag)))))
                        list "  ")
             "</span>")))
 
 (defun toko--format (node)
   "Return the body of the card NODE as Pango markup: its text, then its tags."
   (concat (rary-text-format node)
-          (toko--tag-markup (plist-get (rary-node-data node) :tags))))
+          (toko--tag-markup (plist-get (rary-node-data node) :tags)
+                            (gethash (toko--node-card node) toko--card-labels))))
 
 (defun toko--node-plist (card)
   "Return the node keys :title :text :format :color for the CARD plist."
@@ -622,6 +640,9 @@ The library uses it to show the new state.")
   :parent rary-mode-map
   "t" #'toko-set-tags
   "a" #'toko-send-to-agent
+  "A" #'toko-send-later
+  "R" #'toko-runs
+  "S" #'toko-scheduled
   "b" #'toko-switch-board
   "j" #'toko-find
   "/" #'toko-library
@@ -649,7 +670,8 @@ back to it.  Keys of rary boards work, and:
   (add-hook 'rary-context-menu-functions #'toko--context-menu 95 t)
   ;; The agent buttons and menu items show on the answer cards of earlier sessions too.
   (require 'toko-agent)
-  (require 'toko-thread))
+  (require 'toko-thread)
+  (require 'toko-queue))
 
 (defun toko-board-buffer (board)
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
@@ -843,6 +865,8 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key-after menu [toko-send-options]
       '(menu-item "Send to agent with options..." toko-send-to-agent-with-options
                   :keys "C-u a"))
+    (define-key-after menu [toko-send-later]
+      '(menu-item "Send later..." toko-send-later :keys "A"))
     (when (toko-agent-answer-p node)
       (define-key-after menu [toko-reply] '(menu-item "Reply" toko-agent-reply)))
     (when (toko-thread-row (toko--node-card node))
@@ -914,6 +938,10 @@ This is in `rary-node-actions-filter-functions'."
 (autoload 'toko-thread "toko-thread" "Show the thread of a card as a chat." t)
 (autoload 'toko-threads "toko-thread" "Show the list of the threads of the agents." t)
 (autoload 'toko-history "toko-history" "Show the versions of a card: view, compare, restore." t)
+(autoload 'toko-send-later "toko-queue" "Send the selected card to an agent at a later time." t)
+(autoload 'toko-scheduled "toko-queue" "Show the list of the scheduled sends." t)
+(autoload 'toko-runs "toko-queue" "Show the list of the running and the queued sends." t)
+(autoload 'toko-scheduled-restore "toko-queue" "Start the timers of the scheduled sends.")
 
 (provide 'toko)
 ;;; toko.el ends here

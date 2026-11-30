@@ -24,6 +24,10 @@
 ;; the table threads keeps each question and answer card with its
 ;; parent: an answer follows its question, a reply follows an answer.
 ;;
+;; Each agent runs one send at a time.  A send to an agent that runs
+;; waits in the queue of the agent, with a queued live node, and starts
+;; when the sends before it end, in order.  The queue is in memory.
+;;
 ;; The first run of a command in a directory asks first, and shows the
 ;; command and the directory.  Nothing runs when a board opens: the
 ;; live nodes of the agents are not saved.
@@ -34,6 +38,9 @@
 (require 'ansi-color)
 (require 'toko)
 (require 'rary-live)
+
+(declare-function toko-send-later "toko-queue" (node agent time &optional context clear))
+(declare-function toko-queue-read-time "toko-queue" ())
 
 (defun toko-agent--defaults ()
   "Return the agents of the PATH: claude and pi."
@@ -82,7 +89,16 @@ shell."
 Keys: :agent :kind :question (node ID) :card :process :view (the buffer
 of the live node) :out (the standard output) :err :start (the start of
 the output in :out) :session (the session that the run continues)
-:context :clear.")
+:context :clear :time (the start time).  A queued send has the keys
+:agent :question :card :view :context :clear :time (the queue time),
+:queued t and :place (its place in the queue).")
+
+(defvar toko-agent--queue nil
+  "The queued sends of all agents and boards, the oldest first.
+Each one is (BOARD . LIVE): the board buffer and the ID of the live node.")
+
+(defvar toko-agent-runs-changed-hook nil
+  "Normal hook run after a run starts or ends, and after the queue changes.")
 
 (defun toko-agent--runs ()
   "Return the table of the runs of the current board."
@@ -320,7 +336,9 @@ earlier card comes under the heading \"## Question\" or \"## Answer
                             (caar toko-agents)))))
 
 (defun toko-agent--read-options ()
-  "Read the context and the clear choice of a send.  Return (CONTEXT CLEAR)."
+  "Read the context, the clear choice and the time of a send.
+Return (CONTEXT CLEAR TIME).  TIME is nil for a send now, else a float
+time: see `toko-queue-read-time'."
   (list (pcase (car (read-multiple-choice
                      "Context"
                      '((?c "This card" "The card only")
@@ -329,7 +347,12 @@ earlier card comes under the heading \"## Question\" or \"## Answer
           (?l 'last)
           (?w 'chain)
           (_ 'card))
-        (y-or-n-p "Clear context first? ")))
+        (y-or-n-p "Clear context first? ")
+        (and (eq (car (read-multiple-choice
+                       "When" '((?n "now" "Send the card now")
+                                (?l "later" "Send the card at a time that you give"))))
+                 ?l)
+             (toko-queue-read-time))))
 
 (defun toko-agent--confirm (command dir)
   "Ask before the first run of COMMAND (a list) in DIR in this session."
@@ -343,17 +366,21 @@ earlier card comes under the heading \"## Question\" or \"## Answer
 ;;; Runs
 
 ;;;###autoload
-(defun toko-send-to-agent (node agent &optional context clear)
+(defun toko-send-to-agent (node agent &optional context clear time)
   "Send the card of NODE to AGENT, a name of `toko-agents'.
 CONTEXT is `card' (the default), `last' or `chain': see
 `toko-agent-context-prompt'.  CLEAR non-nil starts a new conversation.
+TIME non-nil (a float time) sends the card later: see `toko-send-later'.
 Interactively, use the selected card and read the agent when there are
-several.  With a prefix argument, also read the context and \"Clear
-context first?\".  Return the ID of the live node of the run."
+several.  With a prefix argument, also read the context, \"Clear
+context first?\" and when to send.  Return the ID of the live node of
+the run, or the ID of the scheduled send."
   (interactive (let ((node (toko--selected-card)))
                  (append (list node (toko-agent--read))
                          (and current-prefix-arg (toko-agent--read-options)))))
-  (toko-agent--start (rary-node-id node) agent :context context :clear clear))
+  (if time
+      (toko-send-later node agent time context clear)
+    (toko-agent--start (rary-node-id node) agent :context context :clear clear)))
 
 (defun toko-send-to-agent-with-options ()
   "Send the selected card to an agent with options.
@@ -385,10 +412,11 @@ QUESTION and ANSWER are card IDs.")
   "Abnormal hook run when a run fails or stops, with (QUESTION AGENT ERROR).
 QUESTION is a card ID, AGENT the agent name and ERROR the error text.")
 
-(cl-defun toko-agent--start (question agent &key context clear x y)
+(cl-defun toko-agent--start (question agent &key context clear x y now)
   "Run AGENT on the card of the node QUESTION.  Show the live node at X, Y.
-CONTEXT and CLEAR are the options of `toko-send-to-agent'.  Return the
-ID of the live node."
+CONTEXT and CLEAR are the options of `toko-send-to-agent'.  When AGENT
+has a running or a queued send, put this send at the end of its queue,
+unless NOW is non-nil.  Return the ID of the live node."
   (toko-flush)
   (let* ((def (toko-agent--def agent))
          (kind (plist-get def :kind))
@@ -406,11 +434,13 @@ ID of the live node."
       (user-error "The program %s is not on the PATH" program))
     ;; The session changes at each run: the question is about the command without it.
     (toko-agent--confirm (cons program (toko-agent-command def nil)) dir)
+    (when (and (not now) (toko-agent--busy-p agent))
+      (cl-return-from toko-agent--start (toko-agent--enqueue question agent context clear x y)))
     (toko-thread-add card nil "question")
     ;; The live node shows VIEW.  A plain agent writes its answer there;
     ;; the JSON output of claude and pi goes to a hidden buffer, and
     ;; VIEW shows their error output as it comes.
-    (let* ((view (generate-new-buffer agent))
+    (let* ((view (toko-agent--view-buffer agent card))
            (plain (eq kind 'plain))
            (out (if plain view (generate-new-buffer (format " *toko %s stdout*" agent))))
            (err (if plain (generate-new-buffer (format " *toko %s stderr*" agent)) view))
@@ -433,52 +463,179 @@ ID of the live node."
                    (make-process :name (format "toko-%s" agent) :buffer out :stderr err
                                  :command command :connection-type 'pipe :noquery t
                                  :coding 'utf-8 :sentinel #'toko-agent--sentinel)))
-           (spot (if x (list x y)
-                   (toko-free-spot (+ (rary-node-x node) (rary-node-w node) 120)
-                                   (rary-node-y node) 440 240)))
-           (live (let ((rary-inhibit-undo t))
-                   (rary-live-add-buffer view (car spot) (cadr spot)))))
+           (live (toko-agent--live-node question view agent x y)))
       (with-current-buffer out
         (set-marker (process-mark proc) start))
       ;; The default sentinel of the stderr pipe writes "Process ... finished".
       (set-process-sentinel (get-buffer-process err) #'ignore)
       (rary-live-set-status live "running")
-      (let ((rary-inhibit-undo t))
-        (rary-update-node live :w 440 :h 240
-                          :data (append (list :live-view "tail" :toko-run t)
-                                        (rary-node-data (rary-node live))))
-        (rary-add-edge question live :kind 'flow :label agent))
-      (rary-reveal-node live)
       (puthash live (list :agent agent :kind kind :question question :card card :process proc
                           :view view :out out :err err :start start :session session
-                          :context context :clear clear)
+                          :context context :clear clear :time (float-time))
                (toko-agent--runs))
       (process-put proc 'toko-board board)
       (process-put proc 'toko-live live)
       (process-send-string proc prompt)
       (process-send-eof proc)
       (run-hook-with-args 'toko-agent-start-functions card agent)
+      (unless now
+        (toko-agent--queue-changed))
       live)))
 
+(defun toko-agent--view-buffer (agent card)
+  "Return a new buffer for the live node of a send of CARD to AGENT.
+The buffer name is the title of the node: \"AGENT: TITLE\", with the
+title of the card cut at 40 characters."
+  (generate-new-buffer (format "%s: %s" agent
+                               (truncate-string-to-width (plist-get (toko-card card) :title) 40))))
+
+(defun toko-agent--live-node (question view agent x y)
+  "Add the live node of a send of the node QUESTION to AGENT.  Return its ID.
+The node shows the buffer VIEW at X, Y, or at a free place right of
+QUESTION, with a flow edge from QUESTION."
+  (let* ((node (rary-node question))
+         (spot (if x (list x y)
+                 (toko-free-spot (+ (rary-node-x node) (rary-node-w node) 120)
+                                 (rary-node-y node) 440 240)))
+         (rary-inhibit-undo t)
+         (live (rary-live-add-buffer view (car spot) (cadr spot))))
+    (rary-update-node live :w 440 :h 240
+                      :data (append (list :live-view "tail" :toko-run t)
+                                    (rary-node-data (rary-node live))))
+    (rary-add-edge question live :kind 'flow :label agent)
+    ;; A board without a window has no size: a scheduled send can start there.
+    (when (get-buffer-window (current-buffer))
+      (rary-reveal-node live))
+    live))
+
+;;; Queue
+
+(defun toko-agent--queued-run (board live)
+  "Return the run plist of the queued send LIVE of BOARD, or nil."
+  (and (buffer-live-p board)
+       (when-let* ((runs (buffer-local-value 'toko-agent--runs board))
+                   (run (gethash live runs))
+                   ((plist-get run :queued)))
+         run)))
+
+(defun toko-agent-runs ()
+  "Return the running and the queued sends of all boards, the running first.
+Each one is a plist: :board (the board buffer), :live (the ID of its
+live node), :agent, :card (the question card), :time (the start time,
+or the queue time) and :queued (nil when it runs, else its place N in
+the queue of its agent, from 1)."
+  (append
+   (cl-loop for board in (toko--boards)
+            for runs = (buffer-local-value 'toko-agent--runs board)
+            when runs
+            nconc (cl-loop for live being the hash-keys of runs using (hash-values run)
+                           when (process-live-p (plist-get run :process))
+                           collect (list :board board :live live :agent (plist-get run :agent)
+                                         :card (plist-get run :card) :time (plist-get run :time)
+                                         :queued nil)))
+   (let ((places (make-hash-table :test #'equal)))
+     (cl-loop for (board . live) in toko-agent--queue
+              for run = (toko-agent--queued-run board live)
+              when run
+              collect (list :board board :live live :agent (plist-get run :agent)
+                            :card (plist-get run :card) :time (plist-get run :time)
+                            :queued (cl-incf (gethash (plist-get run :agent) places 0)))))))
+
+(defun toko-agent--busy-p (agent)
+  "Return non-nil when AGENT has a running or a queued send."
+  (cl-find agent (toko-agent-runs) :key (lambda (r) (plist-get r :agent)) :test #'equal))
+
+(defun toko-agent--enqueue (question agent context clear x y)
+  "Put a send of the node QUESTION to AGENT at the end of its queue.
+CONTEXT and CLEAR are the options of the send.  The send shows as a
+queued live node at X, Y.  Return the ID of the live node."
+  (let* ((view (toko-agent--view-buffer agent (toko--node-card (rary-node question))))
+         (live (toko-agent--live-node question view agent x y)))
+    (puthash live (list :agent agent :question question :card (toko--node-card (rary-node question))
+                        :view view :context context :clear clear :time (float-time) :queued t)
+             (toko-agent--runs))
+    (setq toko-agent--queue (append toko-agent--queue (list (cons (current-buffer) live))))
+    (toko-agent--queue-changed)
+    live))
+
+(defun toko-agent--show-place (live n)
+  "Show the place N in the queue of the queued live node LIVE."
+  (let ((run (gethash live toko-agent--runs)))
+    (unless (eql (plist-get run :place) n)
+      (setq run (plist-put run :place n))
+      (with-current-buffer (plist-get run :view)
+        (erase-buffer)
+        ;; Two lines: the live node does not wrap a long line.
+        (insert (propertize (format "Waiting for %s:\n%d %s before this one.\n"
+                                    (plist-get run :agent) n (if (= n 1) "send" "sends"))
+                            'face 'shadow)))
+      ;; The status also draws the node again, with the new text.
+      (rary-live-set-status live (format "queued %d" n)))))
+
+(defun toko-agent--start-queued (board live)
+  "Start the queued send LIVE of BOARD in place of its live node.
+Return non-nil when the send runs.  An error shows as a message."
+  (with-current-buffer board
+    (let* ((run (gethash live toko-agent--runs))
+           (node (rary-node live))
+           (x (and node (rary-node-x node)))
+           (y (and node (rary-node-y node))))
+      (toko-agent--forget live)
+      (condition-case err
+          (progn (toko-agent--start (plist-get run :question) (plist-get run :agent)
+                                    :context (plist-get run :context) :clear (plist-get run :clear)
+                                    :x x :y y :now t)
+                 t)
+        (error (message "The queued send to %s did not start: %s"
+                        (plist-get run :agent) (error-message-string err))
+               nil)))))
+
+(defun toko-agent--queue-changed ()
+  "Start the next queued send of each agent that does not run.
+Then show the place of each queued send and run
+`toko-agent-runs-changed-hook'.  The order of a queue is strict: the
+first send starts first."
+  (setq toko-agent--queue (cl-remove-if-not (lambda (e) (toko-agent--queued-run (car e) (cdr e)))
+                                            toko-agent--queue))
+  (let ((running (cl-loop for r in (toko-agent-runs)
+                          unless (plist-get r :queued) collect (plist-get r :agent))))
+    (dolist (entry (copy-sequence toko-agent--queue))
+      (when-let* ((run (toko-agent--queued-run (car entry) (cdr entry)))
+                  (agent (plist-get run :agent))
+                  ((not (member agent running))))
+        (setq toko-agent--queue (delete entry toko-agent--queue))
+        (when (toko-agent--start-queued (car entry) (cdr entry))
+          (push agent running)))))
+  (dolist (r (toko-agent-runs))
+    (when (plist-get r :queued)
+      (with-current-buffer (plist-get r :board)
+        (toko-agent--show-place (plist-get r :live) (plist-get r :queued)))))
+  (run-hooks 'toko-agent-runs-changed-hook))
+
 (defun toko-agent--sentinel (proc _event)
-  "End the run of PROC when it exits."
+  "End the run of PROC when it exits.  Then start the next queued send.
+A stop or a delete of the live node forgets the run first: then the
+caller starts the next send."
   (unless (process-live-p proc)
     (let ((board (process-get proc 'toko-board))
           (live (process-get proc 'toko-live)))
-      (when (buffer-live-p board)
+      (if (not (buffer-live-p board))
+          (toko-agent--queue-changed)
         (with-current-buffer board
           (when-let* ((run (gethash live (toko-agent--runs)))
                       ((eq (plist-get run :process) proc)))
-            (let* ((code (process-exit-status proc))
-                   (parsed (toko-agent-parse
-                            (plist-get run :kind)
-                            (with-current-buffer (plist-get run :out)
-                              (buffer-substring-no-properties (plist-get run :start)
-                                                              (point-max))))))
-              (if (and (eq (process-status proc) 'exit) (zerop code)
-                       (not (plist-get parsed :error)))
-                  (toko-agent--answer live run parsed)
-                (toko-agent--fail live run code (plist-get parsed :error))))))))))
+            (unwind-protect
+                (let* ((code (process-exit-status proc))
+                       (parsed (toko-agent-parse
+                                (plist-get run :kind)
+                                (with-current-buffer (plist-get run :out)
+                                  (buffer-substring-no-properties (plist-get run :start)
+                                                                  (point-max))))))
+                  (if (and (eq (process-status proc) 'exit) (zerop code)
+                           (not (plist-get parsed :error)))
+                      (toko-agent--answer live run parsed)
+                    (toko-agent--fail live run code (plist-get parsed :error))))
+              (toko-agent--queue-changed))))))))
 
 (defun toko-agent--kill (run)
   "Kill the process and the buffers of RUN."
@@ -528,7 +685,8 @@ run.  A new session becomes the current session of the agent."
       (rary-reveal-node id))
     (run-hooks 'toko-cards-changed-hook)
     (run-hook-with-args 'toko-agent-answer-functions (plist-get run :card) card)
-    (message "The answer of %s is on the board" agent)
+    (message "%s answered \"%s\" on board %s" agent (plist-get qcard :title)
+             (toko-board-name toko--board))
     id))
 
 (defun toko-agent--fail (live run code error)
@@ -572,11 +730,13 @@ output, or nil."
                          :x x :y y))))
 
 (defun toko-agent-stop (live)
-  "Stop the run of the LIVE node and remove the node."
+  "Stop the run of the LIVE node and remove the node.
+On a queued send, remove the send from the queue."
   (interactive (list (car (rary-selected-nodes))))
   (unless (gethash live (toko-agent--runs))
     (user-error "Not an agent run"))
-  (toko-agent--forget live))
+  (toko-agent--forget live)
+  (toko-agent--queue-changed))
 
 (defun toko-agent--stopped (run)
   "Run `toko-agent-fail-functions' for RUN when its process still runs."
@@ -641,9 +801,26 @@ This is in `rary-delete-functions'."
               (run (gethash id toko-agent--runs)))
     (remhash id toko-agent--runs)
     (toko-agent--stopped run)
-    (toko-agent--kill run)))
+    (toko-agent--kill run)
+    ;; Not inside the delete of rary: the next send adds a node.
+    (run-at-time 0 nil #'toko-agent--queue-changed)))
 
 (add-hook 'rary-delete-functions #'toko-agent--deleted)
+
+(defun toko-agent--board-killed ()
+  "Stop the running and the queued sends of a board buffer that goes.
+Then the next queued sends of the other boards start.  This is in
+`kill-buffer-hook'."
+  (when-let* ((toko--board)
+              (runs toko-agent--runs))
+    (setq toko-agent--runs nil)
+    (maphash (lambda (_live run)
+               (toko-agent--stopped run)
+               (toko-agent--kill run))
+             runs)
+    (toko-agent--queue-changed)))
+
+(add-hook 'kill-buffer-hook #'toko-agent--board-killed)
 
 (defun toko-agent--context-menu (menu hit _x _y)
   "Add Run again and Stop to the context MENU of an agent live node HIT.
@@ -652,14 +829,20 @@ This is in `rary-context-menu-functions'."
   (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
               (toko-agent--runs)
               (run (gethash id toko-agent--runs)))
-    (if (process-live-p (plist-get run :process))
-        (define-key menu [toko-agent-stop]
-          `(menu-item "Stop the agent" ,(lambda () (interactive) (toko-agent-stop id))))
-      (define-key menu [toko-agent-again]
-        `(menu-item "Run again" ,(lambda () (interactive) (toko-agent-run-again id))))))
+    (cond ((plist-get run :queued)
+           (define-key menu [toko-agent-stop]
+             `(menu-item "Remove from the queue" ,(lambda () (interactive) (toko-agent-stop id)))))
+          ((process-live-p (plist-get run :process))
+           (define-key menu [toko-agent-stop]
+             `(menu-item "Stop the agent" ,(lambda () (interactive) (toko-agent-stop id)))))
+          (t
+           (define-key menu [toko-agent-again]
+             `(menu-item "Run again" ,(lambda () (interactive) (toko-agent-run-again id)))))))
   (when (and (null hit) toko--board)
     (define-key-after menu [toko-clear-context]
-      '(menu-item "Clear agent context..." toko-agent-clear-context)))
+      '(menu-item "Clear agent context..." toko-agent-clear-context))
+    (define-key-after menu [toko-runs] '(menu-item "Running sends" toko-runs :keys "R"))
+    (define-key-after menu [toko-scheduled] '(menu-item "Scheduled sends" toko-scheduled :keys "S")))
   menu)
 
 (add-hook 'rary-context-menu-functions #'toko-agent--context-menu 96)
@@ -673,6 +856,7 @@ This is in `rary-context-menu-functions'."
 This is in `rary-node-actions-functions'."
   (when-let* ((toko-agent--runs)
               (run (gethash (rary-node-id node) toko-agent--runs))
+              ((not (plist-get run :queued)))
               ((not (process-live-p (plist-get run :process)))))
     (list (list :key 'toko-again :icon toko-agent--restart-icon :tip "Run again"
                 :run #'toko-agent-run-again))))
