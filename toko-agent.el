@@ -412,6 +412,11 @@ QUESTION and ANSWER are card IDs.")
   "Abnormal hook run when a run fails or stops, with (QUESTION AGENT ERROR).
 QUESTION is a card ID, AGENT the agent name and ERROR the error text.")
 
+(defvar toko-agent-follow-up-functions nil
+  "Abnormal hook run after a follow-up card exists, with (FROM NEW).
+FROM is the card of the node that the edge of the follow-up comes
+from, and NEW is the new card.  The hook runs in the board buffer.")
+
 (cl-defun toko-agent--start (question agent &key context clear x y now)
   "Run AGENT on the card of the node QUESTION.  Show the live node at X, Y.
 CONTEXT and CLEAR are the options of `toko-send-to-agent'.  When AGENT
@@ -793,6 +798,8 @@ PARENT is non-nil, an edge goes from NODE to the new card."
     (when parent
       (rary-add-edge node-id id))
     (toko-flush)
+    (when parent
+      (run-hook-with-args 'toko-agent-follow-up-functions (toko--node-card node) card))
     id))
 
 (defun toko-agent--deleted (type id)

@@ -99,19 +99,27 @@
      (get-text-property 0 'toko-time (aref (cadr b) 2))))
 
 (defun toko-library--entries ()
-  "Return the entries of the library for its search and its tag filter."
-  (mapcar (lambda (c)
-            (let ((face (and (plist-get c :archived) 'shadow)))
-              (list (plist-get c :id)
-                    (vector (propertize (if (string-empty-p (plist-get c :title)) "(no title)"
-                                          (plist-get c :title))
-                                        'face face)
-                            (string-join (toko-tags-list (plist-get c :tags)) " ")
-                            (propertize (toko-library--date (plist-get c :updated))
-                                        'toko-time (plist-get c :updated))
-                            (or (toko-library--snippet (plist-get c :snippet)) "")))))
-          (toko-search toko-library--query :tag toko-library--tag
-                         :archived toko-library--archived)))
+  "Return the entries of the library for its search and its tag filter.
+A card that a stack hides has \"In stack\" and the name of its board
+at the start of the Match column."
+  (let ((hidden (toko-stack-hidden-cards)))
+    (mapcar (lambda (c)
+              (let ((face (and (plist-get c :archived) 'shadow))
+                    (board (gethash (plist-get c :id) hidden)))
+                (list (plist-get c :id)
+                      (vector (propertize (if (string-empty-p (plist-get c :title)) "(no title)"
+                                            (plist-get c :title))
+                                          'face face)
+                              (string-join (toko-tags-list (plist-get c :tags)) " ")
+                              (propertize (toko-library--date (plist-get c :updated))
+                                          'toko-time (plist-get c :updated))
+                              (concat (if board
+                                          (concat (propertize "In stack" 'face 'bold) " "
+                                                  (propertize board 'face 'shadow) "  ")
+                                        "")
+                                      (or (toko-library--snippet (plist-get c :snippet)) ""))))))
+            (toko-search toko-library--query :tag toko-library--tag
+                         :archived toko-library--archived))))
 
 (defun toko-library-refresh ()
   "Read the cards again for the search and the tag filter."
@@ -201,19 +209,35 @@
         (display-buffer board '((display-buffer-reuse-window display-buffer-use-some-window)
                                 (inhibit-same-window . t))))))
 
+(defun toko-library--select-board (card)
+  "Select a window that shows the board of CARD and return it.
+The board is the board of the stack that hides CARD, else the current
+board."
+  (let ((win (toko-library--board-window))
+        (board (toko-stack-hidden-board card)))
+    (select-window win)
+    (when board
+      (switch-to-buffer (toko-board-buffer board)))
+    win))
+
 (defun toko-library-place (card)
-  "Put CARD at the center of the current board, or show it there."
+  "Put CARD at the center of the current board, or show it there.
+A card that a stack hides shows on the board of the stack: the board
+centers on the stack and the editor of the card opens."
   (interactive (list (toko-library--card)))
-  (with-selected-window (toko-library--board-window)
+  (save-selected-window
+    (toko-library--select-board card)
     (toko-place-card card)))
 
 (defun toko-library-edit (card)
   "Open the editor of CARD on the current board.
 Put the card on the board first when it is not there."
   (interactive (list (toko-library--card)))
-  (let ((win (toko-library--board-window)))
-    (select-window win)
-    (rary-text-edit (toko-place-card card))))
+  (toko-library--select-board card)
+  (let ((id (toko-place-card card)))
+    ;; A stack node: `toko-place-card' opened the editor of the hidden card.
+    (unless (toko-stack-hiding card)
+      (rary-text-edit id))))
 
 (provide 'toko-library)
 ;;; toko-library.el ends here

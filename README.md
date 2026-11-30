@@ -82,6 +82,7 @@ exits.
 | `h` | `toko-history` | Show the versions of the selected card: view, compare and restore (see [History](#history)). |
 | `v` | `toko-thread` | Show the thread of the selected card as a chat (see [Threads](#threads)). |
 | `V` | `toko-threads` | Show the list of the threads. |
+| `K` | `toko-stack-collapse` | Collapse the chain of the selected card into a stack, or expand the selected stack (see [Stacks](#stacks)). |
 
 Other commands: `toko-rename-board`, `toko-delete-board` (it asks
 first; the cards stay in the library), `toko-set-board-directory`
@@ -563,6 +564,92 @@ newest card. The newest thread comes first. `RET` (or a click on the
 title, or Open in the header line) opens the thread, `g` (or Refresh)
 reads the threads again.
 
+## Stacks
+
+A conversation with agents is a chain of cards with arrows: the
+question, the answer, a reply, the next answer. A stack folds the chain
+into one node, and the board gets its room back.
+
+![A stack of 7 cards with its shown card, and the list of its cards](docs/stack.png)
+
+### Collapse a chain
+
+On a card with an arrow to another card, `K`, the action bar button
+Collapse chain (the layers icon) or the context menu item "Collapse
+chain (N cards)" makes a stack. N is the number of cards.
+
+- The chain is all cards of the board that edges of kind `arrow` or
+  `flow` reach from the card, in both directions. A branch that you
+  added by hand is in the chain. Dashed edges do not count: a dashed
+  edge to another topic keeps that card out. The result is the same
+  from any card of the chain.
+- Live nodes, images and groups are not in a chain. A card is in one
+  stack at most.
+- The order of the cards is the order of the chain: from the first
+  card along the edges and the threads, the oldest card first when two
+  cards can come next.
+- The stack takes the place of the first card. It shows the title of
+  the first card, the agents of the answers and the time of the last
+  card, a badge "N cards" and two sheets behind it. The style of the
+  tags of the first card stays.
+- An edge between a hidden card and a card on the board comes from the
+  stack, or goes to it. An edge between two hidden cards does not show.
+- Collapse is one undo step.
+
+### Show: Last, First or None
+
+- Last (the default): the last card stays visible as a normal card at
+  the right of the stack. Edit it, reply to it, send it.
+- First: the first card stays at its place, and the stack goes at its
+  right.
+- None: only the stack.
+
+Each stack keeps its choice. A board that opens shows its stacks
+collapsed.
+
+### On the stack
+
+| Action | Result |
+|---|---|
+| Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. One undo step. |
+| Second click on the selected stack, List button | The list of the cards (`*toko stack*`), in chain order: number, "You" or the agent, title, time, and "Shown" on the shown card. |
+| Drag, `S-<arrow>` | The shown card moves with the stack. |
+| Context menu > Show | Last, First or None. |
+| Context menu > Open thread | The thread of the last card (see [Threads](#threads)). |
+| Context menu > Archive all (N cards)... | It asks first. Archives all cards of the stack, removes them and the stack from the board. One undo step brings all back. |
+| Context menu > Delete, Delete button, `DEL` | Removes the stack and shows the cards again. No card is deleted. |
+
+In the list, `RET` or a click on a row opens the card in an editor:
+the stack stays collapsed. `C-c C-c` (or the Save button) saves the
+card, `C-c C-k` (or Cancel) closes the editor. `x` (or Expand)
+expands the stack. The buttons Last, First and None change the shown
+card.
+
+### Growth
+
+With Show: Last, a new card linked from the shown card joins the stack
+and becomes the shown card, at the same place: the answer of an agent,
+a Reply card, a follow-up of the thread buffer. The badge counts it.
+With First and None, the new card stays out of the stack; Collapse
+chain adds it later.
+
+### Search
+
+The library shows "In stack" and the name of the board at the start of
+the Match column of a hidden card. `RET` on it, and `toko-find`, show
+the board of the stack, center it on the stack, pulse a ring around it
+and open the card in an editor. The stack stays collapsed.
+
+A send with the context "Whole chain" follows the thread of the card:
+a stack does not change it.
+
+### Commands
+
+- `toko-stack-collapse`, `toko-stack-expand`, `toko-stack-set-show`,
+  `toko-stack-archive-all`, `toko-stack-delete`, `toko-stack-list`,
+  `toko-stack-open-thread`.
+- `toko-stack-chain` returns the node IDs of the chain of a card.
+
 ## History
 
 `h` on a card (or History in its context menu, or `h` in the library)
@@ -691,6 +778,13 @@ A second import of the same file makes no duplicates:
 - The table `tags` has one row per tag: its color (a name of
   `toko-tag-palette`), its style (a JSON object of the slots, or NULL),
   its position in the order (0 first) and its favorite mark.
+- The table `stacks` has one row per stack: its board, its node, its
+  Show choice (`last`, `first` or `none`) and its place. The table
+  `stack_members` has its cards and their positions in the chain. A
+  hidden card keeps its placement, with `{"stack": ID}` in the
+  placement data. The shown card of Show: Last keeps its own place as
+  `stack-home` in its placement data, for the expand. A trigger takes a
+  card out of its stack when it leaves the board.
 - The table `imports` has the Toko ID of each imported board, card
   and board image, and its ID in toko.el (see
   [Import from Toko](#import-from-toko)).
@@ -736,6 +830,17 @@ A second import of the same file makes no duplicates:
   sticker has the color of the ticket tag.
 - The legend is a menu: it shows the color name of a tag, not a colored
   dot. The popover of rary has one title and icon buttons, not a list.
+- Collapse chain takes the place of the image button on the action bar
+  of a card, or of the Tags button on a card that has no image button
+  (`t` still works).
+- An expand restores the places, the sizes and the edges of the cards,
+  but not their z-order: the cards come back on top.
+- The list of a stack is a buffer, not a popover: the popover of rary
+  has a title and icon buttons only, not rows.
+- An edge that you draw from or to a stack is not saved: expand the
+  stack first.
+- A scheduled send of a card that a stack hides does not start ("The
+  card is not on its board"): expand the stack first.
 - Only GNU/Linux was tested.
 
 ## License

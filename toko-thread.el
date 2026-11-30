@@ -455,7 +455,7 @@ The card goes on the board of the card it follows, with an edge (see
     (toko-capture--close)
     (let* ((id (with-current-buffer board
                  (toko-agent-follow-up (rary-node-id (or (toko--card-node node-card)
-                                                         (rary-node (toko-place-card node-card))))
+                                                         (rary-node (toko-place-card node-card t))))
                                        parent (car split) (cdr split) format)))
            (card (with-current-buffer board (toko--node-card (rary-node id)))))
       (with-current-buffer (toko-thread card)

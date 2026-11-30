@@ -58,7 +58,8 @@ Kill the board buffers and delete the directory at the end."
     (let ((db (toko-db)))
       (should (= (caar (sqlite-select db "PRAGMA user_version")) (length toko--migrations)))
       (dolist (table '("cards" "cards_fts" "history" "boards" "placements" "edges"
-                       "agent_sessions" "threads" "scheduled" "imports" "tags"))
+                       "agent_sessions" "threads" "scheduled" "imports" "tags"
+                       "stacks" "stack_members" "placements_stack_ad"))
         (should (sqlite-select db "SELECT name FROM sqlite_master WHERE name = ?" (list table))))
       ;; A second open runs no step again.
       (toko-card-create :title "Kept")
@@ -557,7 +558,8 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
             (should (equal (toko-agent-session "fake") "fake-session-2"))
             (should (equal (mapcar (lambda (b) (plist-get b :key))
                                    (rary-actions--buttons (rary-node a1-node)))
-                           '(edit toko-send toko-reply toko-thread toko-tags delete)))
+                           ;; Collapse chain takes the place of Tags: a bar has 6 buttons.
+                           '(edit toko-send toko-reply toko-thread toko-stack-collapse delete)))
             (should (lookup-key (rary-context-menu (list 'node a1-node) 0 0) [toko-reply]))
             (let* ((reply (cl-letf (((symbol-function 'rary-text-edit) #'ignore))
                             (toko-agent-reply a1-node)))

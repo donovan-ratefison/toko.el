@@ -142,7 +142,18 @@ A link to rary.el (for example in a build directory) leads to its target."
           FROM split WHERE rest != '')
       INSERT INTO tags (name, position)
         SELECT tag, row_number() OVER (ORDER BY tag) - 1
-          FROM (SELECT DISTINCT tag FROM split WHERE tag != '')"))
+          FROM (SELECT DISTINCT tag FROM split WHERE tag != '')")
+    ;; 6: the stacks of cards (toko-stack.el).  A card that leaves a
+    ;; board leaves its stack on that board.
+    ("CREATE TABLE stacks (id TEXT PRIMARY KEY,
+        board INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        node TEXT NOT NULL, show TEXT NOT NULL DEFAULT 'last', x REAL, y REAL, created REAL NOT NULL)"
+     "CREATE TABLE stack_members (stack TEXT NOT NULL REFERENCES stacks(id) ON DELETE CASCADE,
+        card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL, PRIMARY KEY (stack, card), UNIQUE (card))"
+     "CREATE TRIGGER placements_stack_ad AFTER DELETE ON placements BEGIN
+        DELETE FROM stack_members WHERE card = old.card
+          AND stack IN (SELECT id FROM stacks WHERE board = old.board); END"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -633,9 +644,11 @@ The tag line gets the tag colors again too."
   (plist-get (rary-node-data node) :card))
 
 (defun toko--persistent-p (node)
-  "Return non-nil when NODE goes to the database: a card or a frame."
+  "Return non-nil when NODE goes to the database: a card or a frame.
+A stack face is not a card: toko-stack.el keeps it in its own table."
   (and node (not (eq (rary-node-format node) 'live))
        (not (plist-get (rary-node-data node) :toko-run))
+       (not (plist-get (rary-node-data node) :toko-stack))
        (memq (rary-node-kind node) '(card text frame))))
 
 (defun toko--card-node (card)
@@ -691,6 +704,34 @@ The style comes from the tags of the card (`toko-tag-style-resolve')."
                                    :null-object nil :false-object nil)
               (error nil))))
 
+(defun toko--placement-nodes (board dark &optional stack)
+  "Return the node plists of the placements of BOARD.
+Without STACK, return the placements that no stack of BOARD hides.
+With STACK (an ID), return the placements that STACK hides.  DARK
+non-nil gives the dark tag colors."
+  (mapcar (lambda (row)
+            (pcase-let ((`(,node ,card ,x ,y ,w ,h ,kind ,title ,color ,data ,title2
+                                 ,body ,format ,tags ,ccolor)
+                         row))
+              (append (list :id node :x x :y y :w w :h h :kind (intern kind))
+                      (if card
+                          (list :title title2 :text body :format (intern format)
+                                :color ccolor
+                                :style (toko-tag-style-resolve (toko-tags-list tags) dark)
+                                :data (append (list :card card :tags tags)
+                                              (toko--json-data data)))
+                        (list :title title :color color :data (toko--json-data data))))))
+          (toko--select
+           (concat "SELECT p.node, p.card, p.x, p.y, p.w, p.h, p.kind, p.title, p.color, p.data,
+                              c.title, c.body, c.format, c.tags, c.color
+                       FROM placements p LEFT JOIN cards c ON c.id = p.card
+                       WHERE p.board = ? AND "
+                   (if stack "json_extract(p.data, '$.stack') = ?"
+                     "NOT EXISTS (SELECT 1 FROM stacks s WHERE s.board = p.board
+                                       AND s.id = json_extract(p.data, '$.stack'))")
+                   " ORDER BY p.z")
+           (if stack (list board stack) (list board)))))
+
 (defun toko--load (board)
   "Fill the current buffer with the nodes and the edges of BOARD."
   (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
@@ -698,24 +739,7 @@ The style comes from the tags of the card (`toko-tag-style-resolve')."
                (rary-inhibit-undo t)
                (dark (progn (when appearance (rary-set-appearance (intern appearance)))
                             (toko--dark-p))))
-    (rary-add-nodes
-     (mapcar (lambda (row)
-               (pcase-let ((`(,node ,card ,x ,y ,w ,h ,kind ,title ,color ,data ,title2
-                                    ,body ,format ,tags ,ccolor)
-                            row))
-                 (append (list :id node :x x :y y :w w :h h :kind (intern kind))
-                         (if card
-                             (list :title title2 :text body :format (intern format)
-                                   :color ccolor
-                                   :style (toko-tag-style-resolve (toko-tags-list tags) dark)
-                                   :data (append (list :card card :tags tags)
-                                                 (toko--json-data data)))
-                           (list :title title :color color :data (toko--json-data data))))))
-             (toko--select
-              "SELECT p.node, p.card, p.x, p.y, p.w, p.h, p.kind, p.title, p.color, p.data,
-                      c.title, c.body, c.format, c.tags, c.color
-               FROM placements p LEFT JOIN cards c ON c.id = p.card
-               WHERE p.board = ? ORDER BY p.z" (list board))))
+    (rary-add-nodes (toko--placement-nodes board dark))
     (pcase-dolist (`(,id ,src ,dst ,label ,kind ,color ,data)
                    (toko--select "SELECT id, src, dst, label, kind, color, data FROM edges
                                     WHERE board = ?" (list board)))
@@ -930,7 +954,8 @@ The library uses it to show the new state.")
   "s" #'toko-library
   "h" #'toko-history
   "v" #'toko-thread
-  "V" #'toko-threads)
+  "V" #'toko-threads
+  "K" #'toko-stack-collapse)
 
 (define-derived-mode toko-board-mode rary-mode "Toko"
   "Major mode of a board of toko.
@@ -940,7 +965,8 @@ back to it.  Keys of rary boards work, and:
 \\{toko-board-mode-map}"
   (setq-local default-directory (file-name-as-directory (expand-file-name toko-directory))
               rary-new-node-function #'toko--new-node
-              rary-format-functions (append '((org . toko--format) (markdown . toko--format))
+              rary-format-functions (append '((org . toko--format) (markdown . toko--format)
+                                              (toko-stack . toko-stack--format))
                                             rary-format-functions)
               toko--dirty-nodes (make-hash-table :test #'equal)
               toko--dirty-edges (make-hash-table :test #'equal))
@@ -952,7 +978,8 @@ back to it.  Keys of rary boards work, and:
   ;; The agent buttons and menu items show on the answer cards of earlier sessions too.
   (require 'toko-agent)
   (require 'toko-thread)
-  (require 'toko-queue))
+  (require 'toko-queue)
+  (require 'toko-stack))
 
 (defun toko-board-buffer (board)
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
@@ -961,6 +988,7 @@ back to it.  Keys of rary boards work, and:
         (toko-board-mode)
         (setq toko--board board)
         (toko--load board)
+        (toko-stack--show-all)
         (add-hook 'rary-change-functions #'toko--changed nil t)
         (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
         (rary-set-toolbar 'top-right
@@ -1097,15 +1125,22 @@ search goes right and down from X, Y on a grid of 80 x 40 units."
     (toko-flush)
     node))
 
-(defun toko-place-card (card)
+(defun toko-place-card (card &optional expand)
   "Show CARD on the current board: reveal its node, or add it at the center.
-Return the node ID."
+Return the node ID.  When a stack of the board hides CARD, show the
+stack and open the editor of CARD, and return the ID of the stack node;
+with EXPAND non-nil, expand the stack first and show the card."
   (toko--board-check)
   (if-let* ((node (toko--card-node card)))
       (progn (rary-select (list (rary-node-id node)))
              (rary-reveal-node (rary-node-id node))
              (rary-node-id node))
-    (let* ((row (or (toko-card card) (error "Unknown card: %s" card)))
+    (if-let* ((stack (toko-stack-hiding card)))
+        (if expand
+            (progn (toko-stack-expand stack)
+                   (toko-place-card card))
+          (toko-stack-reveal stack card))
+      (let* ((row (or (toko-card card) (error "Unknown card: %s" card)))
            (rary-new-node-function
             (lambda (x y)
               (let ((id (apply #'rary-add-node
@@ -1115,7 +1150,7 @@ Return the node ID."
                 (let ((n (rary-node id)))
                   (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0))))
                 id))))
-      (rary-new-node))))
+        (rary-new-node)))))
 
 (defun toko-set-tags (node tags)
   "Set the TAGS (a list of strings) of the card of NODE.
@@ -1214,14 +1249,18 @@ This is in `rary-node-actions-filter-functions'."
           cards))
 
 (defun toko-find (card)
-  "Show CARD on the current board.  Interactively, read its title."
+  "Show CARD on the current board.  Interactively, read its title.
+A card that a stack hides shows on the board of the stack: the board
+centers on the stack, and the editor of the card opens."
   (interactive
    (let* ((choices (toko--card-choices (toko-search)))
           (label (completing-read "Card: " choices nil t)))
      (list (cdr (assoc label choices)))))
   (unless (toko--current-board)
     (toko))
-  (with-current-buffer (toko--current-board)
+  (with-current-buffer (if-let* ((board (toko-stack-hidden-board card)))
+                           (toko-board-buffer board)
+                         (toko--current-board))
     (unless (get-buffer-window (current-buffer))
       (pop-to-buffer-same-window (current-buffer)))
     (toko-place-card card)))
@@ -1242,6 +1281,13 @@ This is in `rary-node-actions-filter-functions'."
 (autoload 'toko-legend "toko-tags" "Show the legend of the board: its tags with a style or a color." t)
 (declare-function toko-legend-menu "toko-tags" ())
 (autoload 'toko-import "toko-import" "Import a JSON export of the Toko app." t)
+(autoload 'toko-stack-collapse "toko-stack" "Collapse the chain of the selected card into a stack." t)
+(autoload 'toko-stack-expand "toko-stack" "Expand a stack: show its cards again." t)
+(autoload 'toko-stack-hiding "toko-stack" "Return the stack of the current board that hides a card.")
+(autoload 'toko-stack-hidden-board "toko-stack" "Return the board where a stack hides a card.")
+(autoload 'toko-stack-reveal "toko-stack" "Show a stack and open the editor of one of its cards.")
+(autoload 'toko-stack-hidden-cards "toko-stack" "Return the hidden cards and the names of their boards.")
+(declare-function toko-stack--show-all "toko-stack" ())
 
 (provide 'toko)
 ;;; toko.el ends here
