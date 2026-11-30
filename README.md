@@ -75,6 +75,9 @@ exits.
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
 | `a` | `toko-send-to-agent` | Send the selected card to an agent. |
+| `A` | `toko-send-later` | Send the selected card to an agent at a later time. |
+| `R` | `toko-runs` | Show the list of the running and the queued sends. |
+| `S` | `toko-scheduled` | Show the list of the scheduled sends. |
 | `h` | `toko-history` | Show the versions of the selected card: view, compare and restore (see [History](#history)). |
 | `v` | `toko-thread` | Show the thread of the selected card as a chat (see [Threads](#threads)). |
 | `V` | `toko-threads` | Show the list of the threads. |
@@ -302,6 +305,95 @@ agent has moved to another session.
 
 ![A reply continues the conversation of its answer](docs/agent-reply.png)
 
+### Queue
+
+An agent runs one send at a time: claude and pi cannot run two
+prompts at the same time in one session. A send to an agent that runs
+goes to the queue of the agent.
+
+- The card shows a live node at once, with a `flow` edge, as a running
+  send. Its title is `[queued N] AGENT: TITLE` (N is the place in the
+  queue, TITLE the card title cut at 40 characters)
+  and its text is "Waiting for AGENT:", then "N sends before this
+  one."
+- When the run before it ends (answer, failure or stop), the next send
+  of the queue starts, in order. A failure does not stop the queue.
+- The session rule applies when the run starts, not when the send goes
+  to the queue. So a queued follow-up continues the session that the
+  run before it made.
+- Remove from the queue (context menu of a queued node, or a delete of
+  the node) removes the send. The other sends move up. There is no
+  "Send now": the order is strict.
+- There is one queue for each agent name, for all boards. Two agents
+  run at the same time.
+
+### Send later
+
+Send later... in the context menu of a card, `A` on a board, or `C-u a`
+and then "When: later", sends the card at a time that you give. The
+time is an Org date with a time, for example `+1h`, `18:00` or
+`tomorrow 9:00`. The minibuffer shows the resolved time as you type.
+
+- The first run of the command in its directory asks now, not at the
+  time of the send: you can be away then.
+- The card shows the label `later 18:00` (with the date when the send
+  is on another day) after its tags, in italic. The label is not a tag.
+- At the time, the send opens the buffer of its board (no window shows
+  it) and goes through the queue of its agent.
+- The table `scheduled` keeps the send until it starts, so it survives
+  a restart of Emacs. When toko opens its database, the timers come
+  back. A send whose time passed while Emacs was closed starts at once,
+  in the order of the times.
+- A delete of the card or of the board also deletes its scheduled sends.
+
+`M-x toko-scheduled` (`S` on a board, or Scheduled sends in the context
+menu of the board background) lists the scheduled sends: card, agent,
+time and board.
+
+| Key | Mouse | Action |
+|-----|-------|--------|
+| `RET` | Show (header line) | Show the card on its board. |
+| `k` | Cancel (header line) | Cancel the send at point. Asks first. |
+| `g` | Refresh (header line) | Read the list again. |
+| `q` | Quit (header line) | Quit the window. |
+
+### Running sends
+
+The mode line shows the sends that run or wait, for example
+`toko: 1 running, 2 queued`. A count of zero does not show, and the text
+goes when no send runs or waits. Scheduled sends do not count. The
+tooltip lists the agent and the card title of each send. A click
+(`mouse-1`) shows `toko-runs`. `M-x toko-agent-mode-line-mode` turns the
+text off and on (on by default).
+
+`M-x toko-runs` (`R` on a board, a click on the mode line text, or
+Running sends in the context menu of the board background) lists the
+running and the queued sends: agent, card, state (`running` or
+`queued N`) and time (since the start, or since the send went to the
+queue). The list shows the new state when a run starts or ends.
+
+| Key | Mouse | Action |
+|-----|-------|--------|
+| `RET` | Show (header line) | Show the live node on its board and select it. |
+| `k` | Stop (header line) | Stop the send at point. A running send asks first. |
+| `g` | Refresh (header line) | Read the list again. |
+| `q` | Quit (header line) | Quit the window. |
+
+### Notifications
+
+When an answer comes, the message `AGENT answered "TITLE" on board
+BOARD` shows. A desktop notification (D-Bus) can also show, with the
+title "AGENT answered" or "AGENT failed", the title of the question card
+and the action Show. Show opens the board and selects the answer card
+(or the question card of a failure). A stop is not a failure.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `toko-agent-notify` | `hidden` | `hidden`: notify when no focused frame shows the board of the run. `always`: notify at each answer and failure. `never`: no notification. In batch mode the default is `never`. |
+
+Without D-Bus, or when the notification fails, a message shows in its
+place. A notification error never stops a run.
+
 ### Safety rules
 
 - The program runs without a shell (`make-process` with a list). The
@@ -329,6 +421,9 @@ agent has moved to another session.
 | `toko-agent-clear-context` | context menu of the background | Start a new conversation at the next send. |
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
 | `toko-agent-stop` | context menu of a running run | Stop the run. |
+| `toko-send-later` | `A`, context menu of a card, `C-u a` then later | Send the selected card at a later time. |
+| `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
+| `toko-runs` | `R`, mode line, context menu of the background | List the running and the queued sends. |
 
 ## Threads
 
@@ -460,9 +555,19 @@ From Lisp, `(toko-history CARD)` takes a card ID or the node of a card.
   (NULL: the next send starts a new conversation). The table `threads`
   has one row per question or answer card: its role, the card that it
   follows, and for an answer the agent and the session of the run.
+- The table `scheduled` has one row per send at a later time: the card,
+  the board, the agent, the context, the clear choice and the time. A
+  row goes when its send starts or when you cancel it.
 
 ## Limits
 
+- The queue is in memory. A restart of Emacs loses the queued sends
+  (the live nodes are not saved either). The scheduled sends stay.
+- The title of a live node is the name of its buffer, "AGENT: TITLE"
+  (the card title cut at 40 characters). A second send of the same card
+  to the same agent shows `AGENT: TITLE<2>`.
+- The Time column of `toko-runs` changes at each start, end or `g`, not
+  each second.
 - The history keeps the last 50 texts of a card. When it is full, the
   save time of the oldest version is lost: its Saved column shows
   "before DATE".
