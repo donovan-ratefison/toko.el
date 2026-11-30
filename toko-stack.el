@@ -299,10 +299,8 @@ board and has its two ends there comes back."
 
 (defun toko-stack--record (fn &rest args)
   "Record the call of FN with ARGS as the undo entry of the last change."
-  ;; ponytail: `rary--record' is private; rary has no public call to add
-  ;; an undo entry.  Use it when rary gets one.
   (unless rary-inhibit-undo
-    (rary--record (cons fn args))))
+    (rary-record-undo (cons fn args))))
 
 (defun toko-stack--make (snap)
   "Collapse the cards of SNAP into a stack on the current board.  Return its ID.

@@ -355,9 +355,10 @@ tags whose name contains its text, without case."
                                                           (lambda (n) (member tag (toko-tags-list (plist-get (rary-node-data n) :tags))))
                                                           (rary-nodes))))
                                                   (list :value tag :title (concat "#" tag)
-                                                        :detail (format "%s · %s"
-                                                                        (capitalize (or (plist-get (toko-tag tag) :color) "no color"))
-                                                                        (toko-tags--summary (plist-get (toko-tag tag) :style) t))
+                                                        :color (toko-tag-hex tag (toko--dark-p))
+                                                        :detail (if-let* ((style (plist-get (toko-tag tag) :style)))
+                                                                    (toko-tags--summary style t)
+                                                                  "No style")
                                                         :badge (format "%d %s" n (if (= n 1) "card" "cards")))))
                                               tags))
                                (list :type 'text :face 'dim

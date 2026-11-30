@@ -466,8 +466,7 @@ plist or nil), :position and :favorite.")
 
 (defun toko--dark-p ()
   "Return non-nil when the current buffer is a rary board with a dark look."
-  ;; ponytail: `rary--dark-p' is private; rary has no public call for the look.
-  (and (derived-mode-p 'rary-mode) (rary--dark-p)))
+  (and (derived-mode-p 'rary-mode) (rary-dark-p)))
 
 (defun toko--style-json (style)
   "Return the tag STYLE plist as a JSON object string, or nil for no style."
@@ -1442,9 +1441,7 @@ node ID, HINT the key of the action or nil."
   (let ((card (toko--node-card node))
         (id (rary-node-id node)))
     (delq nil
-          (list (list 'edit "Edit" "RET"
-                      ;; ponytail: `rary-actions--edit' is private; it is the Edit button of rary.
-                      #'rary-actions--edit)
+          (list (list 'edit "Edit" "RET" #'rary-actions-edit)
                 (list 'send "Send to agent..." "a" (toko--on-card #'toko-send-to-agent))
                 (list 'later "Send later..." "A" (toko--on-card #'toko-send-later))
                 (list 'copy-text "Copy text" "w" (toko--on-card #'toko-copy-text))
@@ -1571,9 +1568,7 @@ undo step and no save.  `toko-stack--archive' and
   "Bring CARDS back from the archive of the undo STEP, at their place.
 When STEP is still the last undo step, undo it: a redo works then.
 Else restore CARDS as a new undo step.  This is the Undo of the toast."
-  ;; ponytail: `rary--undo' is private; rary has no public call for the
-  ;; last undo step.  Use it when rary gets one.
-  (if (eq (car rary--undo) step)
+  (if (eq (rary-last-undo-step) step)
       (rary-undo)
     (toko-restore-cards cards)))
 
@@ -1614,8 +1609,7 @@ Return the archived cards."
         ;; in this command.
         (let ((this-command 'rary-delete-selection))
           (rary-delete-selection))))
-    ;; ponytail: `rary--undo' is private; see `toko--undo-archive'.
-    (setq step (car rary--undo))
+    (setq step (rary-last-undo-step))
     (toko-flush)
     (run-hooks 'toko-cards-changed-hook)
     (when cards
@@ -1738,17 +1732,7 @@ The text is the title, an empty line and the body."
   "Return the image files of NODE that exist.
 For an image node, it is its image.  For a card, it is the local images
 of the Org and Markdown image links of its text, in text order."
-  (if (eq (rary-node-kind node) 'image)
-      (and (rary-node-image node) (list (expand-file-name (rary-node-image node))))
-    (when (memq (rary-node-format node) '(org markdown))
-      (let (files)
-        ;; ponytail: `rary-image--relink' and `rary-text--base-dir' are
-        ;; private; rary has no public call for the image files of a
-        ;; text.  Use it when rary gets one.
-        (rary-image--relink (or (rary-node-text node) "") (rary-node-format node)
-                            (rary-text--base-dir node) default-directory
-                            (lambda (file) (push file files) nil))
-        (seq-filter #'file-readable-p (delete-dups (nreverse files)))))))
+  (seq-filter #'file-readable-p (delete-dups (rary-image-files node))))
 
 (defun toko--image-target-p (_selection type value)
   "Return non-nil when the clipboard VALUE has image data of TYPE.

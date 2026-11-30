@@ -282,9 +282,14 @@
         (run-hook-with-args 'rary-toolbar-functions 'toko-legend)
         (should (equal (plist-get (rary-panel) :title) "Legend"))
         (should (equal (toko-ui-test--labels 'tag) '("#todo" "#hot")))
-        (let ((row (car (plist-get (toko-ui-test--item 'tag) :rows))))
-          (should (equal (plist-get row :detail) "Teal · Ticket"))
-          (should (equal (plist-get row :badge) "2 cards")))
+        (pcase-let ((`(,row ,hot) (plist-get (toko-ui-test--item 'tag) :rows)))
+          ;; The dot has the color of the tag for the look of the board,
+          ;; and the detail does not repeat the color name.
+          (should (equal (plist-get row :color) (nth (if (toko--dark-p) 2 1) (assoc "teal" toko-tag-palette))))
+          (should (equal (plist-get row :detail) "Ticket"))
+          (should (equal (plist-get row :badge) "2 cards"))
+          (should (equal (plist-get hot :color) (toko-tag-hex "hot" (toko--dark-p))))
+          (should (equal (plist-get hot :detail) "No style")))
         (rary-panel--set 'tag "todo")
         (should (equal (sort (mapcar (lambda (n) (toko--node-card (rary-node n))) (rary-selected-nodes))
                              #'string<)
