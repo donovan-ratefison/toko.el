@@ -75,15 +75,16 @@
                            "Not installed: toko-no-such-program is not on the PATH")))
           ;; The defaults: the first agent, Default, This card, Now.
           (should (equal (rary-panel-values)
-                         '((agent . "fake") (model . default) (context . card) (clear) (when . now))))
-          (should (equal (toko-ui-test--labels 'model) '("Default" "opus" "sonnet" "haiku" "Custom...")))
+                         '((agent . "fake") (model . default) (group:Permissions . "Ask")
+                           (flag:High\ effort) (clear) (extra . none) (when . now) (context . card))))
+          (should (equal (toko-ui-test--labels 'model) '("Default model" "opus" "sonnet" "haiku" "Custom...")))
           (should (equal (toko-ui-test--labels 'context) '("This card" "Last exchange" "Whole chain")))
           (should (plist-get (nth 1 (plist-get (toko-ui-test--item 'context) :options)) :disabled))
           (should (equal (toko-ui-test--command) (concat toko-test--fake-agent " -p --output-format json")))
           (should (equal (toko-ui-test--button 'send) "Send"))
           ;; A change of agent changes the model chips.
           (rary-panel--set 'agent "fake-pi")
-          (should (equal (toko-ui-test--labels 'model) '("Default" "Custom...")))
+          (should (equal (toko-ui-test--labels 'model) '("Default model" "Custom...")))
           (rary-panel--set 'agent "fake")
           ;; Custom... reads the model in the minibuffer and selects it.
           (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "my-model")))
@@ -155,7 +156,7 @@
                        (lambda (p &rest _) (and (member p '("claude")) "/usr/bin/claude"))))
               (rary-panel--set 'agent 'custom)
               (should (equal (toko-ui-test--value 'agent) "claude"))
-              (should (equal (toko-ui-test--labels 'model) '("Default" "opus-4" "my-model" "Custom...")))
+              (should (equal (toko-ui-test--labels 'model) '("Default model" "opus-4" "my-model" "Custom...")))
               (should (member "claude" (toko-ui-test--labels 'agent)))))
           (should (equal (toko--select "SELECT name, kind, models FROM agents")
                          '(("claude" "claude" "[\"opus-4\",\"my-model\"]"))))

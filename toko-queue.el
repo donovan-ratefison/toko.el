@@ -89,25 +89,25 @@ database calls this function each time it opens."
            toko--card-labels))
 
 ;;;###autoload
-(defun toko-send-later (node agent time &optional context clear model)
+(defun toko-send-later (node agent time &optional context clear model extra)
   "Send the card of NODE to AGENT at TIME, a float time.
-CONTEXT, CLEAR and MODEL are the options of `toko-agent-send'.  The
+CONTEXT, CLEAR, MODEL and EXTRA are the options of `toko-agent-send'.  The
 table scheduled keeps the send until it starts.  At TIME the send goes
 through the queue of AGENT.  Interactively, use the selected card, read
 the agent, then the time.  Return the ID of the scheduled send."
   (interactive (let ((node (toko--selected-card)))
                  (list node (toko-agent--read) (toko-queue-read-time))))
-  (toko-agent-send node agent :when time :model model :context context :clear clear))
+  (toko-agent-send node agent :when time :model model :context context :clear clear :extra extra))
 
-(defun toko-queue-schedule (card agent time model context clear)
+(defun toko-queue-schedule (card agent time model context clear &optional extra)
   "Save the send of CARD to AGENT at TIME in the table scheduled.
-MODEL, CONTEXT and CLEAR are the options of the send.  Use
-`toko-agent-send': it checks the agent and asks first.  Return the ID of
-the scheduled send."
-  (toko--exec "INSERT INTO scheduled (card, board, agent, model, context, clear, at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)"
+MODEL, CONTEXT, CLEAR and EXTRA are the options of the send.  EXTRA is
+saved as a JSON list.  Use `toko-agent-send': it checks the agent and
+asks first.  Return the ID of the scheduled send."
+  (toko--exec "INSERT INTO scheduled (card, board, agent, model, context, clear, at, extra)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
               (list card toko--board agent model (symbol-name (or context 'card)) (if clear 1 0)
-                    (float time)))
+                    (float time) (and extra (json-serialize (vconcat extra)))))
   (let ((id (caar (toko--select "SELECT last_insert_rowid()"))))
     (toko-queue--arm id time)
     (toko-queue--show-labels card)
@@ -120,12 +120,13 @@ the scheduled send."
   "Start the scheduled send ID of the database FILE.
 Do nothing when FILE is not the database of `toko-directory'.  The send
 opens its board buffer without a window and goes through the queue of
-its agent.  An error shows as a message."
+its agent.  The user accepted the send when it was scheduled: it does
+not ask again.  An error shows as a message."
   (remhash (cons file id) toko-queue--timers)
   (when-let* (((equal file (toko-queue--file)))
-              (row (car (toko--select "SELECT card, board, agent, model, context, clear
+              (row (car (toko--select "SELECT card, board, agent, model, context, clear, extra
                                          FROM scheduled WHERE id = ?" (list id)))))
-    (pcase-let ((`(,card ,board ,agent ,model ,context ,clear) row))
+    (pcase-let ((`(,card ,board ,agent ,model ,context ,clear ,extra) row))
       (toko--exec "DELETE FROM scheduled WHERE id = ?" (list id))
       (toko-queue--show-labels card)
       (toko-queue--scheduled-changed)
@@ -133,7 +134,9 @@ its agent.  An error shows as a message."
           (with-current-buffer (toko-board-buffer board)
             (toko-agent--start (rary-node-id (or (toko--card-node card)
                                                  (user-error "The card is not on its board")))
-                               agent :model model :context (intern context) :clear (eql clear 1)))
+                               agent :model model :context (intern context) :clear (eql clear 1)
+                               :extra (and extra (json-parse-string extra :array-type 'list))
+                               :asked t))
         (error (message "The scheduled send to %s did not start: %s"
                         agent (error-message-string err)))))))
 
@@ -293,7 +296,8 @@ running, 2 queued\".  A click on it shows `toko-runs'."
 The list shows the new state when a run starts or ends.
 
 \\{toko-runs-mode-map}"
-  (setq tabulated-list-format [("Agent" 12 nil) ("Card" 40 nil) ("State" 10 nil) ("Time" 8 nil)]
+  (setq tabulated-list-format [("Agent" 12 nil) ("Card" 40 nil) ("State" 10 nil) ("Time" 8 nil)
+                               ("Arguments" 0 nil)]
         tabulated-list-padding 1
         tabulated-list-use-header-line nil
         header-line-format
@@ -312,7 +316,8 @@ The time is the time since the start, or since the queue time."
                   (list (cons (plist-get r :board) (plist-get r :live))
                         (vector (plist-get r :agent) (toko-queue--title (plist-get r :card))
                                 (toko-queue--state r)
-                                (toko-queue--duration (- (float-time) (plist-get r :time))))))
+                                (toko-queue--duration (- (float-time) (plist-get r :time)))
+                                (combine-and-quote-strings (plist-get r :extra)))))
                 (toko-agent-runs)))
   (tabulated-list-print t))
 

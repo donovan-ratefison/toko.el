@@ -28,9 +28,13 @@
 ;; waits in the queue of the agent, with a queued live node, and starts
 ;; when the sends before it end, in order.  The queue is in memory.
 ;;
+;; A send can add extra arguments to the command: the presets of
+;; `toko-agent-flag-presets' and free arguments of the Send dialog.
+;;
 ;; The first run of a command in a directory asks first, and shows the
-;; command and the directory.  Nothing runs when a board opens: the
-;; live nodes of the agents are not saved.
+;; command and the directory.  A command with a dangerous preset (for
+;; example --dangerously-skip-permissions) asks at each send.  Nothing
+;; runs when a board opens: the live nodes of the agents are not saved.
 
 ;;; Code:
 
@@ -39,7 +43,8 @@
 (require 'toko)
 (require 'rary-live)
 
-(declare-function toko-queue-schedule "toko-queue" (card agent time model context clear))
+(declare-function toko-queue-schedule "toko-queue" (card agent time model context clear
+                                                         &optional extra))
 (declare-function toko-send-dialog "toko-ui" (node))
 
 (defun toko-agent--defaults ()
@@ -87,6 +92,45 @@ shell."
   :type 'natnum
   :group 'toko)
 
+(defcustom toko-agent-flag-presets
+  '((claude
+     ("Ask" ()
+      "The agent uses the permission settings of its folder." nil "Permissions")
+     ("Plan" ("--permission-mode" "plan")
+      "The agent makes a plan and does not change files." nil "Permissions")
+     ("Accept edits" ("--permission-mode" "acceptEdits")
+      "The agent changes files without asking. Other tools still need a permission."
+      nil "Permissions")
+     ("Skip all" ("--dangerously-skip-permissions")
+      "The agent runs every tool without asking. Use it only in a folder you trust."
+      t "Permissions")
+     ("High effort" ("--effort" "high")
+      "The model thinks more before it answers."))
+    (pi
+     ("Read-only tools" ("--tools" "read,grep,find,ls")
+      "The agent can read the files but cannot change them.")
+     ("Trust project files" ("--approve")
+      "pi trusts the project-local files for this run.")
+     ("No context files" ("--no-context-files")
+      "pi does not load AGENTS.md and CLAUDE.md.")))
+  "The options of the Send dialog for each agent kind.
+An alist from a kind (`claude' or `pi') to a list of presets
+\(LABEL ARGS DETAIL &optional DANGER GROUP).  LABEL is the name of the
+preset, ARGS the list of the arguments that it adds, DETAIL a text
+about it.  DANGER non-nil means that the agent can run any command
+without asking: a send with this preset asks first, each time, and the
+dialog shows DETAIL as a caution.  GROUP non-nil is the name of a group
+of presets that exclude each other: the dialog shows them as one row
+of choices, and the first preset of the group without ARGS is the
+default.  A preset without GROUP is a switch.  A `plain' agent has no
+presets."
+  :type '(alist :key-type (choice (const claude) (const pi))
+                :value-type (repeat (list (string :tag "Label") (repeat :tag "Arguments" string)
+                                          (string :tag "Detail")
+                                          (choice :tag "Danger" (const nil) (const t))
+                                          (choice :tag "Group" (const nil) string))))
+  :group 'toko)
+
 (defvar toko-agent--confirmed nil
   "List of (COMMAND . DIRECTORY) that the user accepted in this session.")
 
@@ -95,9 +139,9 @@ shell."
 Keys: :agent :kind :question (node ID) :card :process :view (the buffer
 of the live node) :out (the standard output) :err :start (the start of
 the output in :out) :session (the session that the run continues)
-:model :context :clear :time (the start time).  A queued send has the
-keys :agent :question :card :view :model :context :clear :time (the queue time),
-:queued t and :place (its place in the queue).")
+:model :context :clear :extra :time (the start time).  A queued send
+has the keys :agent :question :card :view :model :context :clear :extra
+:time (the queue time), :queued t and :place (its place in the queue).")
 
 (defvar toko-agent--queue nil
   "The queued sends of all agents and boards, the oldest first.
@@ -156,30 +200,93 @@ The keys are :kind :program :directory :args and :models."
     (user-error "Not a valid model name: %S" model))
   model)
 
-(defun toko-agent-command (agent session &optional fork model)
+(defconst toko-agent--own-flags
+  '("-p" "--print" "--output-format" "--resume" "-r" "--session-id" "--mode" "--fork"
+    "--fork-session" "--model")
+  "The options that toko sets itself on claude and pi.")
+
+(defun toko-agent--check-extra (kind extra)
+  "Return EXTRA when it is a good list of extra arguments for KIND.
+Else signal a `user-error'.  An argument is a string that is not empty
+and has no newline.  For claude and pi, an option of
+`toko-agent--own-flags' (also as OPTION=VALUE) is refused."
+  (unless (proper-list-p extra)
+    (user-error "The extra arguments are a list of strings"))
+  (dolist (arg extra)
+    (unless (stringp arg)
+      (user-error "An extra argument is not a string: %S" arg))
+    (when (string-empty-p arg)
+      (user-error "An extra argument is empty"))
+    (when (string-search "\n" arg)
+      (user-error "An extra argument contains a newline"))
+    (let ((flag (car (split-string arg "="))))
+      (when (and (memq kind '(claude pi)) (member flag toko-agent--own-flags))
+        (if (equal flag "--model")
+            (user-error "toko sets --model itself: use the Model choice")
+          (user-error "toko sets %s itself" flag)))))
+  extra)
+
+(defun toko-agent--presets (kind)
+  "Return the presets of KIND in `toko-agent-flag-presets'."
+  (alist-get kind toko-agent-flag-presets))
+
+(defun toko-agent-join-extra (kind flags extra)
+  "Return the extra arguments of the preset labels FLAGS of KIND, then EXTRA.
+The presets come in the order of `toko-agent-flag-presets'.  A label
+that KIND does not have adds nothing."
+  (append (cl-loop for (label args) in (toko-agent--presets kind)
+                   when (member label flags) append args)
+          extra))
+
+(defun toko-agent--find-args (args list)
+  "Return the position of ARGS, a list of strings, as a part of LIST, or nil."
+  (cl-loop for tail on list for i from 0
+           when (equal (take (length args) tail) args) return i))
+
+(defun toko-agent-split-extra (kind extra)
+  "Return (FLAGS . REST) for the extra arguments EXTRA of KIND.
+FLAGS are the labels of the presets of KIND whose arguments are in
+EXTRA, REST the other arguments.  This is the reverse of
+`toko-agent-join-extra'."
+  (let (flags)
+    (pcase-dolist (`(,label ,args) (toko-agent--presets kind))
+      (when-let* ((i (and args (toko-agent--find-args args extra))))
+        (push label flags)
+        (setq extra (append (take i extra) (nthcdr (+ i (length args)) extra)))))
+    (cons (nreverse flags) extra)))
+
+(defun toko-agent--danger (kind extra)
+  "Return the arguments of the first DANGER preset of KIND in EXTRA, or nil."
+  (cl-loop for (_label args _detail danger) in (toko-agent--presets kind)
+           when (and danger args (toko-agent--find-args args extra)) return args))
+
+(defun toko-agent-command (agent session &optional fork model extra)
   "Return the arguments of a run of AGENT, after the program.
 AGENT is a plist of `toko-agents' with the keys :kind and :args.
 SESSION is the conversation to continue, or nil for a new one.  FORK
 non-nil continues a copy of SESSION in a new session: the original
 session does not change.  MODEL non-nil is the model of the run; an
-invalid model name is a `user-error'.
+invalid model name is a `user-error'.  EXTRA is a list of extra
+arguments (see `toko-agent--check-extra'), presets included.
 claude: -p --output-format json [--resume SESSION [--fork-session]]
-        [--model MODEL] ARGS...
+        [--model MODEL] EXTRA... ARGS...
 pi: -p --mode json [--session-id SESSION | --fork SESSION] [--model MODEL]
-    ARGS...
-plain: ARGS... (no model)
+    EXTRA... ARGS...
+plain: EXTRA... ARGS... (no model)
 The prompt is never an argument: it goes to the standard input."
   (toko-agent--check-model model)
   (let ((kind (plist-get agent :kind))
         (args (plist-get agent :args)))
+    (toko-agent--check-extra kind extra)
     (if (eq kind 'plain)
-        args
+        (append extra args)
       (append (list "-p")
               (if (eq kind 'claude) '("--output-format" "json") '("--mode" "json"))
               (and session (if (eq kind 'claude)
                                (append (list "--resume" session) (and fork '("--fork-session")))
                              (list (if fork "--fork" "--session-id") session)))
               (and model (list "--model" model))
+              extra
               args))))
 
 (defun toko-agent--session-id (value)
@@ -379,17 +486,27 @@ the heading \"## Question\" or \"## Answer \(AGENT)\", and CARD under
           ((null (cdr agents)) (caar agents))
           (t (completing-read "Agent: " (mapcar #'car agents) nil t nil nil (caar agents))))))
 
-(defun toko-agent--confirm (command dir)
-  "Ask before the first run of COMMAND (a list) in DIR in this session."
-  (unless (member (cons command dir) toko-agent--confirmed)
+(defun toko-agent--confirm (command dir &optional danger)
+  "Ask before the first run of COMMAND (a list) in DIR in this session.
+DANGER non-nil is the list of the arguments of a dangerous preset in
+COMMAND: then ask each time."
+  (cond
+   (danger
+    (unless (yes-or-no-p (format "Run %s with %s in %s? The agent can run any command without asking. "
+                                 (car command) (string-join danger " ")
+                                 (abbreviate-file-name dir)))
+      (user-error "The agent did not run")))
+   ((not (member (cons command dir) toko-agent--confirmed))
     (unless (yes-or-no-p (format "Run `%s' in %s, with the card text as its input? "
                                  (mapconcat #'shell-quote-argument command " ")
                                  (abbreviate-file-name dir)))
       (user-error "The agent did not run"))
-    (push (cons command dir) toko-agent--confirmed)))
+    (push (cons command dir) toko-agent--confirmed))))
 
-(defun toko-agent--check (def)
+(defun toko-agent--check (def &optional extra asked)
   "Check that the agent DEF (of `toko-agent--def') can run, and ask first.
+EXTRA is the list of the extra arguments of the send.  ASKED non-nil
+means that the user accepted this send before: do not ask again.
 Return its directory, as a directory name."
   (let ((program (plist-get def :program))
         (dir (file-name-as-directory (expand-file-name (plist-get def :directory)))))
@@ -398,35 +515,41 @@ Return its directory, as a directory name."
     (unless (executable-find program)
       (user-error "The program %s is not on the PATH" program))
     ;; The session and the model change from run to run: the question is
-    ;; about the command without them.
-    (toko-agent--confirm (cons program (toko-agent-command def nil)) dir)
+    ;; about the command without them.  The extra arguments make a new
+    ;; command.
+    (let ((command (cons program (toko-agent-command def nil nil nil extra))))
+      (unless asked
+        (toko-agent--confirm command dir (toko-agent--danger (plist-get def :kind) extra))))
     dir))
 
 ;;; Runs
 
 ;;;###autoload
-(defun toko-send-to-agent (node agent &optional context clear time model)
+(defun toko-send-to-agent (node agent &optional context clear time model extra)
   "Send the card of NODE to AGENT, a name of `toko-agent-list'.
 CONTEXT is `card' (the default), `exchange' or `chain': see
 `toko-agent-context-prompt'.  CLEAR non-nil starts a new conversation.
 TIME non-nil (a float time) sends the card later: see `toko-send-later'.
-MODEL nil is the default model of the agent.  AGENT nil shows the Send
-dialog of NODE (`toko-send-dialog') in place of a send.
+MODEL nil is the default model of the agent.  EXTRA is the list of the
+extra arguments.  AGENT nil shows the Send dialog of NODE
+\(`toko-send-dialog') in place of a send.
 Interactively, use the selected card and show the Send dialog.  With a
 prefix argument, send at once with the last choices
 \(`toko-agent-send-defaults').  Return the value of `toko-agent-send'."
   (interactive (let ((node (toko--selected-card)))
                  (if (not current-prefix-arg)
                      (list node nil)
-                   (let ((d (toko-agent-send-defaults (toko--node-card node))))
-                     (list node (or (plist-get d :agent)
-                                    (user-error "No agent: set `toko-agents' or add an agent in the Send dialog"))
-                           (plist-get d :context) nil nil (plist-get d :model))))))
+                   (let* ((d (toko-agent-send-defaults (toko--node-card node)))
+                          (agent (or (plist-get d :agent)
+                                     (user-error "No agent: set `toko-agents' or add an agent in the Send dialog"))))
+                     (list node agent (plist-get d :context) nil nil (plist-get d :model)
+                           (toko-agent-last-extra agent))))))
   (if agent
-      (toko-agent-send node agent :model model :context context :clear clear :when time)
+      (toko-agent-send node agent :model model :context context :clear clear :when time
+                       :extra extra)
     (toko-send-dialog node)))
 
-(cl-defun toko-agent-send (node agent &key model context clear when x y)
+(cl-defun toko-agent-send (node agent &key model context clear when x y extra)
   "Send the card of NODE to AGENT, a name of `toko-agent-list'.
 This is the one entry point of a send: the commands, Send later and
 Run again call it.
@@ -436,8 +559,10 @@ CONTEXT is `card' (the default), `exchange' or `chain': see
 WHEN nil sends now, else it is a float time: the send waits in the
 table scheduled until then (see `toko-send-later').  X and Y are the
 place of the live node (Run again), by default a free place right of
-the card.
-The first run of a command in a directory asks first.  When AGENT runs,
+the card.  EXTRA is the list of the extra arguments, presets included
+\(see `toko-agent-join-extra').
+The first run of a command in a directory asks first, and a dangerous
+preset asks each time.  When AGENT runs,
 the send waits in its queue.  Then the choices become the defaults of
 the next send: see `toko-agent-send-defaults'.  Return the ID of the
 live node, or the ID of the scheduled send."
@@ -446,12 +571,12 @@ live node, or the ID of the scheduled send."
              (progn
                (toko--board-check)
                ;; Ask now: at WHEN the user can be away.
-               (toko-agent--check (toko-agent--def agent))
+               (toko-agent--check (toko-agent--def agent) extra)
                (require 'toko-queue)
-               (toko-queue-schedule (toko--node-card node) agent when model context clear))
+               (toko-queue-schedule (toko--node-card node) agent when model context clear extra))
            (toko-agent--start (rary-node-id node) agent
-                              :model model :context context :clear clear :x x :y y))
-    (toko-agent--remember agent model context clear)))
+                              :model model :context context :clear clear :x x :y y :extra extra))
+    (toko-agent--remember agent model context clear extra)))
 
 ;;; Remembered choices and the data of a send dialog
 
@@ -459,18 +584,31 @@ live node, or the ID of the scheduled send."
   "Return the custom models of AGENT that the sends used, the newest first."
   (toko-setting (concat "models:" agent)))
 
-(defun toko-agent--remember (agent model context clear)
-  "Save AGENT, MODEL, CONTEXT and CLEAR as the last choices of a send.
-A MODEL that is not in the :models of AGENT goes first in its custom
-models, which keep the last 10."
+(defun toko-agent--remember (agent model context clear &optional extra)
+  "Save AGENT, MODEL, CONTEXT, CLEAR and EXTRA as the last choices of a send.
+EXTRA is saved as :flags (the labels of its presets) and :extra (the
+other arguments); an empty one is not saved.  A MODEL that is not in
+the :models of AGENT goes first in its custom models, which keep the
+last 10."
   (toko-set-setting "last-agent" agent)
-  (toko-set-setting (concat "send:" agent)
-                    (list :model (or model :null)
-                          :context (symbol-name (if (eq context 'last) 'exchange (or context 'card)))
-                          :clear (if clear t :false)))
+  (pcase-let ((`(,flags . ,rest) (toko-agent-split-extra (plist-get (toko-agent--def agent) :kind)
+                                                         extra)))
+    (toko-set-setting (concat "send:" agent)
+                      (append (list :model (or model :null)
+                                    :context (symbol-name (if (eq context 'last) 'exchange
+                                                            (or context 'card)))
+                                    :clear (if clear t :false))
+                              (and flags (list :flags (vconcat flags)))
+                              (and rest (list :extra (vconcat rest))))))
   (when (and model (not (member model (plist-get (toko-agent--def agent) :models))))
     (toko-set-setting (concat "models:" agent)
                       (vconcat (take 10 (cons model (delete model (toko-agent--custom-models agent))))))))
+
+(defun toko-agent-last-extra (agent)
+  "Return the extra arguments of the last send to AGENT, presets included."
+  (let ((last (toko-setting (concat "send:" agent))))
+    (toko-agent-join-extra (plist-get (toko-agent--def agent) :kind)
+                           (plist-get last :flags) (plist-get last :extra))))
 
 (defun toko-agent-send-defaults (card)
   "Return the defaults of a send dialog on CARD (an ID).
@@ -547,11 +685,11 @@ The value is a plist:
                             :preview (string-join (take 6 (split-string prompt "\n")) "\n")))
      :defaults (toko-agent-send-defaults card))))
 
-(defun toko-agent-describe-command (agent model _context clear &optional card)
+(defun toko-agent-describe-command (agent model _context clear &optional card extra)
   "Return the command line of a send to AGENT, as a string.
 For example \"claude -p --output-format json --resume c3039ab9 --model
-opus\".  MODEL and CLEAR are the options of `toko-agent-send'.  The
-context does not change the command line: the prompt goes to the
+opus\".  MODEL, CLEAR and EXTRA are the options of `toko-agent-send'.
+The context does not change the command line: the prompt goes to the
 standard input.  CARD (an ID) gives the session of a follow-up; without
 CARD, the send continues the current session of AGENT."
   (let* ((def (toko-agent--def agent))
@@ -561,7 +699,7 @@ CARD, the send continues the current session of AGENT."
                (cons (plist-get def :program)
                      (toko-agent-command def session
                                          (and session card (toko-agent--fork-p agent card))
-                                         model))
+                                         model extra))
                " ")))
 
 ;;; Agents added in toko
@@ -643,25 +781,27 @@ QUESTION is a card ID, AGENT the agent name and ERROR the error text.")
 FROM is the card of the node that the edge of the follow-up comes
 from, and NEW is the new card.  The hook runs in the board buffer.")
 
-(cl-defun toko-agent--start (question agent &key model context clear x y now)
+(cl-defun toko-agent--start (question agent &key model context clear x y now extra asked)
   "Run AGENT on the card of the node QUESTION.  Show the live node at X, Y.
-MODEL, CONTEXT and CLEAR are the options of `toko-agent-send'.  When AGENT
-has a running or a queued send, put this send at the end of its queue,
-unless NOW is non-nil.  Return the ID of the live node."
+MODEL, CONTEXT, CLEAR and EXTRA are the options of `toko-agent-send'.
+When AGENT has a running or a queued send, put this send at the end of
+its queue, unless NOW is non-nil.  ASKED non-nil means that the user
+accepted this send before (a queued or a scheduled send): do not ask
+again.  Return the ID of the live node."
   (toko-flush)
   (let* ((def (toko-agent--def agent))
          (kind (plist-get def :kind))
          (program (plist-get def :program))
-         (dir (toko-agent--check def))
+         (dir (toko-agent--check def extra asked))
          (node (or (rary-node question) (user-error "The question card is not on the board")))
          (card (toko--node-card node))
          (session (and (not (eq kind 'plain)) (toko-agent--resume agent card clear)))
          (fork (and session (toko-agent--fork-p agent card)))
-         (command (cons program (toko-agent-command def session fork model)))
+         (command (cons program (toko-agent-command def session fork model extra)))
          (prompt (toko-agent-context-prompt card context)))
     (when (and (not now) (toko-agent--busy-p agent))
       (cl-return-from toko-agent--start
-        (toko-agent--enqueue question agent model context clear x y)))
+        (toko-agent--enqueue question agent model context clear x y extra)))
     (toko-thread-add card nil "question")
     ;; The live node shows VIEW.  A plain agent writes its answer there;
     ;; the JSON output of claude and pi goes to a hidden buffer, and
@@ -697,7 +837,8 @@ unless NOW is non-nil.  Return the ID of the live node."
       (rary-live-set-status live "running")
       (puthash live (list :agent agent :kind kind :question question :card card :process proc
                           :view view :out out :err err :start start :session session
-                          :model model :context context :clear clear :time (float-time))
+                          :model model :context context :clear clear :extra extra
+                          :time (float-time))
                (toko-agent--runs))
       (process-put proc 'toko-board board)
       (process-put proc 'toko-live live)
@@ -747,9 +888,9 @@ QUESTION, with a flow edge from QUESTION."
 (defun toko-agent-runs ()
   "Return the running and the queued sends of all boards, the running first.
 Each one is a plist: :board (the board buffer), :live (the ID of its
-live node), :agent, :card (the question card), :time (the start time,
-or the queue time) and :queued (nil when it runs, else its place N in
-the queue of its agent, from 1)."
+live node), :agent, :card (the question card), :extra (the extra
+arguments), :time (the start time, or the queue time) and :queued (nil
+when it runs, else its place N in the queue of its agent, from 1)."
   (append
    (cl-loop for board in (toko--boards)
             for runs = (buffer-local-value 'toko-agent--runs board)
@@ -757,29 +898,30 @@ the queue of its agent, from 1)."
             nconc (cl-loop for live being the hash-keys of runs using (hash-values run)
                            when (process-live-p (plist-get run :process))
                            collect (list :board board :live live :agent (plist-get run :agent)
-                                         :card (plist-get run :card) :time (plist-get run :time)
-                                         :queued nil)))
+                                         :card (plist-get run :card) :extra (plist-get run :extra)
+                                         :time (plist-get run :time) :queued nil)))
    (let ((places (make-hash-table :test #'equal)))
      (cl-loop for (board . live) in toko-agent--queue
               for run = (toko-agent--queued-run board live)
               when run
               collect (list :board board :live live :agent (plist-get run :agent)
-                            :card (plist-get run :card) :time (plist-get run :time)
+                            :card (plist-get run :card) :extra (plist-get run :extra)
+                            :time (plist-get run :time)
                             :queued (cl-incf (gethash (plist-get run :agent) places 0)))))))
 
 (defun toko-agent--busy-p (agent)
   "Return non-nil when AGENT has a running or a queued send."
   (cl-find agent (toko-agent-runs) :key (lambda (r) (plist-get r :agent)) :test #'equal))
 
-(defun toko-agent--enqueue (question agent model context clear x y)
+(defun toko-agent--enqueue (question agent model context clear x y &optional extra)
   "Put a send of the node QUESTION to AGENT at the end of its queue.
-MODEL, CONTEXT and CLEAR are the options of the send.  The send shows as a
-queued live node at X, Y.  Return the ID of the live node."
+MODEL, CONTEXT, CLEAR and EXTRA are the options of the send.  The send
+shows as a queued live node at X, Y.  Return the ID of the live node."
   (let* ((view (toko-agent--view-buffer agent (toko--node-card (rary-node question))))
          (live (toko-agent--live-node question view agent x y)))
     (puthash live (list :agent agent :question question :card (toko--node-card (rary-node question))
-                        :view view :model model :context context :clear clear :time (float-time)
-                        :queued t)
+                        :view view :model model :context context :clear clear :extra extra
+                        :time (float-time) :queued t)
              (toko-agent--runs))
     (setq toko-agent--queue (append toko-agent--queue (list (cons (current-buffer) live))))
     (toko-agent--queue-changed)
@@ -811,7 +953,8 @@ Return non-nil when the send runs.  An error shows as a message."
       (condition-case err
           (progn (toko-agent--start (plist-get run :question) (plist-get run :agent)
                                     :model (plist-get run :model) :context (plist-get run :context)
-                                    :clear (plist-get run :clear) :x x :y y :now t)
+                                    :clear (plist-get run :clear) :extra (plist-get run :extra)
+                                    :x x :y y :now t :asked t)
                  t)
         (error (message "The queued send to %s did not start: %s"
                         (plist-get run :agent) (error-message-string err))
@@ -956,7 +1099,7 @@ output, or nil."
       (toko-agent--forget live)
       (toko-agent-send (rary-node (plist-get run :question)) (plist-get run :agent)
                        :model (plist-get run :model) :context (plist-get run :context)
-                       :clear (plist-get run :clear) :x x :y y))))
+                       :clear (plist-get run :clear) :extra (plist-get run :extra) :x x :y y))))
 
 (defun toko-agent-stop (live)
   "Stop the run of the LIVE node and remove the node.

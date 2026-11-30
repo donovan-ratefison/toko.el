@@ -163,7 +163,9 @@ A link to rary.el (for example in a build directory) leads to its target."
      "CREATE TABLE agents (name TEXT PRIMARY KEY, kind TEXT NOT NULL, program TEXT,
         directory TEXT, args TEXT NOT NULL DEFAULT '[]', models TEXT NOT NULL DEFAULT '[]',
         created REAL NOT NULL)"
-     "ALTER TABLE scheduled ADD COLUMN model TEXT"))
+     "ALTER TABLE scheduled ADD COLUMN model TEXT")
+    ;; 8: the extra arguments of a scheduled send, a JSON list (toko-agent.el).
+    ("ALTER TABLE scheduled ADD COLUMN extra TEXT"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 

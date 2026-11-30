@@ -619,7 +619,7 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
                      (lambda (node &rest args) (cons (rary-node-id node) args)))
                     ((symbol-function 'toko-send-dialog) (lambda (node) (list 'dialog (rary-node-id node)))))
             (should (equal (toko-send-now)
-                           (list q "fake" :model nil :context 'card :clear nil :when nil)))
+                           (list q "fake" :model nil :context 'card :clear nil :when nil :extra nil)))
             (should (equal (call-interactively #'toko-send-to-agent) (list 'dialog q)))))))))
 
 (ert-deftest toko-test-agent-error-result ()

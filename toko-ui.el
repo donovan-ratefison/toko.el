@@ -12,9 +12,10 @@
 
 ;; The dialogs of toko are rary panels on the board:
 ;;
-;; - `toko-send-dialog' (`a'): the agent, the model, the context, the
-;;   clear choice and the time of a send, with the prompt preview and
-;;   the command line.  It starts with the last choices
+;; - `toko-send-dialog' (`a'): the agent, the model, the options (the
+;;   presets and the extra arguments), the context, the clear choice
+;;   and the time of a send, with the prompt preview and the command
+;;   line.  It starts with the last choices
 ;;   (`toko-agent-send-defaults'), so `a' then `RET' sends at once.
 ;; - `toko-help' (`?', the help button of the toolbar): the welcome
 ;;   panel.  It opens once by itself on a new database.
@@ -62,13 +63,51 @@
 :node     The ID of the card node.
 :options  The value of `toko-agent-send-options'.
 :values   The alist (KEY . VALUE) of the panel: agent (a name or
-          `custom'), model (`default', a name or `custom'), context,
-          clear and when (`now', `hour', `tomorrow', a float time or
-          `pick').
+          `custom'), model (`default', a name or `custom'), one key
+          per group of presets (see `toko-ui--group-key') and per
+          other preset (see `toko-ui--flag-key') of the agent, clear,
+          extra (`none', `set' or `edit'), context and when (`now',
+          `hour', `tomorrow', a float time or `pick').
+:extra    The extra arguments of the dialog, without the presets.
 :models   An alist (AGENT . MODELS) of the custom models of this dialog.
 :time     The time of the last \"Pick a time...\", or nil.")
 
 (defvar toko-ui--model-history nil "History of the custom models of an agent.")
+(defvar toko-ui--extra-history nil "History of the extra arguments of an agent.")
+(defvar toko-ui--extra-histories nil
+  "An alist (AGENT . HISTORY) of the extra arguments of each agent.")
+
+(defun toko-ui--flag-key (label)
+  "Return the panel key of the preset LABEL."
+  (intern (concat "flag:" label)))
+
+(defun toko-ui--group-key (group)
+  "Return the panel key of the preset GROUP."
+  (intern (concat "group:" group)))
+
+(defun toko-ui--groups (presets)
+  "Return the names of the groups of PRESETS, in order."
+  (delete-dups (delq nil (mapcar (lambda (p) (nth 4 p)) presets))))
+
+(defun toko-ui--group-default (presets group)
+  "Return the label of the default preset of GROUP in PRESETS.
+It is the first preset of GROUP without arguments, else the first one."
+  (car (or (cl-find-if (lambda (p) (and (equal (nth 4 p) group) (null (nth 1 p)))) presets)
+           (cl-find group presets :key (lambda (p) (nth 4 p)) :test #'equal))))
+
+(defun toko-ui--flags (agent values)
+  "Return the labels of the presets of AGENT that are on in VALUES."
+  (cl-loop for (label _args _detail _danger group)
+           in (toko-agent--presets (plist-get (toko-ui--agent agent) :kind))
+           when (if group
+                    (equal (alist-get (toko-ui--group-key group) values) label)
+                  (alist-get (toko-ui--flag-key label) values))
+           collect label))
+
+(defun toko-ui--extra (agent values)
+  "Return the extra arguments of the dialog for AGENT and VALUES, presets included."
+  (toko-agent-join-extra (plist-get (toko-ui--agent agent) :kind) (toko-ui--flags agent values)
+                         (plist-get toko-ui--send :extra)))
 
 (defun toko-ui--agent (agent)
   "Return the plist of AGENT in the options of the Send dialog, or nil."
@@ -136,29 +175,72 @@ CLEAR non-nil is a new conversation.  CARD is the card ID."
          (clear (alist-get 'clear values))
          (when (alist-get 'when values))
          (time (plist-get toko-ui--send :time))
+         (extra (plist-get toko-ui--send :extra))
+         (presets (toko-agent--presets (plist-get a :kind)))
          (c (alist-get context (plist-get opts :contexts))))
     (list
      :title (format "Send \"%s\"" (truncate-string-to-width
                                    (plist-get (plist-get opts :card) :title) 48 nil nil "..."))
-     :subtitle "The answer comes back as a new card, linked to this one."
      :icon toko-ui--send-icon
-     :width 580
+     :width 800
      :sections
      `((:label "Agent"
         :items ((:type choice :key agent :value ,agent
                  :rows ,(append (mapcar (lambda (a) (toko-ui--agent-row a clear card))
                                         (plist-get opts :agents))
                                 (list (list :value 'custom :title "Add an agent..."
-                                            :detail "claude, pi or any program that reads the prompt"
-                                            :icon toko-ui--plus-icon))))))
-       (:label "Model"
-        :items ((:type chips :key model :value ,model
-                 :options ,(append '((:value default :label "Default"))
+                                            :icon toko-ui--plus-icon))))
+                ;; The model of the agent, under it: one section label less.
+                (:type chips :key model :value ,model
+                 :options ,(append '((:value default :label "Default model"))
                                    (mapcar (lambda (m) (list :value m :label m))
                                            (toko-ui--models agent))
                                    (when (memq (plist-get a :kind) '(claude pi))
                                      '((:value custom :label "Custom...")))))))
-       (:label "Context"
+       ;; A group of presets is one row of choices (for example
+       ;; Permissions).  A dangerous choice shows its detail as a caution
+       ;; when it is selected; rary has no warning face for a text.
+       ,@(cl-loop for group in (toko-ui--groups presets)
+                  for key = (toko-ui--group-key group)
+                  for selected = (assoc (alist-get key values) presets)
+                  collect
+                  `(:label ,group
+                    :items ((:type chips :key ,key :value ,(car selected)
+                             :options ,(cl-loop for (label _args _detail _danger g) in presets
+                                                when (equal g group)
+                                                collect (list :value label :label label)))
+                            ,@(and (nth 3 selected)
+                                   `((:type text :face dim
+                                      :text ,(concat "Caution: " (nth 2 selected))))))))
+       ;; The dialog fits in a 1080p frame: a switch shows no detail (see
+       ;; `toko-agent-flag-presets'), but a dangerous one does, and the
+       ;; extra arguments and the time have no section of their own.
+       (:label "Options"
+        :items ,(append
+                 (cl-loop for (label _args detail danger group) in presets
+                          unless group
+                          collect (list :type 'toggle :key (toko-ui--flag-key label) :label label
+                                        :detail (and danger (concat "Caution: " detail))
+                                        :value (and (alist-get (toko-ui--flag-key label) values) t)))
+                 `((:type toggle :key clear :label "Clear context first" :value ,clear)
+                   (:type chips :key extra :value ,(if extra 'set 'none)
+                    :options ((:value none :label "No extra arguments")
+                              ,@(and extra `((:value set :label ,(truncate-string-to-width
+                                                                   (combine-and-quote-strings extra)
+                                                                   36 nil nil "..."))))
+                              (:value edit :label "Edit arguments...")))
+                    (:type chips :key when :value ,when
+                     :options ,(append '((:value now :label "Now") (:value hour :label "In 1 hour")
+                                         (:value tomorrow :label "Tomorrow 9:00"))
+                                       (and time (list (list :value time
+                                                             :label (format-time-string "%b %-e, %H:%M"
+                                                                                        time))))
+                                       '((:value pick :label "Pick a time...")))))))
+       ;; The context makes the prompt: its preview and the command line
+       ;; come under it.
+       (:label ,(format "Context · %d %s · %s"
+                        (plist-get c :cards) (if (= (plist-get c :cards) 1) "card" "cards")
+                        (toko-ui--tokens (plist-get c :tokens)))
         :items ((:type chips :key context :value ,context
                  :options ,(cl-loop for (key . label) in '((card . "This card")
                                                            (exchange . "Last exchange")
@@ -166,40 +248,28 @@ CLEAR non-nil is a new conversation.  CARD is the card ID."
                                     collect (list :value key :label label
                                                   :disabled (not (plist-get (alist-get key (plist-get opts :contexts))
                                                                             :available)))))
-                (:type text :face dim
-                 :text ,(format "%s · %d %s · %s"
-                                (pcase context ('card "This card") ('exchange "Last exchange")
-                                       (_ "Whole chain"))
-                                (plist-get c :cards) (if (= (plist-get c :cards) 1) "card" "cards")
-                                (toko-ui--tokens (plist-get c :tokens))))
-                (:type toggle :key clear :label "Clear context first"
-                 :detail "Start a new conversation" :value ,clear)))
-       (:label "When"
-        :items ((:type chips :key when :value ,when
-                 :options ,(append '((:value now :label "Now") (:value hour :label "In 1 hour")
-                                     (:value tomorrow :label "Tomorrow 9:00"))
-                                   (and time (list (list :value time
-                                                         :label (format-time-string "%b %-e, %H:%M" time))))
-                                   '((:value pick :label "Pick a time..."))))))
-       (:label "Prompt"
-        :items ((:type text :face code
+                (:type text :face code
+                 ;; 3 lines with text: the dialog fits in a 1080p frame.
                  :text ,(let ((p (plist-get c :preview)))
-                          (if (string-empty-p p) "(empty card)" p)))
+                          (if (string-empty-p p) "(empty card)"
+                            (string-join (take 3 (split-string p "\n" t "[ \t]*")) "\n"))))
                 ;; Not the footer: a footer has one line, and a long
                 ;; command loses its end there.
                 (:type text :face dim
                  :text ,(or (and (stringp agent)
                                  (ignore-errors
                                    (toko-agent-describe-command agent (and (stringp model) model)
-                                                                context clear card)))
+                                                                context clear card
+                                                                (toko-ui--extra agent values))))
                             "No agent")))))
      :buttons `((:key cancel-button :label "Cancel" :hint "Esc")
                 (:key send :label ,(if (eq when 'now) "Send" "Schedule") :hint "RET" :primary t)))))
 
 (defun toko-ui--agent-choices (agent)
-  "Set the model and the context of the dialog to the last choices of AGENT.
-A model that the agent does not have becomes Default.  A context that
-the card does not have becomes This card."
+  "Set the choices of the dialog to the last choices of AGENT.
+The choices are the model, the options and the context.  A model that
+the agent does not have becomes Default.  A context that the card does
+not have becomes This card."
   (let* ((last (toko-setting (concat "send:" agent)))
          (values (plist-get toko-ui--send :values))
          (model (plist-get last :model))
@@ -210,7 +280,17 @@ the card does not have becomes This card."
           (if (plist-get (alist-get context (plist-get (plist-get toko-ui--send :options) :contexts))
                          :available)
               context 'card))
-    (setf (plist-get toko-ui--send :values) values)))
+    (let ((presets (toko-agent--presets (plist-get (toko-ui--agent agent) :kind)))
+          (flags (plist-get last :flags)))
+      (dolist (group (toko-ui--groups presets))
+        (setf (alist-get (toko-ui--group-key group) values) (toko-ui--group-default presets group)))
+      (pcase-dolist (`(,label ,_args ,_detail ,_danger ,group) presets)
+        (if group
+            (when (member label flags)
+              (setf (alist-get (toko-ui--group-key group) values) label))
+          (setf (alist-get (toko-ui--flag-key label) values) (and (member label flags) t)))))
+    (setf (plist-get toko-ui--send :values) values
+          (plist-get toko-ui--send :extra) (plist-get last :extra))))
 
 (defun toko-ui--read-agent ()
   "Read a new agent in the minibuffer, add it to the table agents, return its name.
@@ -247,11 +327,27 @@ the directory."
       (signal 'quit nil))
     (toko-agent--check-model model)))
 
+(defun toko-ui--read-extra (agent)
+  "Read the extra arguments of AGENT in the minibuffer and return them as a list.
+The line is split as a shell does, with quotes, but no shell runs.
+The input starts with the current extra arguments.  A bad argument is a
+`user-error'."
+  (let* ((toko-ui--extra-history (alist-get agent toko-ui--extra-histories nil nil #'equal))
+         (line (read-string (format "Extra arguments for %s: " agent)
+                            (combine-and-quote-strings (plist-get toko-ui--send :extra))
+                            'toko-ui--extra-history))
+         (args (condition-case nil
+                   (split-string-and-unquote line)
+                 (error (user-error "Cannot read the arguments: %s" line)))))
+    (setf (alist-get agent toko-ui--extra-histories nil nil #'equal) toko-ui--extra-history)
+    (toko-agent--check-extra (plist-get (toko-ui--agent agent) :kind) args)))
+
 (defun toko-ui--send-change (values)
   "Answer a change of the Send dialog to VALUES.
 A custom choice reads its value in the minibuffer; \\`C-g' or an error
 there keeps the old value.  Then show the new state."
   (let* ((old (plist-get toko-ui--send :values))
+         (extra (plist-get toko-ui--send :extra))
          (key (car (cl-find-if-not (lambda (kv) (equal (cdr kv) (alist-get (car kv) old))) values)))
          (value (alist-get key values)))
     (setf (plist-get toko-ui--send :values) values)
@@ -271,6 +367,11 @@ there keeps the old value.  Then show the new state."
                (unless (member model (toko-ui--models agent))
                  (push model (alist-get agent (plist-get toko-ui--send :models) nil nil #'equal)))
                (setf (alist-get 'model (plist-get toko-ui--send :values)) model))))
+          ('extra
+           (pcase value
+             ('none (setf (plist-get toko-ui--send :extra) nil))
+             ('edit (setf (plist-get toko-ui--send :extra)
+                          (toko-ui--read-extra (alist-get 'agent values))))))
           ('when
            (when (eq value 'pick)
              (require 'toko-queue)
@@ -278,16 +379,20 @@ there keeps the old value.  Then show the new state."
                (setf (plist-get toko-ui--send :time) time
                      (alist-get 'when (plist-get toko-ui--send :values)) time)))))
       ((quit user-error)
-       (setf (plist-get toko-ui--send :values) old)
+       (setf (plist-get toko-ui--send :values) old
+             (plist-get toko-ui--send :extra) extra)
        (when (eq (car err) 'user-error)
          (message "%s" (error-message-string err)))))
-    (rary-panel-update (toko-ui--send-spec))))
+    (rary-panel-update (toko-ui--send-spec))
+    ;; The next change compares with the values that show.
+    (setf (plist-get toko-ui--send :values) (rary-panel-values))))
 
 (defun toko-ui--send-go (values)
   "Send the card of the dialog with VALUES."
-  (let ((node (rary-node (plist-get toko-ui--send :node)))
-        (agent (alist-get 'agent values))
-        (model (alist-get 'model values)))
+  (let* ((node (rary-node (plist-get toko-ui--send :node)))
+         (agent (alist-get 'agent values))
+         (model (alist-get 'model values))
+         (extra (and (stringp agent) (toko-ui--extra agent values))))
     (setq toko-ui--send nil)
     (unless (stringp agent)
       (user-error "Choose an agent, or add one"))
@@ -295,7 +400,7 @@ there keeps the old value.  Then show the new state."
       (user-error "The card is not on the board"))
     (toko-agent-send node agent :model (and (stringp model) model)
                      :context (alist-get 'context values) :clear (alist-get 'clear values)
-                     :when (toko-ui--time (alist-get 'when values)))))
+                     :when (toko-ui--time (alist-get 'when values)) :extra extra)))
 
 (defun toko-ui--send-callback (action values)
   "Answer the ACTION of the Send dialog with its VALUES."
@@ -328,7 +433,8 @@ It starts with the last choices: `RET' sends at once."
     ;; The model of the defaults is the last model of the last agent.
     (when (and (equal agent (plist-get d :agent)) (member (plist-get d :model) (toko-ui--models agent)))
       (setf (alist-get 'model (plist-get toko-ui--send :values)) (plist-get d :model)))
-    (rary-show-panel (toko-ui--send-spec) #'toko-ui--send-callback)))
+    (rary-show-panel (toko-ui--send-spec) #'toko-ui--send-callback)
+    (setf (plist-get toko-ui--send :values) (rary-panel-values))))
 
 ;;; Welcome and help
 
