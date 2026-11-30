@@ -18,7 +18,7 @@ clean-emacs = $(EMACS) -Q -mm $(LOAD) \
   --eval "(setq inhibit-startup-screen t)" \
   --eval "(progn (tool-bar-mode -1) (menu-bar-mode -1) (scroll-bar-mode -1) (load-theme '$(1) t))"
 
-.PHONY: test elc compile demo run check shots video
+.PHONY: test elc compile demo run check shots video gif
 
 test:
 	$(EMACS) -Q --batch $(LOAD) -L test $(foreach f,$(wildcard test/*-test.el),--eval "(require '$(basename $(notdir $(f))))") -f ert-run-tests-batch-and-exit
@@ -51,8 +51,14 @@ run: elc
 	  --eval "(run-with-timer 0.5 nil 'toko)"
 
 check: compile test
-	! grep -rnP '\x{2014}' --exclude-dir=out --exclude-dir=.git .
+	! grep -rnIP '\x{2014}' --exclude-dir=out --exclude-dir=.git .
 
 # Screenshots and a video of the agent flow on a private X server, in out/.
 shots: elc
 	scripts/shots.sh out $(EMACS) $(LOAD)
+
+# The GIF of the core loop in docs/toko.gif, with the fake agent and a
+# temporary home directory, on a private X server.
+gif: elc
+	scripts/gif.sh out/gif $(EMACS) $(LOAD)
+	cp out/gif/toko.gif docs/toko.gif
