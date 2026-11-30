@@ -1,0 +1,109 @@
+{
+  "app": "toko",
+  "version": 1,
+  "exportedAt": "2026-11-20T10:00:00.000Z",
+  "boards": [
+    {"id": "b-work", "name": "Work", "isInbox": false, "createdAt": "2026-11-01T08:00:00.000Z",
+     "archivedAt": null, "viewportX": 0, "viewportY": 0, "zoom": 1, "sortIndex": 0,
+     "systemPrompt": null, "background": null, "groupId": null, "rules": null, "pinned": false},
+    {"id": "b-ideas", "name": "Ideas", "isInbox": false, "createdAt": "2026-11-01T08:00:00.000Z",
+     "archivedAt": null, "viewportX": 0, "viewportY": 0, "zoom": 1, "sortIndex": 1,
+     "systemPrompt": null, "background": null, "groupId": null, "rules": null, "pinned": false}
+  ],
+  "cards": [
+    {"id": "c-plan", "kind": "prompt", "title": "Plan", "titleIsAuto": false,
+     "bodyDoc": {"type": "doc", "content": []}, "bodyMd": "Plan the **release**.",
+     "status": "ready", "color": "teal", "rating": null, "remindAt": null, "origin": "user",
+     "createdAt": "2026-11-02T09:00:00.000Z", "updatedAt": "2026-11-05T09:00:00.000Z", "archivedAt": null},
+    {"id": "c-notes", "kind": "prompt", "title": "Notes", "titleIsAuto": false,
+     "bodyDoc": {"type": "doc", "content": []},
+     "bodyMd": "# Notes\n\n- one\n- two\n\nSee [the docs](https://example.com).",
+     "status": "draft", "color": null, "rating": null, "remindAt": null,
+     "createdAt": "2026-11-02T09:00:00.000Z", "updatedAt": "2026-11-03T09:00:00.000Z", "archivedAt": null},
+    {"id": "c-old", "kind": "prompt", "title": "Old idea", "titleIsAuto": false,
+     "bodyDoc": {"type": "doc", "content": []}, "bodyMd": "Not now.",
+     "status": "archived", "color": "purple", "rating": null, "remindAt": null,
+     "createdAt": "2026-11-02T09:00:00.000Z", "updatedAt": "2026-11-03T09:00:00.000Z",
+     "archivedAt": "2026-11-03T09:00:00.000Z"},
+    {"id": "c-ask", "kind": "prompt", "title": "Ask the agent", "titleIsAuto": false,
+     "bodyDoc": {"type": "doc", "content": []}, "bodyMd": "What is new?",
+     "status": "sent", "color": null, "rating": null, "remindAt": null, "origin": "user",
+     "createdAt": "2026-11-04T09:00:00.000Z", "updatedAt": "2026-11-04T09:00:00.000Z", "archivedAt": null},
+    {"id": "c-reply", "kind": "prompt", "title": "Reply: Ask the agent", "titleIsAuto": false,
+     "bodyDoc": {"type": "doc", "content": []}, "bodyMd": "Nothing is new.",
+     "status": "ready", "color": null, "rating": null, "remindAt": null, "origin": "herdr",
+     "createdAt": "2026-11-04T09:05:00.000Z", "updatedAt": "2026-11-04T09:05:00.000Z", "archivedAt": null}
+  ],
+  "placements": [
+    {"id": "p-plan-work", "boardId": "b-work", "cardId": "c-plan", "frameId": null,
+     "x": 100, "y": 100, "w": 240, "h": 150, "sortIndex": 0, "collapsed": false},
+    {"id": "p-plan-ideas", "boardId": "b-ideas", "cardId": "c-plan", "frameId": null,
+     "x": 50, "y": 60, "w": 240, "h": null, "sortIndex": 0, "collapsed": false},
+    {"id": "p-notes", "boardId": "b-work", "cardId": "c-notes", "frameId": "f-group",
+     "x": 20, "y": 40, "w": 260, "h": 180, "sortIndex": 1, "collapsed": false},
+    {"id": "p-old", "boardId": "b-work", "cardId": "c-old", "frameId": null,
+     "x": 400, "y": 100, "w": 240, "h": 120, "sortIndex": 2, "collapsed": false},
+    {"id": "p-ask", "boardId": "b-ideas", "cardId": "c-ask", "frameId": null,
+     "x": 400, "y": 60, "w": 240, "h": 120, "sortIndex": 1, "collapsed": false},
+    {"id": "p-reply", "boardId": "b-ideas", "cardId": "c-reply", "frameId": null,
+     "x": 700, "y": 60, "w": 240, "h": 120, "sortIndex": 2, "collapsed": false}
+  ],
+  "frames": [
+    {"id": "f-group", "boardId": "b-work", "title": "Reading", "x": 100, "y": 400, "w": 320, "h": 260,
+     "color": "blue", "collapsed": false, "sortMode": "manual", "createdAt": "2026-11-02T09:00:00.000Z"}
+  ],
+  "labels": [
+    {"id": "l-1", "boardId": "b-work", "text": "Area", "x": 0, "y": 0, "w": 100, "h": 40,
+     "rotation": 0, "color": null, "textColor": null, "fontSize": 16, "pinned": false,
+     "createdAt": "2026-11-02T09:00:00.000Z"}
+  ],
+  "boardImages": [
+    {"id": "bi-1", "boardId": "b-ideas", "x": 50, "y": 400, "w": 100, "h": 100, "rotation": 0,
+     "pinned": false, "createdAt": "2026-11-02T09:00:00.000Z",
+     "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}
+  ],
+  "tags": [
+    {"id": "t-prompt", "name": "Prompt", "color": "blue", "createdAt": "2026-11-01T08:00:00.000Z",
+     "style": null, "favorite": false, "position": 0},
+    {"id": "t-review", "name": "Code Review", "color": "teal", "createdAt": "2026-11-01T08:00:00.000Z",
+     "style": null, "favorite": false, "position": 1},
+    {"id": "t-reply", "name": "agent-reply", "color": "zinc", "createdAt": "2026-11-01T08:00:00.000Z",
+     "style": null, "favorite": false, "position": 2}
+  ],
+  "cardTags": [
+    {"cardId": "c-plan", "tagId": "t-prompt"},
+    {"cardId": "c-plan", "tagId": "t-review"},
+    {"cardId": "c-reply", "tagId": "t-reply"}
+  ],
+  "comments": [
+    {"id": "cm-1", "cardId": "c-reply", "source": "ai", "createdAt": "2026-11-04T09:05:00.000Z",
+     "body": "Reply from claude · local · sent 2026-11-04 09:00 · [Source card](#card-c-ask)"}
+  ],
+  "revisions": [
+    {"id": "r-1", "cardId": "c-plan", "title": "Plan", "bodyDoc": {"type": "doc"}, "bodyMd": "Plan.",
+     "source": "manual", "parentId": null, "createdAt": "2026-11-02T09:00:00.000Z"},
+    {"id": "r-2", "cardId": "c-plan", "title": "Plan", "bodyDoc": {"type": "doc"}, "bodyMd": "Plan the work.",
+     "source": "manual", "parentId": "r-1", "createdAt": "2026-11-03T09:00:00.000Z"},
+    {"id": "r-3", "cardId": "c-notes", "title": "Notes", "bodyDoc": {"type": "doc"}, "bodyMd": "First notes.",
+     "source": "manual", "parentId": null, "createdAt": "2026-11-02T09:30:00.000Z"}
+  ],
+  "links": [
+    {"id": "lk-1", "fromCardId": "c-notes", "toCardId": "c-plan", "relation": "variant_of",
+     "createdAt": "2026-11-03T09:00:00.000Z"},
+    {"id": "lk-2", "fromCardId": "c-old", "toCardId": "c-plan", "relation": "copied_from",
+     "createdAt": "2026-11-03T09:00:00.000Z"}
+  ],
+  "boardLinks": [
+    {"id": "bl-1", "boardId": "b-ideas", "fromCardId": "c-ask", "toCardId": "c-reply", "style": "arrow",
+     "label": "reply", "color": null, "aiStatus": null, "createdAt": "2026-11-04T09:05:00.000Z"}
+  ],
+  "images": [
+    {"id": "im-1", "cardId": "c-notes", "createdAt": "2026-11-02T09:00:00.000Z",
+     "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}
+  ],
+  "robots": [],
+  "dockItems": [],
+  "boardGroups": [],
+  "boardGroupMembers": [],
+  "savedHighlights": []
+}

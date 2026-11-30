@@ -8,7 +8,7 @@ THEME ?= modus-operandi
 # source wins over an old .elc file.
 ELC = out/elc
 RARY_EL = rary-motion rary rary-fx rary-actions rary-image rary-group rary-text rary-live
-EL = toko.el toko-library.el toko-agent.el toko-demo.el toko-capture.el toko-thread.el toko-history.el toko-queue.el
+EL = toko.el toko-library.el toko-agent.el toko-demo.el toko-capture.el toko-thread.el toko-history.el toko-queue.el toko-import.el
 LOAD = -L . -L $(ELC) -L $(RARY) --eval "(setq load-prefer-newer t)"
 
 # A clean Emacs: no init file, maximized frame without bars, theme $(1).
@@ -32,7 +32,7 @@ elc:
 # a stale .elc file never hides a newer .el file.
 compile: elc
 	$(EMACS) -Q --batch $(LOAD) --eval "(setq byte-compile-error-on-warn t)" \
-	  -f batch-byte-compile $(EL) test/toko-test.el test/toko-capture-test.el test/toko-thread-test.el test/toko-history-test.el test/toko-queue-test.el; \
+	  -f batch-byte-compile $(EL) test/toko-test.el test/toko-capture-test.el test/toko-thread-test.el test/toko-history-test.el test/toko-queue-test.el test/toko-import-test.el; \
 	  status=$$?; rm -f *.elc test/*.elc; exit $$status
 
 # A demo database in a new temporary directory: your data does not change.

@@ -1,0 +1,32 @@
+{
+  "app": "prompt-forger",
+  "version": 1,
+  "exportedAt": "2026-11-20T10:00:00.000Z",
+  "boards": [
+    {"id": "b-solo", "name": "Solo", "isInbox": false, "createdAt": "2026-11-01T08:00:00.000Z",
+     "archivedAt": null, "viewportX": 0, "viewportY": 0, "zoom": 1, "sortIndex": 0,
+     "systemPrompt": null, "background": null, "groupId": null}
+  ],
+  "cards": [
+    {"id": "c-solo-1", "kind": "prompt", "title": "First", "titleIsAuto": true,
+     "bodyDoc": {"type": "doc", "content": []}, "bodyMd": "# First\n\nOne line.",
+     "status": "draft", "color": "yellow", "rating": null, "remindAt": null,
+     "createdAt": "2026-11-02T09:00:00.000Z", "updatedAt": "2026-11-02T09:00:00.000Z", "archivedAt": null},
+    {"id": "c-solo-2", "kind": "prompt", "title": "Second", "titleIsAuto": true,
+     "bodyDoc": {"type": "doc", "content": []}, "bodyMd": "Line 1\n\nLine 2\n\nLine 3\n\nLine 4\n\nLine 5\n\nLine 6\n\nLine 7\n\nLine 8\n\nLine 9\n\nLine 10\n\nLine 11\n\nLine 12\n\nLine 13\n\nLine 14\n\nLine 15\n\nLine 16\n\nLine 17\n\nLine 18\n\nLine 19\n\nLine 20\n\nLine 21\n\nLine 22\n\nLine 23\n\nLine 24\n\nLine 25\n\nLine 26\n\nLine 27\n\nLine 28\n\nLine 29\n\nLine 30",
+     "status": "draft", "color": null, "rating": null, "remindAt": null,
+     "createdAt": "2026-11-02T09:00:00.000Z", "updatedAt": "2026-11-02T09:00:00.000Z", "archivedAt": null}
+  ],
+  "placements": [
+    {"id": "p-solo-1", "boardId": "b-solo", "cardId": "c-solo-1", "frameId": null,
+     "x": 0, "y": 0, "w": 240, "h": null, "sortIndex": 0, "collapsed": false},
+    {"id": "p-solo-2", "boardId": "b-solo", "cardId": "c-solo-2", "frameId": null,
+     "x": 300, "y": 0, "w": 240, "h": null, "sortIndex": 1, "collapsed": false}
+  ],
+  "frames": [],
+  "tags": [],
+  "cardTags": [],
+  "comments": [],
+  "revisions": [],
+  "links": []
+}

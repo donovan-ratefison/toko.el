@@ -58,7 +58,7 @@ Kill the board buffers and delete the directory at the end."
     (let ((db (toko-db)))
       (should (= (caar (sqlite-select db "PRAGMA user_version")) (length toko--migrations)))
       (dolist (table '("cards" "cards_fts" "history" "boards" "placements" "edges"
-                       "agent_sessions" "threads" "scheduled"))
+                       "agent_sessions" "threads" "scheduled" "imports"))
         (should (sqlite-select db "SELECT name FROM sqlite_master WHERE name = ?" (list table))))
       ;; A second open runs no step again.
       (toko-card-create :title "Kept")

@@ -119,7 +119,10 @@ A link to rary.el (for example in a build directory) leads to its target."
     ("CREATE TABLE scheduled (id INTEGER PRIMARY KEY,
         card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
         board INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-        agent TEXT NOT NULL, context TEXT NOT NULL, clear INTEGER NOT NULL, at REAL NOT NULL)"))
+        agent TEXT NOT NULL, context TEXT NOT NULL, clear INTEGER NOT NULL, at REAL NOT NULL)")
+    ;; 4: the Toko IDs of the imported boards and cards (toko-import.el).
+    ("CREATE TABLE imports (source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL,
+        local TEXT NOT NULL, PRIMARY KEY (source, kind, id))"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -942,6 +945,7 @@ This is in `rary-node-actions-filter-functions'."
 (autoload 'toko-scheduled "toko-queue" "Show the list of the scheduled sends." t)
 (autoload 'toko-runs "toko-queue" "Show the list of the running and the queued sends." t)
 (autoload 'toko-scheduled-restore "toko-queue" "Start the timers of the scheduled sends.")
+(autoload 'toko-import "toko-import" "Import a JSON export of the Toko app." t)
 
 (provide 'toko)
 ;;; toko.el ends here
