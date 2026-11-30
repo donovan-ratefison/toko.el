@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      # toko.el and rary side by side: scripts/install.sh uses ../rary.
+      - uses: actions/checkout@v7
+        with:
+          path: toko.el
+
+      - name: rary commit
+        id: rary
+        run: echo "ref=$(cat toko.el/RARY_REF)" >> "$GITHUB_OUTPUT"
+
+      # rary comes before the install: the Emacs cache key needs its script.
+      - uses: actions/checkout@v7
+        with:
+          repository: donovan-ratefison/rary
+          ref: ${{ steps.rary.outputs.ref }}
+          path: rary
+
+      - name: Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rary
+
+      # The key changes with the Emacs commit and the configure options.
+      - name: Emacs cache key
+        id: emacs
+        run: echo "key=emacs-canvas-${ImageOS}-$(rary/scripts/install-emacs-canvas.sh --print-config | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.local/opt/emacs-canvas
+          key: ${{ steps.emacs.outputs.key }}
+
+      # Installs the packages, builds Emacs on a cache miss, builds the
+      # rary module, writes config.mk and runs the self test.
+      - name: Install
+        working-directory: toko.el
+        run: scripts/install.sh --deps
+
+      # Byte-compilation with warnings as errors, ERT tests, em dash
+      # check.  The tests run in batch: they need no display.
+      - name: Check
+        working-directory: toko.el
+        run: make check

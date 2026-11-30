@@ -1,5 +1,7 @@
-EMACS ?= /home/donovan/apps/emacs-canvas/bin/emacs
-RARY ?= /home/donovan/dev/rary
+# scripts/install.sh writes the paths of your install in config.mk.
+-include config.mk
+EMACS ?= $(HOME)/.local/opt/emacs-canvas/bin/emacs
+RARY ?= $(abspath ../rary)
 THEME ?= modus-operandi
 
 # rary is not compiled in $(RARY).  The rules compile the files of

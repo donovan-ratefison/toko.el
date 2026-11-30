@@ -1,2 +1,3 @@
 *.elc
 out/
+config.mk
