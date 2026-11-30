@@ -560,7 +560,7 @@ This is for a card that a stack hides: the stack stays collapsed."
           :width 420
           :sections
           (list (list :items
-                      (list (list :type 'choice :key 'card :value (car (last members))
+                      (list (list :type 'choice :key 'card :radio nil :value (car (last members))
                                   :rows (cl-loop for c in members for i from 1
                                                  for row = (toko-thread-row c)
                                                  for card = (toko-card c)

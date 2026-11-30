@@ -1336,7 +1336,7 @@ or `RET' on the selected row, closes the panel and calls FN with the
 value of the row.  SPEC has no :sections and no :buttons."
   (rary-actions-hide t)
   (rary-show-panel
-   (append spec `(:sections ((:items ((:type choice :key pick :value nil :rows ,rows))))
+   (append spec `(:sections ((:items ((:type choice :key pick :value nil :radio nil :rows ,rows))))
                   :buttons ((:key run :label "Run" :hint "RET" :primary t))))
    (lambda (action values)
      (let ((value (alist-get 'pick values)))

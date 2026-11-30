@@ -336,7 +336,7 @@ The list is in position order."
           :sections
           (list (list :items
                       (list (if tags
-                                (list :type 'choice :key 'tag
+                                (list :type 'choice :key 'tag :radio nil
                                       :rows (mapcar
                                              (lambda (tag)
                                                (let ((n (cl-count-if

@@ -230,7 +230,7 @@ CLEAR non-nil is a new conversation.  CARD is the card ID."
                                                                    36 nil nil "..."))))
                               (:value edit :label "Edit arguments...")))
                     (:type chips :key when :value ,when
-                     :options ,(append '((:value now :label "Now") (:value hour :label "In 1 hour")
+                     :options ,(append '((:value now :label "Send now") (:value hour :label "In 1 hour")
                                          (:value tomorrow :label "Tomorrow 9:00"))
                                        (and time (list (list :value time
                                                              :label (format-time-string "%b %-e, %H:%M"

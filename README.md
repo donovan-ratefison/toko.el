@@ -110,17 +110,105 @@ board with completion in the minibuffer.
 | `v` | `toko-thread` | Show the thread of the selected card as a chat (see [Threads](#threads)). |
 | `V` | `toko-threads` | Show the list of the threads. |
 | `K` | `toko-stack-collapse` | Collapse the chain of the selected card into a stack, or expand the selected stack (see [Stacks](#stacks)). |
+| `B` | `toko-look` | Show the look panel of the board: appearance, background color and pattern (see [Board look](#board-look)). |
+| `w` | `toko-copy-text` | Put the text of the selected card (title, empty line, body) in the kill ring and on the clipboard. |
+| `W` | `toko-copy-image` | Put an image of the selected card on the clipboard, as image data (see [Copy text and Copy image](#copy-text-and-copy-image)). |
 
-Other commands: `toko-rename-board`, `toko-delete-board` (it asks
+Other commands: `toko-archive` (archive the selected card and
+remove it from the board; undo brings it back), `toko-card-more`
+(the More panel of the selected card), `toko-rename-board`,
+`toko-delete-board` (it asks
 first; the cards stay in the library), `toko-set-board-directory`
 (the directory of the agents of the board).
 
-The action bar of a card (rest the pointer on a card) has Edit, Send to
-agent, Tags, Insert image, Color and Delete. The context menu of a card
-adds Send to agent..., Send with the last choices, Tags... and
-History. A card of a thread also has
-View thread, in its action bar and in its context menu. The context
-menu of the background has Tags... and Legend... (the legend panel).
+The action bar of a card (rest the pointer on a card) has 6 buttons at
+most, in this order:
+
+1. Edit.
+2. Send to agent.
+3. Copy text.
+4. Copy image, only when the card has an image.
+5. One button for the kind of the card: Reply on an answer, else View
+   thread on a card of a thread, else Collapse chain on a card with an
+   arrow to another card. A plain card has none.
+6. More.
+
+| Card | Action bar |
+|---|---|
+| A plain card | Edit, Send, Copy text, More |
+| A card with an image | Edit, Send, Copy text, Copy image, More |
+| A card with an arrow (no thread) | Edit, Send, Copy text, Collapse chain, More |
+| A card of a thread (a question) | Edit, Send, Copy text, View thread, More |
+| An answer of an agent | Edit, Send, Copy text, Reply, More |
+
+More shows a panel next to the card with all the actions of the card
+and their keys: Edit, Send to agent..., Send later..., Copy text, Copy
+image (dim when the card has no image), Duplicate, Color..., Tags...,
+History, View thread (on a card of a thread), Reply (on an answer),
+Collapse chain (on a card with an arrow), Archive and Delete... (it
+asks first). A click on a row runs it. The arrow keys move in the list
+and `RET` runs the selected row. `Esc` closes the panel.
+
+An image node has Copy image after View in its action bar.
+
+The context menu of a card adds Send to agent..., Send with the last
+choices, Tags..., History, Copy text, Copy image (when the card has an
+image) and Archive. A card of a thread also has View thread. The
+context menu of the background starts with Board look..., and has
+Tags... and Legend... (the legend panel).
+
+## Board look
+
+![The look panel of a board](docs/board-look.png)
+
+Each board has its own look: an appearance, a background color and a
+pattern. toko saves the look with the board, and the board gets it
+again at the next open.
+
+`B`, the palette button of the toolbar, Board look... at the top of the
+context menu of the background, or Look... in the boards panel shows
+the look panel of the board:
+
+- Appearance: Auto (the look of the Emacs theme), Light or Dark.
+- Background: Default (the color of the theme), Paper, Slate, Sage,
+  Lavender, Rose, or Custom... (it reads any color in the minibuffer;
+  `C-g` there keeps the color). A tint shows its light or its dark
+  color for the appearance of the board.
+- Pattern: None, Dots, Grid, Cross or Lines.
+
+Each change shows on the board at once. `RET` (Done) keeps the look.
+`Esc` (Cancel, or a click out of the panel) gives the board the look
+that it had when the panel opened. Use for new boards saves the look
+of the board in the setting `default-look`: each new board gets this
+look (from the boards panel, `M-x toko-switch-board`, the capture, the
+import of a Toko export, and the first board "Inbox").
+
+The submenus Background and Appearance of the context menu of the
+background (from rary) also change the look, and toko saves it too.
+
+## Copy text and Copy image
+
+`w` (`toko-copy-text`, Copy text in the action bar, the More panel or
+the context menu) puts the text of the selected card in the kill ring
+and on the clipboard: the title, an empty line, then the body. `M-w`
+still copies the selected nodes for a paste on a board.
+
+`W` (`toko-copy-image`, Copy image in the action bar, the More panel or
+the context menu) puts an image of the selected card on the clipboard
+as image data: a paste in a chat, a mail or an image editor gives the
+image. The images of a card are the local image files of the image
+links of its text (Org `[[file:...]]`, Markdown `![...](...)`), in text
+order. A card with several images shows a panel next to the card with
+the name and the size of each image: a click (or `RET`) copies one. An
+image node copies its image. A card with no image has no Copy image
+button, and `W` says "This card has no image".
+
+The clipboard gets `image/png`. A JPEG or another format becomes PNG
+with `image-convert` (ImageMagick, GraphicsMagick or ffmpeg). An SVG
+image gives `image/svg+xml`, and also `image/png` when `image-convert`
+can make it. Under X and pgtk, Emacs keeps the image on the clipboard
+itself. On another display, toko uses `wl-copy` (Wayland) or `xclip`
+(X) when the program is installed.
 
 ## Library
 
@@ -320,23 +408,21 @@ in view. It starts with the last choices (see
 [Remembered choices](#remembered-choices)), so `a` then `RET` sends at
 once. `C-u a` sends at once with the same choices, without the dialog.
 
-![The Send dialog: the agents with their state, the models, the context, the time and the prompt](docs/send-dialog.png)
+![The Send dialog: the agents with their model, the permissions with Skip all, the options with extra arguments, the time, the context with the prompt and the command line](docs/send-options.png)
 
 | Part | What it shows |
 |---|---|
-| Agent | One row per agent: the name, then the kind, the directory and the conversation that the send continues ("Continues conversation c3039ab9", "Forks conversation ...", or "New conversation"). A badge shows `running` or `2 queued`. An agent whose program is not on the `PATH` is gray, with "Not installed: PROGRAM is not on the PATH". The last row is "Add an agent...". |
-| Model | Default, the models of the agent, the custom models that you used with it, and "Custom...". A `plain` agent has Default only. The models change with the agent. |
-| Context | This card, Last exchange, Whole chain. A card without a thread has This card only. The line under it gives the number of cards and the tokens of the prompt, for example "Whole chain · 5 cards · ~1.2k tokens". |
-| Clear context first | A switch: the send starts a new conversation. |
-| When | Now, In 1 hour, Tomorrow 9:00, Pick a time.... With another choice than Now, the button is Schedule (see [Send later](#send-later)). |
-| Prompt | The first 6 lines of the prompt of the context, then the exact command line of the send. |
+| Agent | One row per agent: the name, then the kind, the directory and the conversation that the send continues ("Continues conversation c3039ab9", "Forks conversation ...", or "New conversation"). A badge shows `running` or `2 queued`. An agent whose program is not on the `PATH` is gray, with "Not installed: PROGRAM is not on the PATH". The last row is "Add an agent...". Under the rows, the models: Default model, the models of the agent, the custom models that you used with it, and "Custom...". A `plain` agent has Default model only. The models change with the agent. |
+| Permissions | claude only: one row of choices, Ask (the default, no flag), Plan, Accept edits, Skip all (see [Agent options](#agent-options)). With Skip all, a line "Caution: The agent runs every tool without asking. Use it only in a folder you trust." shows under the row. |
+| Options | One switch per other preset of the agent kind (claude: High effort; pi: its 3 presets), without a detail. A `plain` agent has no presets. Then the switch Clear context first (the send starts a new conversation), the extra arguments (No extra arguments, the current arguments, Edit arguments...), and the time (Send now, In 1 hour, Tomorrow 9:00, Pick a time...). With another time than Send now, the button is Schedule (see [Send later](#send-later)). |
+| Context | The label gives the number of cards and the tokens of the prompt, for example "Context · 5 cards · ~1.2k tokens". The choices: This card, Last exchange, Whole chain. A card without a thread has This card only. Under them, the first 3 lines with text of the prompt, then the exact command line of the send, with the presets and the extra arguments at their place. |
 
 | Key or mouse | Action |
 |---|---|
 | `<up>`, `<down>`, `1` to `9` | Select an agent (the focus starts on the agent list). |
 | `TAB`, `S-TAB` | Go to the next or the previous part. |
-| `<left>`, `<right>` | Select the previous or the next model, context or time. |
-| `SPC` | Turn Clear context first on or off. |
+| `<left>`, `<right>` | Select the previous or the next model, permission, extra arguments choice, time or context. |
+| `SPC` | Turn the focused switch (a preset, or Clear context first) on or off. |
 | Click | Select a row, a segment or the switch. |
 | `RET`, Send (or Schedule), a double click on an agent | Send. |
 | `<escape>`, `C-g`, Cancel, a click out of the dialog | Close the dialog. Nothing is sent. |
@@ -349,6 +435,12 @@ board:
   models of the agent, and the default is the newest one.
 - "Pick a time..." reads an Org date with a time, for example `+1h`,
   `18:00` or `tomorrow 9:00`. The time shows as a new segment.
+- "Edit arguments..." reads a line of extra arguments. The input starts
+  with the current extra arguments, and each agent has its own history.
+  Toko splits the line as a shell does: `"a b"` and `'a b'` are one
+  argument. No shell runs. An empty line means no extra arguments.
+  The chip of the current arguments shows their first 36 characters;
+  the command line shows all of them.
 - "Add an agent..." reads the kind (`claude`, `pi` or `plain`), the
   program of a `plain` agent, the name (the default is free), the
   models (a space between two models; empty for the default models),
@@ -457,20 +549,70 @@ A model that is not in the `:models` of the agent is a custom model.
 Toko keeps the last 10 custom models of each agent, the newest first,
 and shows them after the models of the agent.
 
+### Agent options
+
+A send can add arguments to the command of a `claude` or `pi` agent:
+the presets (the Permissions choice and the Options switches), then the
+extra arguments. They
+come after `--model MODEL` and before the `:args` of the agent:
+
+    claude -p --output-format json --resume SESSION --model opus \
+      --dangerously-skip-permissions --add-dir ../shared --verbose
+
+Here `--verbose` is in the `:args` of the agent.
+
+The option `toko-agent-flag-presets` gives the presets of each kind, as
+`(LABEL ARGS DETAIL &optional DANGER GROUP)`. The presets of one GROUP
+exclude each other: the dialog shows them as one row of choices, and the
+first preset of the group without ARGS is the default. The other presets
+are switches. The defaults:
+
+| Kind | Preset | Arguments | Meaning |
+|---|---|---|---|
+| claude | Permissions: Ask (default) | none | The agent uses the permission settings of its folder. |
+| claude | Permissions: Plan | `--permission-mode plan` | The agent makes a plan and does not change files. |
+| claude | Permissions: Accept edits | `--permission-mode acceptEdits` | The agent changes files without asking. Other tools still need a permission. |
+| claude | Permissions: Skip all (dangerous) | `--dangerously-skip-permissions` | The agent runs every tool without asking. Use it only in a folder you trust. |
+| claude | High effort | `--effort high` | The model thinks more before it answers. |
+| pi | Read-only tools | `--tools read,grep,find,ls` | The agent can read the files but cannot change them. |
+| pi | Trust project files | `--approve` | pi trusts the project-local files for this run. |
+| pi | No context files | `--no-context-files` | pi does not load AGENTS.md and CLAUDE.md. |
+
+Extra arguments are free arguments for the program. Toko refuses:
+
+- an empty argument and an argument with a newline;
+- for `claude` and `pi`, the options that toko sets itself: `-p`,
+  `--print`, `--output-format`, `--resume`, `-r`, `--session-id`,
+  `--mode`, `--fork`, `--fork-session` and `--model` (also as
+  `OPTION=VALUE`). For `--model` the message is "toko sets --model
+  itself: use the Model choice".
+
+A `plain` agent takes extra arguments too, before its `:args`.
+
+The card text never goes into the arguments: it goes to the standard
+input. The arguments go to the program without a shell.
+
+The presets and the extra arguments stay with the send: the live node
+and `toko-runs` (column Arguments) show them, Run again and a queued
+send keep them, and Send later saves them in the table `scheduled`
+(column `extra`, a JSON list).
+
 ### Remembered choices
 
 After each send, toko saves the agent, and for this agent the model,
-the context and the clear choice. The next Send dialog starts with
-them:
+the context, the clear choice, the presets that are on and the extra
+arguments. The next Send dialog starts with them:
 
 - the agent of the last send (or the first agent that is installed);
 - the last model of this agent (or its default model);
 - the last context of this agent, but This card when the card has no
   thread parent;
-- "Clear context first" off, and Now.
+- the presets and the extra arguments of the last send to this agent;
+- "Clear context first" off, and Send now.
 
-A change of agent in the dialog takes the last model and context of
-that agent. Run again uses the model, the context and the clear choice
+A change of agent in the dialog takes the last model, context, presets
+and extra arguments of that agent. `C-u a` sends with them too. Run
+again uses the model, the context, the clear choice and the arguments
 of the failed run.
 
 ### Agents added in toko
@@ -578,8 +720,8 @@ text off and on (on by default).
 `M-x toko-runs` (`R` on a board, a click on the mode line text, or
 Running sends in the context menu of the board background) lists the
 running and the queued sends: agent, card, state (`running` or
-`queued N`) and time (since the start, or since the send went to the
-queue). The list shows the new state when a run starts or ends.
+`queued N`), time (since the start, or since the send went to the
+queue) and the arguments of the Options and Extra arguments. The list shows the new state when a run starts or ends.
 
 | Key | Mouse | Action |
 |-----|-------|--------|
@@ -611,8 +753,14 @@ place. A notification error never stops a run.
   a digit, then letters, digits, `.`, `_` or `-` (128 characters at
   most). So it is never an option.
 - The first run of a command in a directory in a session asks first.
-  The question shows the exact command (without the session) and the
-  directory.
+  The question shows the exact command (without the session and the
+  model) and the directory. The extra arguments are part of the
+  command: a new argument asks again.
+- A send with a dangerous preset (Skip all) asks at each send,
+  not once per session: "Run claude with --dangerously-skip-permissions
+  in DIR? The agent can run any command without asking." A queued send
+  asks when you send it, and a send later asks when you schedule it,
+  not again when it starts.
 - The directory is an option of the agent or of the board
   (`toko-set-board-directory`). The default is `~/`.
 - Nothing runs when a board opens: the live nodes of the agents are not
@@ -934,11 +1082,14 @@ A second import of the same file makes no duplicates:
   has one row per question or answer card: its role, the card that it
   follows, and for an answer the agent and the session of the run.
 - The table `scheduled` has one row per send at a later time: the card,
-  the board, the agent, the model, the context, the clear choice and
-  the time. A row goes when its send starts or when you cancel it.
+  the board, the agent, the model, the context, the clear choice, the
+  time and the extra arguments (presets included, a JSON list, or
+  NULL). A row goes when its send starts or when you cancel it.
 - The table `settings` has one row per setting: a key and a JSON value.
   `last-agent` is the agent of the last send. `send:AGENT` has the last
-  model, context and clear choice of AGENT. `models:AGENT` has its last
+  model, context and clear choice of AGENT. It also has `flags` (the
+  labels of the presets that were on) and `extra` (the other extra
+  arguments) when they are not empty. `models:AGENT` has its last
   10 custom models. `welcome-seen` is true after the first close of the
   welcome panel.
 - The table `agents` has the agents that you add in toko: the name, the
@@ -985,12 +1136,9 @@ A second import of the same file makes no duplicates:
   only to a new card, not to a card that exists. A re-import with an
   open board reloads that board: the live node of a running agent on
   it goes away.
-- A bar has 6 buttons at most, and rary gives 6 to a card: on a card,
-  Send and Tags take the place of Copy and Duplicate (`M-w` and `d`
-  still work). On an answer card, Reply also takes the place of the
-  image button. On a card of a thread, View thread takes the place of
-  the image button, or of the color button on an answer (`c` still
-  works).
+- A bar has 6 buttons at most: a card shows one contextual button
+  (Reply, View thread or Collapse chain). The other actions are in the
+  More panel.
 - A fork continues a copy of the whole session of the answer. When the
   older follow-up was sent first, the copy also has its turns: claude
   and pi cannot fork a session at an earlier turn.
@@ -999,9 +1147,6 @@ A second import of the same file makes no duplicates:
   sticker has the color of the ticket tag.
 - The legend shows the color name of a tag, not a colored dot: rary
   draws the icon of a panel row in the text color.
-- Collapse chain takes the place of the image button on the action bar
-  of a card, or of the Tags button on a card that has no image button
-  (`t` still works).
 - An expand restores the places, the sizes and the edges of the cards,
   but not their z-order: the cards come back on top.
 - A panel of rary has no text field: the Send dialog and the boards
