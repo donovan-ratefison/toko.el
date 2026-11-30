@@ -13,7 +13,9 @@
 ;; `toko-demo' makes a new temporary directory with a demo database:
 ;; two boards, cards with tags, a card on both boards, a group, an image
 ;; in a card and an answer card.  The demo agent is a small shell
-;; script that prints a fixed answer.  Your own data does not change.
+;; script that acts as claude: its answers say the turn of the
+;; conversation, so a reply shows the memory.  Your own data does not
+;; change.
 
 ;;; Code:
 
@@ -88,8 +90,13 @@ Look at the *undo* of a delete too.")
         (put 'answer 860 60 340 220)
         (put 'logo 460 300 320 230)
         (put 'ideas 860 330 340 120)
-        (rary-add-edge "review" "answer" :label "claude")
+        (rary-add-edge "review" "answer" :label "demo agent")
         (toko-flush)))
+    ;; The answer card is the first exchange of a conversation: Reply on
+    ;; it continues the session fake-session-0 of the demo agent.
+    (toko-thread-add (alist-get 'review ids) nil "question")
+    (toko-thread-add (alist-get 'answer ids) (alist-get 'review ids) "answer" "demo agent"
+                     "fake-session-0")
     ;; The boards open again from the database, and fit the view to the
     ;; window that shows them.
     (dolist (b (toko--boards))
@@ -99,7 +106,7 @@ Look at the *undo* of a delete too.")
 ;;;###autoload
 (defun toko-demo ()
   "Open a demo of toko in a new temporary directory.
-The demo agent \"demo agent\" is a script that prints a fixed answer."
+The demo agent \"demo agent\" is a script that acts as claude."
   (interactive)
   (let ((dir (make-temp-file "toko-demo-" t)))
     (setq toko-directory (file-name-as-directory dir))
@@ -108,8 +115,15 @@ The demo agent \"demo agent\" is a script that prints a fixed answer."
     (copy-file (expand-file-name "docs/logo.svg" (toko-rary-directory))
                (expand-file-name "assets/logo.svg" dir) t)
     (setq toko-agents
-          (cons (list "demo agent" (expand-file-name "scripts/fake-agent.sh" toko-demo--root))
+          (cons (list "demo agent" :kind 'claude
+                      :program (expand-file-name "scripts/fake-agent.sh" toko-demo--root))
                 (toko-agent--defaults)))
+    ;; The fake agent counts the turns of its conversations here.  The
+    ;; session fake-session-0 of the demo answer has one turn.
+    (make-directory (expand-file-name "fake-agent" dir) t)
+    (with-temp-file (expand-file-name "fake-agent/turns" dir)
+      (insert "fake-session-0\n"))
+    (setenv "FAKE_AGENT_STATE" (expand-file-name "fake-agent" dir))
     (toko-demo--fill)
     (toko)
     (message "Demo database in %s.  Select a card and press a to send it to the demo agent."

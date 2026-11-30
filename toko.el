@@ -108,7 +108,13 @@ A link to rary.el (for example in a build directory) leads to its target."
      "CREATE TABLE edges (
         board INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
         id TEXT NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL, label TEXT,
-        kind TEXT, color INTEGER, data TEXT, PRIMARY KEY (board, id))"))
+        kind TEXT, color INTEGER, data TEXT, PRIMARY KEY (board, id))")
+    ;; 2: the conversations of the agents (toko-agent.el).
+    ("CREATE TABLE agent_sessions (agent TEXT PRIMARY KEY, session TEXT, updated REAL NOT NULL)"
+     "CREATE TABLE threads (card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+        parent TEXT REFERENCES cards(id) ON DELETE SET NULL,
+        role TEXT NOT NULL, agent TEXT, session TEXT, created REAL NOT NULL)"
+     "CREATE INDEX threads_parent ON threads(parent)"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -638,7 +644,9 @@ back to it.  Keys of rary boards work, and:
   (setq-local rary-image-assets-directory
               (file-name-as-directory (expand-file-name "assets" toko-directory)))
   (add-hook 'kill-buffer-hook #'toko--killed nil t)
-  (add-hook 'rary-context-menu-functions #'toko--context-menu 95 t))
+  (add-hook 'rary-context-menu-functions #'toko--context-menu 95 t)
+  ;; The agent buttons and menu items show on the answer cards of earlier sessions too.
+  (require 'toko-agent))
 
 (defun toko-board-buffer (board)
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
@@ -835,6 +843,8 @@ Interactively, read them with completion of the existing tags."
       (goto-char (point-min))
       (pop-to-buffer (current-buffer)))))
 
+(declare-function toko-agent-answer-p "toko-agent" (node))
+
 (defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
 This is in `rary-context-menu-functions' of a board of toko."
@@ -844,6 +854,11 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key-after menu [toko-sep] '(menu-item "--"))
     (define-key-after menu [toko-send]
       '(menu-item "Send to agent..." toko-send-to-agent :keys "a"))
+    (define-key-after menu [toko-send-options]
+      '(menu-item "Send to agent with options..." toko-send-to-agent-with-options
+                  :keys "C-u a"))
+    (when (toko-agent-answer-p node)
+      (define-key-after menu [toko-reply] '(menu-item "Reply" toko-agent-reply)))
     (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
     (define-key-after menu [toko-history] '(menu-item "History" toko-history :keys "h")))
   menu)

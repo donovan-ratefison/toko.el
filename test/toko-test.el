@@ -57,7 +57,8 @@ Kill the board buffers and delete the directory at the end."
   (toko-test--with-db
     (let ((db (toko-db)))
       (should (= (caar (sqlite-select db "PRAGMA user_version")) (length toko--migrations)))
-      (dolist (table '("cards" "cards_fts" "history" "boards" "placements" "edges"))
+      (dolist (table '("cards" "cards_fts" "history" "boards" "placements" "edges"
+                       "agent_sessions" "threads"))
         (should (sqlite-select db "SELECT name FROM sqlite_master WHERE name = ?" (list table))))
       ;; A second open runs no step again.
       (toko-card-create :title "Kept")
@@ -323,7 +324,7 @@ An empty new card goes with its last placement."
   "A fake agent run: a live node with a flow edge, then an answer card."
   (toko-test--with-db
     (pcase-let* ((`(,buf ,q) (toko-test--agent-board))
-                 (toko-agents `(("fake" ,toko-test--fake-agent)))
+                 (toko-agents `(("fake" :kind plain :program ,toko-test--fake-agent)))
                  (toko-agent--confirmed nil)
                  (process-environment (cons "FAKE_AGENT_DELAY=1" process-environment)))
       (with-current-buffer buf
@@ -358,7 +359,7 @@ An empty new card goes with its last placement."
   "A failed run keeps the live node with its state, and Run again runs it again."
   (toko-test--with-db
     (pcase-let* ((`(,buf ,q) (toko-test--agent-board))
-                 (toko-agents `(("fake" ,toko-test--fake-agent)))
+                 (toko-agents `(("fake" :kind plain :program ,toko-test--fake-agent)))
                  (toko-agent--confirmed nil)
                  (asked 0)
                  (process-environment (append '("FAKE_AGENT_DELAY=0" "FAKE_AGENT_FAIL=1")
@@ -374,6 +375,8 @@ An empty new card goes with its last placement."
             (should (string-prefix-p "[failed, exit 3] fake" (rary-node-title (rary-node live))))
             (should (string-match-p "model is not available"
                                     (with-current-buffer (plist-get run :out) (buffer-string))))
+            (should-not (string-match-p "Process"
+                                        (with-current-buffer (plist-get run :view) (buffer-string))))
             (should (toko-agent--buttons (rary-node live)))
             (should (= (length (rary-nodes)) 2))
             ;; Run again: a new run at the same place, no new question.
@@ -389,12 +392,262 @@ An empty new card goes with its last placement."
   "A refused confirmation runs nothing."
   (toko-test--with-db
     (pcase-let* ((`(,buf ,q) (toko-test--agent-board))
-                 (toko-agents `(("fake" ,toko-test--fake-agent)))
+                 (toko-agents `(("fake" :kind plain :program ,toko-test--fake-agent)))
                  (toko-agent--confirmed nil))
       (with-current-buffer buf
         (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
           (should-error (toko-send-to-agent (rary-node q) "fake") :type 'user-error)
           (should (= (length (rary-nodes)) 1)))))))
+
+(ert-deftest toko-test-migrate-from-version-1 ()
+  "A database at version 1 migrates to the last version and keeps its cards."
+  (toko-test--with-db
+    (let ((db (sqlite-open (expand-file-name "toko.db" toko-directory))))
+      (dolist (sql (car toko--migrations))
+        (sqlite-execute db sql))
+      (sqlite-execute db "PRAGMA user_version = 1")
+      (sqlite-execute db "INSERT INTO cards (id, title, created, updated) VALUES ('c1', 'Old', 1, 1)")
+      (sqlite-close db))
+    (should (= (caar (toko--select "PRAGMA user_version")) (length toko--migrations)))
+    (should (equal (plist-get (toko-card "c1") :title) "Old"))
+    (toko-thread-add "c1" nil "question")
+    (should (equal (plist-get (toko-thread-row "c1") :role) "question"))
+    (toko-agent-set-session "claude" "s1")
+    (should (equal (toko-agent-session "claude") "s1"))))
+
+(ert-deftest toko-test-agent-command ()
+  "The arguments of claude, pi and plain agents, with and without a session."
+  (should (equal (toko-agent-command '(:kind claude) nil) '("-p" "--output-format" "json")))
+  (should (equal (toko-agent-command '(:kind claude :args ("--model" "opus")) "c3039ab9")
+                 '("-p" "--output-format" "json" "--resume" "c3039ab9" "--model" "opus")))
+  (should (equal (toko-agent-command '(:kind pi :args ("--thinking" "high")) nil)
+                 '("-p" "--mode" "json" "--thinking" "high")))
+  (should (equal (toko-agent-command '(:kind pi) "6b1f0a52")
+                 '("-p" "--mode" "json" "--session-id" "6b1f0a52")))
+  (should (equal (toko-agent-command '(:kind plain :args ("--yes")) "s1") '("--yes")))
+  (should (equal (toko-agent-command '(:kind plain) nil) nil)))
+
+(defconst toko-test--claude-output
+  "{\"duration_api_ms\":4654,\"stop_reason\":\"end_turn\",\"session_id\":\"c3039ab9-3e40-4bfd-8ddb-4ef5ea3da250\",\"total_cost_usd\":0.3954572,\"usage\":{\"input_tokens\":4,\"output_tokens\":4},\"permission_denials\":[],\"terminal_reason\":\"completed\",\"api_error_status\":null,\"fallback_credit\":null,\"is_error\":false,\"num_turns\":1,\"subtype\":\"success\",\"result\":\"OK\",\"type\":\"result\",\"duration_ms\":2599}\n"
+  "The output of a real claude run (from direct-client.test.ts of Toko, shorter).")
+
+(defconst toko-test--pi-output
+  (string-join
+   '("{\"type\":\"session\",\"version\":3,\"id\":\"6b1f0a52-4c1e-4d8e-9a57-2f3e8c9d0a11\",\"timestamp\":\"2026-11-28T17:29:37.637Z\",\"cwd\":\"/tmp/toko-direct-pi\"}"
+     "{\"type\":\"agent_start\"}"
+     "{\"type\":\"turn_start\"}"
+     "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_end\",\"contentIndex\":1,\"content\":\"OK\"}}"
+     "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"The user asked what word I replied with. My previous message was just \\\"OK\\\".\",\"thinkingSignature\":\"reasoning_content\"},{\"type\":\"text\",\"text\":\"OK\"}],\"api\":\"openai-completions\",\"stopReason\":\"stop\",\"timestamp\":1795886996337}}"
+     "{\"type\":\"turn_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"OK\"}],\"stopReason\":\"stop\"},\"toolResults\":[]}"
+     "{\"type\":\"agent_settled\",\"aborted\":false}")
+   "\n")
+  "The output of a real pi run (from direct-client.test.ts of Toko, shorter).")
+
+(ert-deftest toko-test-agent-parse ()
+  "The answer, the session and the error of claude and pi outputs."
+  (should (equal (toko-agent-parse 'claude toko-test--claude-output)
+                 '(:text "OK" :session "c3039ab9-3e40-4bfd-8ddb-4ef5ea3da250" :error nil)))
+  (should (equal (toko-agent-parse 'pi toko-test--pi-output)
+                 '(:text "OK" :session "6b1f0a52-4c1e-4d8e-9a57-2f3e8c9d0a11" :error nil)))
+  ;; An error result, and a session ID that is an option.
+  (should (equal (toko-agent-parse
+                  'claude (json-serialize '(:type "result" :subtype "success" :is_error t
+                                            :result "Invalid API key" :session_id "--x")))
+                 '(:text "" :session nil :error "Invalid API key")))
+  (should (equal (toko-agent-parse
+                  'claude (json-serialize '(:type "result" :subtype "error_max_turns"
+                                            :is_error :false :session_id "s1")))
+                 '(:text "" :session "s1" :error "error_max_turns")))
+  (should (equal (toko-agent-parse
+                  'pi (concat (json-serialize '(:type "session" :id "s2")) "\n"
+                              (json-serialize '(:type "message_end"
+                                                :message (:role "assistant" :content []
+                                                          :stopReason "error"
+                                                          :errorMessage "No API key")))))
+                 '(:text "" :session "s2" :error "No API key")))
+  (should (equal (toko-agent-parse 'pi "not json") '(:text "" :session nil :error nil)))
+  (should (equal (toko-agent-parse 'claude "not json\n{broken") '(:text "" :session nil :error nil)))
+  (should (equal (toko-agent-parse 'plain "## Answer\n") '(:text "## Answer\n" :session nil :error nil))))
+
+(defmacro toko-test--with-fake-claude (&rest body)
+  "Run BODY with the agent \"fake\": the fake agent as a claude agent.
+The variable `log' is the file of the arguments of its runs."
+  (declare (indent 0) (debug t))
+  `(let* ((log (expand-file-name "fake.log" toko-directory))
+          (toko-agents `(("fake" :kind claude :program ,toko-test--fake-agent)))
+          (toko-agent--confirmed nil)
+          (process-environment (append (list "FAKE_AGENT_DELAY=0"
+                                             (concat "FAKE_AGENT_STATE=" toko-directory "fake")
+                                             (concat "FAKE_AGENT_LOG=" log))
+                                       process-environment)))
+     (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+       ,@body)))
+
+(defun toko-test--log (log)
+  "Return the lines of the fake agent LOG."
+  (with-temp-buffer
+    (insert-file-contents log)
+    (split-string (buffer-string) "\n" t)))
+
+(defun toko-test--send (node &rest options)
+  "Send the card of NODE to the agent \"fake\" with OPTIONS and wait.
+OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
+  (let* ((card (toko--node-card (rary-node node)))
+         (live (apply #'toko-send-to-agent (rary-node node) "fake" options)))
+    (should (toko-test--wait (lambda () (null (rary-node live)))))
+    (car (last (cl-remove-if-not (lambda (c) (equal (plist-get (toko-thread-row c) :role) "answer"))
+                                 (toko-thread-children card))))))
+
+(ert-deftest toko-test-agent-conversation ()
+  "A second send continues the session of the first one."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (let* ((a1 (toko-test--send q))
+                 (q2 (toko-place-card (toko-card-create :title "Second card" :body "More.")))
+                 (a2 (toko-test--send q2)))
+            (should (equal (toko-test--log log)
+                           '("-p --output-format json"
+                             "-p --output-format json --resume fake-session-1")))
+            (should (equal (toko-agent-session "fake") "fake-session-1"))
+            (should (equal (plist-get (toko-thread-row a1) :session) "fake-session-1"))
+            (should (equal (plist-get (toko-thread-row a2) :agent) "fake"))
+            (should (equal (plist-get (toko-thread-row a2) :session) "fake-session-1"))
+            (should (equal (plist-get (toko-thread-row (toko--node-card (rary-node q))) :role)
+                           "question"))
+            (should (equal (toko-thread-chain a2) (list (toko--node-card (rary-node q2)) a2)))
+            ;; The answer is the text of the result, never the JSON.
+            (should (string-match-p "\\`## Plan for \"Second card\"" (plist-get (toko-card a2) :body)))
+            (should (string-match-p "Turn 2 of the conversation fake-session-1"
+                                    (plist-get (toko-card a2) :body)))))))))
+
+(ert-deftest toko-test-agent-clear-context ()
+  "Clear context: the next run starts a new session, and it becomes the current one."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (toko-test--send q)
+          (toko-agent-clear-context "fake")
+          (should-not (toko-agent-session "fake"))
+          (let ((a2 (toko-test--send q)))
+            (should (equal (plist-get (toko-thread-row a2) :session) "fake-session-2")))
+          (should (equal (toko-agent-session "fake") "fake-session-2"))
+          ;; The option "Clear context first" of a send does the same.
+          (toko-test--send q 'card t)
+          (should (equal (toko-test--log log)
+                         '("-p --output-format json" "-p --output-format json"
+                           "-p --output-format json")))
+          (should (equal (toko-agent-session "fake") "fake-session-3")))))))
+
+(ert-deftest toko-test-agent-reply ()
+  "A Reply card on the answer of an old session continues that session."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (let* ((a1 (toko-test--send q))
+                 (a1-node (rary-node-id (toko--card-node a1))))
+            ;; The agent moves to another session.
+            (toko-test--send q 'card t)
+            (should (equal (toko-agent-session "fake") "fake-session-2"))
+            (should (equal (mapcar (lambda (b) (plist-get b :key))
+                                   (rary-actions--buttons (rary-node a1-node)))
+                           '(edit toko-send toko-reply toko-tags color delete)))
+            (should (lookup-key (rary-context-menu (list 'node a1-node) 0 0) [toko-reply]))
+            (let* ((reply (cl-letf (((symbol-function 'rary-text-edit) #'ignore))
+                            (toko-agent-reply a1-node)))
+                   (rcard (toko--node-card (rary-node reply))))
+              (should (cl-find-if (lambda (e) (and (equal (rary-edge-from e) a1-node)
+                                                   (equal (rary-edge-to e) reply)))
+                                  (rary-node-edges reply)))
+              (should (equal (plist-get (toko-card rcard) :tags) ":reply:"))
+              (should (equal (toko-thread-parent rcard) a1))
+              (should (equal (plist-get (toko-thread-row rcard) :role) "question"))
+              (rary-update-node reply :text "And the tests?")
+              (let ((a3 (toko-test--send reply)))
+                (should (equal (car (last (toko-test--log log)))
+                               "-p --output-format json --resume fake-session-1"))
+                (should (equal (plist-get (toko-thread-row a3) :session) "fake-session-1"))
+                (should (equal (toko-thread-chain a3)
+                               (list (toko--node-card (rary-node q)) a1 rcard a3)))
+                (should (string-match-p "Turn 2 of the conversation fake-session-1"
+                                        (plist-get (toko-card a3) :body)))))))))))
+
+(ert-deftest toko-test-agent-context-prompts ()
+  "The prompts of \"This card\", \"Last exchange\" and \"Whole chain\"."
+  (toko-test--with-db
+    (let (prev ids)
+      (dotimes (i 3)
+        (let ((q (toko-card-create :title (format "Q%d" (1+ i)) :body (format "Question %d." (1+ i))))
+              (a (toko-card-create :title (format "Answer: Q%d" (1+ i)) :body (format "Answer %d." (1+ i)))))
+          (toko-thread-add q prev "question")
+          (toko-thread-add a q "answer" "claude" "s1")
+          (setq prev a)
+          (push q ids) (push a ids)))
+      (let ((card (toko-card-create :title "Q4" :body "Follow-up.")))
+        (toko-thread-add card prev "question")
+        (should (equal (length (toko-thread-chain card)) 7))
+        (should (equal (toko-thread-children (nth 1 ids)) (list (nth 0 ids))))
+        (should (equal (toko-agent-context-prompt card 'card) "Q4\n\nFollow-up."))
+        (should (equal (toko-agent-context-prompt card 'last)
+                       "## Question\n\nQ3\n\nQuestion 3.\n\n## Answer (claude)\n\nAnswer: Q3\n\nAnswer 3.\n\n## Follow-up\n\nQ4\n\nFollow-up."))
+        (should (equal (toko-agent-context-prompt card 'chain)
+                       (concat "## Question\n\nQ1\n\nQuestion 1.\n\n"
+                               "## Answer (claude)\n\nAnswer: Q1\n\nAnswer 1.\n\n"
+                               "## Question\n\nQ2\n\nQuestion 2.\n\n"
+                               "## Answer (claude)\n\nAnswer: Q2\n\nAnswer 2.\n\n"
+                               "## Question\n\nQ3\n\nQuestion 3.\n\n"
+                               "## Answer (claude)\n\nAnswer: Q3\n\nAnswer 3.\n\n"
+                               "## Follow-up\n\nQ4\n\nFollow-up.")))
+        ;; A first question has no earlier card: the prompt is the card.
+        (should (equal (toko-agent-context-prompt (car (last ids)) 'chain) "Q1\n\nQuestion 1."))))))
+
+(ert-deftest toko-test-agent-options-read ()
+  "With a prefix argument, a send reads the agent, the context and the clear choice."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (rary-select (list q))
+          (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?w "Whole chain")))
+                    ((symbol-function 'y-or-n-p) (lambda (&rest _) t))
+                    ((symbol-function 'toko-agent--start)
+                     (lambda (&rest args) args)))
+            (should (equal (toko-send-to-agent-with-options)
+                           (list q "fake" :context 'chain :clear t)))
+            (should (equal (call-interactively #'toko-send-to-agent)
+                           (list q "fake" :context nil :clear nil)))))))))
+
+(ert-deftest toko-test-agent-error-result ()
+  "An is_error result fails in the live node with its text, and Run again works."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (let* ((live (let ((process-environment (cons "FAKE_AGENT_ERROR=Invalid API key"
+                                                        process-environment)))
+                         (toko-send-to-agent (rary-node q) "fake")))
+                 (run (gethash live toko-agent--runs)))
+            (should (string-match-p "New conversation"
+                                    (with-current-buffer (plist-get run :view) (buffer-string))))
+            (should (toko-test--wait
+                     (lambda () (string-prefix-p "[failed] fake"
+                                                 (rary-node-title (rary-node live))))))
+            (should (string-match-p "Invalid API key"
+                                    (with-current-buffer (plist-get run :view) (buffer-string))))
+            ;; The JSON output never shows in the live node.
+            (should-not (string-match-p "is_error"
+                                        (with-current-buffer (plist-get run :view) (buffer-string))))
+            (should-not (toko-agent-session "fake"))
+            (should (toko-agent--buttons (rary-node live)))
+            ;; Run again without the error: the answer comes.
+            (let ((again (toko-agent-run-again live)))
+              (should (toko-test--wait (lambda () (null (rary-node again)))))
+              (should (equal (toko-agent-session "fake") "fake-session-2"))
+              (should (cl-find-if (lambda (n) (string-prefix-p "Answer:" (rary-node-title n)))
+                                  (rary-nodes))))))))))
 
 (ert-deftest toko-test-action-bar-and-assets ()
   "Send and Tags replace Copy and Duplicate on a card; images go to assets/."

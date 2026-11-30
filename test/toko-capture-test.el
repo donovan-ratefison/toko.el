@@ -203,7 +203,7 @@ Source: [[file:%s::2][code.el:2]]"
 (ert-deftest toko-capture-test-send-region ()
   "`toko-send-region' makes the card and sends it: an answer card comes on the board."
   (toko-test--with-db
-    (let ((toko-agents `(("fake" ,toko-test--fake-agent)))
+    (let ((toko-agents `(("fake" :kind plain :program ,toko-test--fake-agent)))
           (toko-agent--confirmed nil)
           (process-environment (cons "FAKE_AGENT_DELAY=0" process-environment))
           (transient-mark-mode t))
