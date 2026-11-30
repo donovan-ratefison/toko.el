@@ -743,7 +743,8 @@ faded and has the badge \"Archived\" in place of the mark of its tags."
 (defun toko--data-json (data)
   "Return the node or edge DATA as JSON without the keys of toko, or nil."
   (let ((plist (cl-loop for (k v) on data by #'cddr
-                        unless (or (memq k '(:card :tags :archived)) (null v)) nconc (list k v))))
+                        unless (or (memq k '(:card :tags :archived :stack-src :stack-dst)) (null v))
+                        nconc (list k v))))
     (and plist (condition-case nil (json-serialize plist) (error nil)))))
 
 (defun toko--json-data (json)
@@ -798,6 +799,17 @@ come only when `toko--show-archived' is non-nil."
       (when (and (rary-node src) (rary-node dst))
         (rary-add-edge src dst :id id :label label :kind (intern kind) :color color
                        :data (toko--json-data data))))
+    ;; A new node or edge must not take the ID of a placement or an edge
+    ;; that does not show (a stack or the archive hides it).
+    ;; ponytail: `rary--counter' is private; use a public call when rary has one.
+    (setq rary--counter
+          (max rary--counter
+               (or (caar (toko--select "SELECT max(CAST(substr(id, 2) AS INTEGER))
+                                          FROM (SELECT node AS id FROM placements WHERE board = ?
+                                                UNION ALL SELECT id FROM edges WHERE board = ?)
+                                        WHERE id GLOB '[a-z][0-9]*'"
+                                       (list board board)))
+                   0)))
     (setq toko--dark dark)
     (rary-set-background :color background :pattern (and pattern (intern pattern)))
     (pcase (and view (toko--json-data view))
@@ -943,9 +955,9 @@ Then show the changed cards on the other boards."
                  z)
         (maphash
          (lambda (id _)
-           (let ((edge (rary-edge id)))
-             (if (not (and edge (toko--persistent-p (rary-node (rary-edge-from edge)))
-                           (toko--persistent-p (rary-node (rary-edge-to edge)))))
+           (let* ((edge (rary-edge id))
+                  (ends (and edge (toko-stack-edge-ends edge))))
+             (if (not ends)
                  ;; An edge that left with an archived card stays for its return.
                  (unless (and (null edge)
                               (cl-some (lambda (end) (and (not (rary-node end)) (toko--archived-placement-p end)))
@@ -957,7 +969,7 @@ Then show the changed cards on the other boards."
                (toko--exec
                 "INSERT OR REPLACE INTO edges (board, id, src, dst, label, kind, color, data)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                (list toko--board id (rary-edge-from edge) (rary-edge-to edge)
+                (list toko--board id (car ends) (cdr ends)
                       (rary-edge-label edge) (symbol-name (rary-edge-kind edge))
                       (rary-edge-color edge) (toko--data-json (rary-edge-data edge)))))))
          toko--dirty-edges)
@@ -1284,6 +1296,7 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-stack--id "toko-stack" (node-id))
 (declare-function toko-stack-expand "toko-stack" (id))
 (declare-function toko-stack--draw-edges "toko-stack" ())
+(declare-function toko-stack-edge-ends "toko-stack" (edge))
 (declare-function rary-show-toast "rary-panel" (text &rest props))
 
 (defun toko--context-menu (menu hit _x _y)

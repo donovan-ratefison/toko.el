@@ -406,5 +406,170 @@ Return (BUFFER NODES BILLING): NODES are the node IDs in chain order."
           (should (rary-node (car nodes)))
           (should-not (toko--select "SELECT * FROM placements WHERE data LIKE '%stack%'")))))))
 
+(defun toko-stack-test--db-edge (id)
+  "Return (SRC DST) of the edge ID in the database, or nil."
+  (car (toko--select "SELECT src, dst FROM edges WHERE id = ?" (list id))))
+
+(defun toko-stack-test--ends (id)
+  "Return (FROM TO) of the edge ID on the board, or nil."
+  (when-let* ((e (rary-edge id)))
+    (list (rary-edge-from e) (rary-edge-to e))))
+
+(ert-deftest toko-stack-test-edge-to-stack ()
+  "An arrow to or from a stack node goes to the last hidden card.
+It shows on the stack, survives an expand and a reload, and undo removes it."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,nodes ,billing) (toko-stack-test--board)))
+      (let ((board (buffer-local-value 'toko--board buf))
+            (hidden (nth 5 nodes))
+            id to from next)
+        (with-current-buffer buf
+          ;; Show: Last hides the first 6 cards: the 6th node is the last hidden one.
+          (setq id (toko-stack-collapse (car nodes))
+                next (toko-place-card (toko-card-create :title "Next step"))
+                to (rary-add-edge billing id)
+                from (rary-add-edge id next))
+          (toko-flush)
+          (should (equal (toko-stack-test--db-edge to) (list billing hidden)))
+          (should (equal (toko-stack-test--db-edge from) (list hidden next)))
+          ;; Expand: the arrows go to the card.
+          (toko-stack-expand id)
+          (should (equal (toko-stack-test--ends to) (list billing hidden)))
+          (should (equal (toko-stack-test--ends from) (list hidden next)))
+          ;; Undo collapses again: the arrows show on the stack, with their IDs.
+          (rary-undo)
+          (should (equal (toko-stack-test--ends to) (list billing id)))
+          ;; A label on the arrow keeps its hidden end in the database.
+          (rary-update-edge to :label "see")
+          (toko-flush)
+          (should (equal (toko-stack-test--db-edge to) (list billing hidden)))
+          (should (equal (caar (toko--select "SELECT data FROM edges WHERE id = ?" (list to))) nil))
+          (rary-undo)
+          ;; Undo the second arrow, then the first: they leave the database.
+          (rary-undo)
+          (should-not (rary-edge from))
+          (rary-undo)
+          (should-not (rary-edge to))
+          (toko-flush)
+          (should-not (toko-stack-test--db-edge to))
+          (should-not (toko-stack-test--db-edge from))
+          (rary-redo)
+          (toko-flush)
+          (should (equal (toko-stack-test--db-edge to) (list billing hidden))))
+        ;; A reload shows the arrow on the stack; an expand puts it on the card.
+        (kill-buffer buf)
+        (with-current-buffer (toko-board-buffer board)
+          (should (equal (toko-stack-test--ends to) (list billing id)))
+          (toko-stack-expand id)
+          (should (equal (toko-stack-test--ends to) (list billing hidden)))
+          (toko-flush)
+          (should (equal (toko-stack-test--db-edge to) (list billing hidden))))))))
+
+(ert-deftest toko-stack-test-delete-stack-edge ()
+  "A delete of an edge that shows on a stack deletes it from the database."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,nodes ,billing) (toko-stack-test--board)))
+      (with-current-buffer buf
+        (let* ((id (toko-stack-collapse (car nodes)))
+               (dashed (cl-find-if (lambda (e) (equal (rary-edge-to e) billing)) (rary-edges))))
+          (should (equal (rary-edge-from dashed) id))
+          (rary-delete-edge (rary-edge-id dashed))
+          (toko-flush)
+          (should-not (toko-stack-test--db-edge (rary-edge-id dashed)))
+          (toko-stack-expand id)
+          (should-not (rary-edge (rary-edge-id dashed))))))))
+
+(defun toko-stack-test--overlaps ()
+  "Return the pairs of node IDs of the board whose boxes overlap."
+  (let ((nodes (rary-nodes)) out)
+    (while nodes
+      (let ((a (pop nodes)))
+        (dolist (b nodes)
+          (when (and (< (rary-node-x a) (+ (rary-node-x b) (rary-node-w b)))
+                     (< (rary-node-x b) (+ (rary-node-x a) (rary-node-w a)))
+                     (< (rary-node-y a) (+ (rary-node-y b) (rary-node-h b)))
+                     (< (rary-node-y b) (+ (rary-node-y a) (rary-node-h a))))
+            (push (list (rary-node-id a) (rary-node-id b)) out)))))
+    out))
+
+(ert-deftest toko-stack-test-expand-free-places ()
+  "Expand puts a card whose place is taken at the nearest free place, and saves it.
+The board opens again first: a new card does not take the node ID of a
+hidden card."
+  (toko-stack-test--with-db
+    (pcase-let* ((`(,buf ,nodes ,_) (toko-stack-test--board))
+                 (board (buffer-local-value 'toko--board buf))
+                 (id (with-current-buffer buf (toko-stack-collapse (car nodes)))))
+      (kill-buffer buf)
+      (with-current-buffer (toko-board-buffer board)
+        (let* ((new1 (toko-place-card (toko-card-create :title "New card one")))
+               (new2 (toko-place-card (toko-card-create :title "New card two"))))
+          ;; New cards take the places of the 2nd and the 5th card.
+          (rary-move-node new1 320 0)
+          (rary-move-node new2 960 0)
+          (toko-flush)
+          (should-not (member new1 nodes))
+          (should-not (member new2 nodes))
+          (should (= (caar (toko--select "SELECT count(*) FROM placements
+                                            WHERE json_extract(data, '$.stack') = ?" (list id)))
+                     6))
+          (toko-stack-expand id)
+          (should-not (toko-stack-test--face))
+          (dolist (n nodes)
+            (should (rary-node n)))
+          (should-not (toko-stack-test--overlaps))
+          ;; The new cards stay; the cards that had their places move.
+          (should (toko-stack-test--at (rary-node new1) 320 0))
+          (should (toko-stack-test--at (rary-node new2) 960 0))
+          (should-not (toko-stack-test--at (rary-node (nth 1 nodes)) 320 0))
+          (should-not (toko-stack-test--at (rary-node (nth 4 nodes)) 960 0))
+          ;; The free places are near and in the database.
+          (should (toko-stack-test--at (rary-node (car nodes)) 0 0))
+          (should (toko-stack-test--at (rary-node (nth 2 nodes)) 640 0))
+          (toko-flush)
+          (dolist (n nodes)
+            (should (apply #'toko-stack-test--at (rary-node n)
+                           (car (toko--select "SELECT x, y FROM placements WHERE node = ?" (list n))))))
+          ;; One undo brings the stack back, a redo expands without overlap.
+          (rary-undo)
+          (should (toko-stack-test--face))
+          (should-not (rary-node (nth 1 nodes)))
+          (should (rary-node new1))
+          (rary-redo)
+          (should-not (toko-stack-test--face))
+          (should-not (toko-stack-test--overlaps)))))))
+
+(ert-deftest toko-stack-test-send-hidden-card ()
+  "A due send of a hidden card runs; the stack stays; the answer joins it."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (let* ((card (toko-stack-test--card (nth 1 nodes)))
+                 (id (toko-stack-collapse (car nodes)))
+                 ;; As `toko-queue--due' starts a scheduled send.
+                 (live (toko-stack-send-from
+                        card (lambda (node) (toko-agent--start node "fake" :context 'card :asked t)))))
+            (should (rary-node live))
+            (should (toko-stack-test--face))
+            (should-not (rary-node (nth 1 nodes)))
+            (should (cl-find-if (lambda (e) (and (equal (rary-edge-from e) id)
+                                                 (equal (rary-edge-to e) live)
+                                                 (eq (rary-edge-kind e) 'flow)))
+                                (rary-edges)))
+            (should (toko-test--wait (lambda () (null (rary-node live)))))
+            (let* ((answer (car (toko-thread-children card)))
+                   (anode (rary-node-id (toko--card-node answer))))
+              (should (equal (plist-get (toko-thread-row answer) :role) "answer"))
+              ;; The answer joins the stack at the end and is the shown card.
+              (should (equal (car (last (toko-stack-members id))) answer))
+              (should (equal (plist-get (rary-node-style (toko-stack-test--face)) :label) "8 cards"))
+              (should-not (rary-node (nth 6 nodes)))
+              (toko-flush)
+              (should (toko--select "SELECT 1 FROM edges WHERE src = ? AND dst = ?"
+                                    (list (nth 1 nodes) anode)))
+              ;; Not on the board: an error.
+              (should-error (toko-stack-send-from "no-such-card" #'ignore) :type 'user-error))))))))
+
 (provide 'toko-stack-test)
 ;;; toko-stack-test.el ends here
