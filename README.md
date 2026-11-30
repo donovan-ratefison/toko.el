@@ -116,48 +116,209 @@ color to a tag:
 (setq toko-tag-colors '(("todo" . "#d9480f") ("prompt" . "#2f6fed")))
 ```
 
+## Capture
+
+Make a card from any buffer, like the Quick note of the Toko app.  The
+card goes to a board that does not show: your windows and your point
+do not change.  The card is in the database at once, so the library
+shows it.
+
+Suggested global keys:
+
+```elisp
+(keymap-global-set "C-c n" #'toko-capture)
+(keymap-global-set "C-c N" #'toko-send-region)
+```
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `toko-capture` | With an active region: the region becomes a card at once. Without a region: open the buffer `*toko capture*` at the bottom of the frame. |
+| `toko-send-region` | The same, then send the new card to an agent of `toko-agents`. The answer comes as a linked card on the same board. |
+| `C-u M-x toko-capture` | Read the board first (completion, or "New board..."). This also works with `toko-send-region`. |
+
+### A card from a region
+
+- Title: the first non-empty line, without the Org or Markdown heading
+  mark (`*`, `#`) and without the Org TODO keyword, cut at 80
+  characters.  Body: the lines after the title line.
+- Format: `org` in an Org buffer, `markdown` in a `markdown-mode` or
+  `gfm-mode` buffer, else `toko-default-format`.
+- Code: in a buffer of a programming mode, the title is `BUFFER:LINE`
+  and the body is the region in a code block (`#+begin_src LANG` in
+  Org, a fenced block in Markdown).
+- When the buffer visits a file, the body ends with a link to the file
+  and the line of the region start: `Source: [[file:PATH::LINE][NAME:LINE]]`
+  (Org) or `Source: [NAME:LINE](file://PATH)` (Markdown).
+
+### The capture buffer
+
+The first line is the title, the rest is the body.  The buffer is in
+Org mode, or in the Markdown mode after `toko-default-format` (Text
+mode when `markdown-mode` is not installed).
+
+| Key | Mouse | Action |
+|---|---|---|
+| `C-c C-c` | Save (header line) | Save the card, close the window and the buffer. An empty buffer saves nothing. |
+| `C-c C-k` | Cancel (header line) | Close without a card. With text in the buffer, ask first. |
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `toko-capture-board` | `"Inbox"` | Name of the board of the captured cards. The capture makes the board when it does not exist. |
+| `toko-capture-tags` | `nil` | Tags of the captured cards, for example `'("inbox")`. |
+| `toko-capture-source-link` | `t` | Add the `Source:` link to a card from a file region. |
+
+### org-capture
+
+An entry of `org-capture-templates` can make a toko card: use the
+target `(function toko-capture-org-target)`.  At `C-c C-c` the captured
+text becomes a card on the board `toko-capture-board`: the first line
+is the title.  `C-c C-k` makes no card.  No file changes.
+
+```elisp
+(with-eval-after-load 'org-capture
+  (add-to-list 'org-capture-templates
+               '("k" "Toko card" plain (function toko-capture-org-target)
+                 "%?\n%i\n%a")))
+```
+
 ## Agents
 
-`a` on a card (or Send to agent in its menu or its action bar) runs an
-agent with the card text as the prompt: the title, an empty line, then
-the text.
+`a` on a card (or Send to agent in its menu or its action bar) sends
+the card to an agent: the title, an empty line, then the text. A send
+continues the conversation of the agent, as the direct agents of the
+Toko app.
 
-1. A live node of rary shows the output next to the card, with a `flow`
-   edge. Its title starts with the state: `[running] claude`.
-2. When the program exits with 0, its standard output becomes a new
-   card "Answer: TITLE" (Markdown, `toko-agent-answer-format`), at
-   the place of the live node, with an edge from the question card. The
-   label of the edge is the agent name. The live node goes.
-3. When the program fails, the live node stays. Its title shows the
-   exit code, and it shows the error output. Run again (context menu or
-   action bar) runs the agent again. Stop the agent (context menu)
-   stops a run. A delete of the live node stops the run too.
+1. A live node of rary shows the run next to the card, with a `flow`
+   edge. Its title starts with the state: `[running] claude`. It shows
+   the command, the directory, "New conversation" or "Continues
+   conversation SESSION", "Waiting for the answer..." and the error
+   output of the program as it comes. The JSON output of claude and pi
+   never shows.
+2. At the end of a good run, the answer becomes a new card "Answer:
+   TITLE" (Markdown, `toko-agent-answer-format`), at the place of the
+   live node, with an edge from the question card. The label of the
+   edge is the agent name. The live node goes.
+3. When the program fails (an exit code that is not 0, or an error
+   result in its output), the live node stays. Its title shows the
+   failure, and it shows the error. Run again (context menu or action
+   bar) runs the agent again with the same options. Stop the agent
+   (context menu) stops a run. A delete of the live node stops the run
+   too.
 
 ![A failed run keeps its live node](docs/agent-failed.png)
 
-The option `toko-agents` is an alist `(NAME PROGRAM ARG...)`. Its
-default has `claude -p` and `pi -p` when these programs are on the
+### Agent definitions
+
+The option `toko-agents` is an alist `(NAME . PLIST)`. You can edit it
+with `M-x customize-option RET toko-agents`. The keys of PLIST:
+
+| Key | Value |
+|-----|-------|
+| `:kind` | `claude`, `pi` or `plain`. |
+| `:program` | The program. The default is the kind name. A `plain` agent needs it. |
+| `:directory` | The working directory. The default is the agent directory of the board (`toko-set-board-directory`). |
+| `:args` | Extra arguments, after the arguments of toko. |
+
+The default has `claude` and `pi` when these programs are on the
 `PATH`:
 
 ```elisp
-(setq toko-agents '(("claude" "claude" "-p")
-                      ("pi" "pi" "-p")
-                      ("aider" "aider" "--message-file" "/dev/stdin" "--yes")))
+(setq toko-agents '(("claude" :kind claude)
+                    ("pi" :kind pi :args ("--thinking" "low"))
+                    ("opus" :kind claude :args ("--model" "opus")
+                     :directory "~/dev/toko.el/")
+                    ("aider" :kind plain :program "aider"
+                     :args ("--message-file" "/dev/stdin" "--yes"))))
 ```
 
-Safety rules:
+The command line of a run:
+
+| Kind | Arguments after the program |
+|------|-----------------------------|
+| `claude` | `-p --output-format json [--resume SESSION] ARGS...` |
+| `pi` | `-p --mode json [--session-id SESSION] ARGS...` |
+| `plain` | `ARGS...` |
+
+A `plain` agent reads the card on its standard input. Its standard
+output is the answer, and it has no conversation.
+
+### Conversations
+
+Toko keeps the current session of each agent in the database, so a
+conversation continues after a restart of Emacs. A send continues:
+
+1. no session (a new conversation) when "Clear context first" is on;
+2. the session of the answer that the card replies to, when that answer
+   comes from the same agent. So a thread stays in its own
+   conversation;
+3. else the current session of the agent.
+
+After a good run, the session of its output becomes the current
+session of the agent.
+
+### Context choice
+
+`C-u a`, or Send to agent with options... in the context menu of a
+card, asks for the agent, then the context, then "Clear context
+first?":
+
+| Context | Prompt |
+|---------|--------|
+| This card | The card only. This is the context of `a`. |
+| Last exchange | The previous question and its answer in the thread, then the card. |
+| Whole chain | All the cards of the thread from its first question, then the card. |
+
+With Last exchange and Whole chain, the prompt is Markdown: each
+earlier card under `## Question` or `## Answer (AGENT)`, then the card
+under `## Follow-up`.
+
+### Clear context
+
+Clear agent context... in the context menu of the board background (or
+`M-x toko-agent-clear-context`) makes the next send to an agent start
+a new conversation.
+
+### Reply
+
+Reply on an answer card (its action bar, or its context menu) adds a
+new empty card under the answer, with an edge from the answer and the
+tag `reply`, and opens its editor. Write the follow-up, then `a` on the
+new card sends it in the conversation of the answer, also when the
+agent has moved to another session.
+
+![A reply continues the conversation of its answer](docs/agent-reply.png)
+
+### Safety rules
 
 - The program runs without a shell (`make-process` with a list). The
   card text goes to its standard input, never into a command line.
+- A session ID from an agent output is used only when it is a letter or
+  a digit, then letters, digits, `.`, `_` or `-` (128 characters at
+  most). So it is never an option.
 - The first run of a command in a directory in a session asks first.
-  The question shows the exact command and the directory.
-- The directory is an option of the board
+  The question shows the exact command (without the session) and the
+  directory.
+- The directory is an option of the agent or of the board
   (`toko-set-board-directory`). The default is `~/`.
 - Nothing runs when a board opens: the live nodes of the agents are not
   saved.
 - A card text can contain anything. An agent like `claude -p` can read
-  and change files in its directory. Choose the directory of a board
-  with care.
+  and change files in its directory. Choose the directory with care.
+
+### Commands
+
+| Command | Key or mouse | Action |
+|---------|--------------|--------|
+| `toko-send-to-agent` | `a`, action bar, context menu | Send the selected card (context This card). |
+| `toko-send-to-agent-with-options` | `C-u a`, context menu | Send with the choice of agent, context and clear. |
+| `toko-agent-reply` | action bar and context menu of an answer | Add a reply card under the answer. |
+| `toko-agent-clear-context` | context menu of the background | Start a new conversation at the next send. |
+| `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
+| `toko-agent-stop` | context menu of a running run | Stop the run. |
 
 ## Where the data lives
 
@@ -172,6 +333,10 @@ Safety rules:
   version.
 - All SQL uses bound parameters. A search text is a list of quoted
   words for FTS5: no search can be an SQL or FTS5 command.
+- The table `agent_sessions` has the current session of each agent
+  (NULL: the next send starts a new conversation). The table `threads`
+  has one row per question or answer card: its role, the card that it
+  follows, and for an answer the agent and the session of the run.
 
 ## Limits
 
@@ -187,7 +352,8 @@ Safety rules:
 - There is no import from Toko or from other tools.
 - A bar has 6 buttons at most, and rary gives 6 to a card: on a card,
   Send and Tags take the place of Copy and Duplicate (`M-w` and `d`
-  still work).
+  still work). On an answer card, Reply also takes the place of the
+  image button.
 - Only GNU/Linux was tested.
 
 ## License
