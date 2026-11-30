@@ -1,10 +1,11 @@
-;;; tahiry.el --- A card workspace on rary boards  -*- lexical-binding: t; -*-
+;;; toko.el --- A card workspace on rary boards  -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026 Donovan
 ;; Author: Donovan
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "32.0") (rary "0.1.0"))
 ;; Keywords: outlines, tools
+;; URL: https://github.com/donovan-ratefison/toko.el
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;; This program is free software: you can redistribute it and/or modify
@@ -14,11 +15,11 @@
 
 ;;; Commentary:
 
-;; Tahiry keeps cards (Org or Markdown text with tags) in one SQLite
+;; Toko keeps cards (Org or Markdown text with tags) in one SQLite
 ;; database and shows them on rary boards.  A card can be on several
 ;; boards: each place is a placement.  An edit of a card shows on all
-;; boards.  The library (tahiry-library.el) finds cards with a full
-;; text search, and tahiry-agent.el sends a card to a command line
+;; boards.  The library (toko-library.el) finds cards with a full
+;; text search, and toko-agent.el sends a card to a command line
 ;; agent and keeps its answer as a new card.
 ;;
 ;; The board is the user interface; the database is the source of
@@ -38,43 +39,43 @@
 
 (defvar rary-image-assets-directory)
 
-(defgroup tahiry nil
+(defgroup toko nil
   "Card workspace on rary boards."
   :group 'applications)
 
-(defcustom tahiry-directory
-  (expand-file-name "tahiry/" (or (getenv "XDG_DATA_HOME") "~/.local/share"))
-  "Directory of the database file tahiry.db and of the images of the cards.
+(defcustom toko-directory
+  (expand-file-name "toko.el/" (or (getenv "XDG_DATA_HOME") "~/.local/share"))
+  "Directory of the database file toko.db and of the images of the cards.
 The images go in its subdirectory assets/."
   :type 'directory)
 
-(defcustom tahiry-default-format 'org
+(defcustom toko-default-format 'org
   "Format of new cards: `org' or `markdown'."
   :type '(choice (const org) (const markdown)))
 
-(defcustom tahiry-tag-colors nil
+(defcustom toko-tag-colors nil
   "Alist (TAG . COLOR) of the tag colors on the cards.
 COLOR is a color name or #RRGGBB.  A tag without a color is dim."
   :type '(alist :key-type string :value-type color))
 
-(defcustom tahiry-save-delay 0.4
+(defcustom toko-save-delay 0.4
   "Seconds without a board change before the changes go to the database."
   :type 'number)
 
-(defconst tahiry--history-limit 50 "Number of old bodies that a card keeps.")
-(defconst tahiry--new-title "New card" "Title of a new card.")
+(defconst toko--history-limit 50 "Number of old bodies that a card keeps.")
+(defconst toko--new-title "New card" "Title of a new card.")
 
-(defun tahiry-rary-directory ()
+(defun toko-rary-directory ()
   "Return the directory of the sources of rary.
 A link to rary.el (for example in a build directory) leads to its target."
   (file-name-directory (file-truename (or (locate-library "rary.el") (locate-library "rary")))))
 
 ;;; Store
 
-(defvar tahiry--db nil "The open database, or nil.")
-(defvar tahiry--db-file nil "File name of `tahiry--db'.")
+(defvar toko--db nil "The open database, or nil.")
+(defvar toko--db-file nil "File name of `toko--db'.")
 
-(defconst tahiry--migrations
+(defconst toko--migrations
   '(("CREATE TABLE cards (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
         body TEXT NOT NULL DEFAULT '', format TEXT NOT NULL DEFAULT 'org',
         tags TEXT NOT NULL DEFAULT '', color INTEGER, created REAL NOT NULL,
@@ -111,13 +112,13 @@ A link to rary.el (for example in a build directory) leads to its target."
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
-(defun tahiry--migrate (db)
-  "Bring DB to the last schema step of `tahiry--migrations'."
+(defun toko--migrate (db)
+  "Bring DB to the last schema step of `toko--migrations'."
   (let ((version (caar (sqlite-select db "PRAGMA user_version"))))
-    (when (> version (length tahiry--migrations))
-      (error "The database has version %d; this tahiry knows %d"
-             version (length tahiry--migrations)))
-    (cl-loop for steps in (nthcdr version tahiry--migrations)
+    (when (> version (length toko--migrations))
+      (error "The database has version %d; this toko knows %d"
+             version (length toko--migrations)))
+    (cl-loop for steps in (nthcdr version toko--migrations)
              for n from (1+ version)
              do (with-sqlite-transaction db
                   (dolist (sql steps)
@@ -125,102 +126,102 @@ Add a new step at the end; never change an old one.")
                   ;; A pragma takes no parameter; N is an integer of this file.
                   (sqlite-execute db (format "PRAGMA user_version = %d" n))))))
 
-(defun tahiry-db ()
-  "Return the database of `tahiry-directory'.  Open it when necessary."
-  (let ((file (expand-file-name "tahiry.db" tahiry-directory)))
-    (unless (and tahiry--db (equal file tahiry--db-file))
-      (tahiry-close)
-      (make-directory tahiry-directory t)
+(defun toko-db ()
+  "Return the database of `toko-directory'.  Open it when necessary."
+  (let ((file (expand-file-name "toko.db" toko-directory)))
+    (unless (and toko--db (equal file toko--db-file))
+      (toko-close)
+      (make-directory toko-directory t)
       (let ((db (or (sqlite-open file) (error "Cannot open %s" file))))
         (sqlite-pragma db "foreign_keys = ON")
-        (tahiry--migrate db)
-        (setq tahiry--db db
-              tahiry--db-file file)))
-    tahiry--db))
+        (toko--migrate db)
+        (setq toko--db db
+              toko--db-file file)))
+    toko--db))
 
-(defun tahiry-close ()
+(defun toko-close ()
   "Close the database."
-  (when tahiry--db
-    (sqlite-close tahiry--db))
-  (setq tahiry--db nil
-        tahiry--db-file nil))
+  (when toko--db
+    (sqlite-close toko--db))
+  (setq toko--db nil
+        toko--db-file nil))
 
-(defun tahiry--select (sql &optional values)
+(defun toko--select (sql &optional values)
   "Return the rows of the query SQL with the bound VALUES."
-  (sqlite-select (tahiry-db) sql values))
+  (sqlite-select (toko-db) sql values))
 
-(defun tahiry--exec (sql &optional values)
+(defun toko--exec (sql &optional values)
   "Run the statement SQL with the bound VALUES."
-  (sqlite-execute (tahiry-db) sql values))
+  (sqlite-execute (toko-db) sql values))
 
-(defvar tahiry--in-transaction nil "Non-nil inside `tahiry--transaction'.")
+(defvar toko--in-transaction nil "Non-nil inside `toko--transaction'.")
 
-(defmacro tahiry--transaction (&rest body)
+(defmacro toko--transaction (&rest body)
   "Run BODY in one transaction of the database.
 Inside another transaction, BODY is part of that one: SQLite has no
 nested transactions."
   (declare (indent 0) (debug t))
-  `(if tahiry--in-transaction
+  `(if toko--in-transaction
        (progn ,@body)
-     (let ((tahiry--in-transaction t))
-       (with-sqlite-transaction (tahiry-db) ,@body))))
+     (let ((toko--in-transaction t))
+       (with-sqlite-transaction (toko-db) ,@body))))
 
 ;;; Cards
 
-(defconst tahiry--card-columns
+(defconst toko--card-columns
   '(id title body format tags color created updated archived)
-  "Columns of the table cards, in the order of `tahiry--card-plist'.")
+  "Columns of the table cards, in the order of `toko--card-plist'.")
 
-(defun tahiry--card-plist (row)
-  "Return the card ROW of `tahiry--card-columns' as a plist."
-  (cl-loop for col in tahiry--card-columns for v in row
+(defun toko--card-plist (row)
+  "Return the card ROW of `toko--card-columns' as a plist."
+  (cl-loop for col in toko--card-columns for v in row
            nconc (list (intern (format ":%s" col))
                        (pcase col
                          ('format (intern v))
                          ('archived (eql v 1))
                          (_ v)))))
 
-(defun tahiry--new-id (prefix)
+(defun toko--new-id (prefix)
   "Return a new unique ID that starts with PREFIX."
   (concat prefix (substring (md5 (format "%s %s %s" (float-time) (random) (emacs-pid))) 0 12)))
 
-(defun tahiry-tags-string (tags)
+(defun toko-tags-string (tags)
   "Return the list TAGS as an Org tag string \":a:b:\", or \"\"."
   (if tags (concat ":" (string-join tags ":") ":") ""))
 
-(defun tahiry-tags-list (string)
+(defun toko-tags-list (string)
   "Return the tags of the Org tag STRING as a list."
   (split-string (or string "") ":" t))
 
-(defun tahiry-card-create (&rest plist)
+(defun toko-card-create (&rest plist)
   "Add a card from PLIST and return its ID.
 Keys: :id :title :body :format :tags (a list of strings) :color."
-  (let ((id (or (plist-get plist :id) (tahiry--new-id "c")))
+  (let ((id (or (plist-get plist :id) (toko--new-id "c")))
         (now (float-time)))
-    (tahiry--exec
+    (toko--exec
      "INSERT INTO cards (id, title, body, format, tags, color, created, updated)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
      (list id (or (plist-get plist :title) "") (or (plist-get plist :body) "")
-           (symbol-name (or (plist-get plist :format) tahiry-default-format))
-           (tahiry-tags-string (plist-get plist :tags))
+           (symbol-name (or (plist-get plist :format) toko-default-format))
+           (toko-tags-string (plist-get plist :tags))
            (plist-get plist :color) now now))
     id))
 
-(defun tahiry-card (id)
+(defun toko-card (id)
   "Return card ID as a plist, or nil.
 Keys: :id :title :body :format :tags (a string \":a:b:\") :color :created
 :updated :archived."
-  (when-let* ((row (car (tahiry--select
+  (when-let* ((row (car (toko--select
                          (format "SELECT %s FROM cards WHERE id = ?"
-                                 (mapconcat #'symbol-name tahiry--card-columns ", "))
+                                 (mapconcat #'symbol-name toko--card-columns ", "))
                          (list id)))))
-    (tahiry--card-plist row)))
+    (toko--card-plist row)))
 
-(defun tahiry-card-update (id &rest plist)
+(defun toko-card-update (id &rest plist)
   "Change card ID from PLIST and return non-nil when a value changed.
 Keys: :title :body :format :tags (a list) :color :archived.  A new body
 keeps the old one in the history (the last 50)."
-  (let ((old (or (tahiry-card id) (error "Unknown card: %s" id)))
+  (let ((old (or (toko-card id) (error "Unknown card: %s" id)))
         sets values)
     (cl-loop for (key val) on plist by #'cddr
              for col = (pcase key
@@ -229,7 +230,7 @@ keeps the old one in the history (the last 50)."
                          (_ (error "Unknown card key: %S" key)))
              for db-val = (pcase key
                             (:format (symbol-name val))
-                            (:tags (tahiry-tags-string val))
+                            (:tags (toko-tags-string val))
                             (:archived (if val 1 0))
                             (_ val))
              for old-val = (pcase key
@@ -239,47 +240,47 @@ keeps the old one in the history (the last 50)."
              unless (equal db-val old-val)
              do (push (concat col " = ?") sets) (push db-val values))
     (when sets
-      (tahiry--transaction
+      (toko--transaction
         (when (and (plist-member plist :body)
                    (not (equal (plist-get plist :body) (plist-get old :body))))
-          (tahiry--exec "INSERT INTO history (card, body, saved) VALUES (?, ?, ?)"
+          (toko--exec "INSERT INTO history (card, body, saved) VALUES (?, ?, ?)"
                         (list id (plist-get old :body) (float-time)))
-          (tahiry--exec "DELETE FROM history WHERE card = ? AND id NOT IN
+          (toko--exec "DELETE FROM history WHERE card = ? AND id NOT IN
                           (SELECT id FROM history WHERE card = ? ORDER BY id DESC LIMIT ?)"
-                        (list id id tahiry--history-limit)))
+                        (list id id toko--history-limit)))
         ;; The column names come from the `pcase' above, never from the caller.
-        (tahiry--exec (format "UPDATE cards SET %s, updated = ? WHERE id = ?"
+        (toko--exec (format "UPDATE cards SET %s, updated = ? WHERE id = ?"
                               (string-join (nreverse sets) ", "))
                       (append (nreverse values) (list (float-time) id))))
       t)))
 
-(defun tahiry-card-history (id)
+(defun toko-card-history (id)
   "Return the old bodies of card ID as a list of (BODY SAVED), the newest first."
-  (tahiry--select "SELECT body, saved FROM history WHERE card = ? ORDER BY id DESC"
+  (toko--select "SELECT body, saved FROM history WHERE card = ? ORDER BY id DESC"
                   (list id)))
 
-(defun tahiry-all-tags ()
+(defun toko-all-tags ()
   "Return the sorted list of the tags of all cards."
   (sort (delete-dups
-         (mapcan (lambda (row) (tahiry-tags-list (car row)))
-                 (tahiry--select "SELECT DISTINCT tags FROM cards WHERE tags != ''")))
+         (mapcan (lambda (row) (toko-tags-list (car row)))
+                 (toko--select "SELECT DISTINCT tags FROM cards WHERE tags != ''")))
         #'string<))
 
-(defun tahiry--fts-query (text)
+(defun toko--fts-query (text)
   "Return the FTS5 query for the words of TEXT, each word as a prefix.
 Each word is a quoted string, so no word can be an FTS5 operator."
   (mapconcat (lambda (word)
                (concat "\"" (string-replace "\"" "\"\"" word) "\"*"))
              (split-string text nil t) " "))
 
-(cl-defun tahiry-search (&optional text &key tag archived (limit 500))
+(cl-defun toko-search (&optional text &key tag archived (limit 500))
   "Return the cards that match TEXT and TAG, the last updated first.
 TEXT is words; each word matches the start of a word of the title, the
 body or the tags.  TAG is one tag.  ARCHIVED non-nil also returns the
-archived cards.  Each card is a plist of `tahiry-card' with :snippet,
+archived cards.  Each card is a plist of `toko-card' with :snippet,
 a part of the body with the matches between the characters 1 and 2."
-  (let* ((query (and text (tahiry--fts-query text)))
-         (cols (mapconcat (lambda (c) (concat "c." (symbol-name c))) tahiry--card-columns ", "))
+  (let* ((query (and text (toko--fts-query text)))
+         (cols (mapconcat (lambda (c) (concat "c." (symbol-name c))) toko--card-columns ", "))
          (sql (concat "SELECT " cols ", "
                       (if (string-empty-p (or query "")) "NULL"
                         "snippet(cards_fts, 1, char(1), char(2), '...', 12)")
@@ -294,69 +295,69 @@ a part of the body with the matches between the characters 1 and 2."
                          (and tag (list (concat ":" tag ":")))
                          (list limit))))
     (mapcar (lambda (row)
-              (append (tahiry--card-plist row) (list :snippet (car (last row)))))
-            (tahiry--select sql values))))
+              (append (toko--card-plist row) (list :snippet (car (last row)))))
+            (toko--select sql values))))
 
 ;;; Boards in the database
 
-(defun tahiry-board-create (name)
+(defun toko-board-create (name)
   "Add a board named NAME to the database and return its ID."
-  (tahiry--exec "INSERT INTO boards (name, opened) VALUES (?, ?)" (list name (float-time)))
-  (caar (tahiry--select "SELECT id FROM boards WHERE name = ?" (list name))))
+  (toko--exec "INSERT INTO boards (name, opened) VALUES (?, ?)" (list name (float-time)))
+  (caar (toko--select "SELECT id FROM boards WHERE name = ?" (list name))))
 
-(defun tahiry-boards ()
+(defun toko-boards ()
   "Return the boards as a list of (ID NAME), the last opened first."
-  (tahiry--select "SELECT id, name FROM boards ORDER BY opened DESC, id"))
+  (toko--select "SELECT id, name FROM boards ORDER BY opened DESC, id"))
 
-(defun tahiry--board-row (id)
+(defun toko--board-row (id)
   "Return (NAME VIEW APPEARANCE BACKGROUND PATTERN DIRECTORY) of board ID."
-  (car (tahiry--select "SELECT name, view, appearance, background, pattern, directory
+  (car (toko--select "SELECT name, view, appearance, background, pattern, directory
                         FROM boards WHERE id = ?" (list id))))
 
-(defun tahiry-board-name (id)
+(defun toko-board-name (id)
   "Return the name of board ID."
-  (car (tahiry--board-row id)))
+  (car (toko--board-row id)))
 
-(defun tahiry-card-boards (card)
+(defun toko-card-boards (card)
   "Return the IDs of the boards that have a placement of CARD."
-  (mapcar #'car (tahiry--select "SELECT board FROM placements WHERE card = ?" (list card))))
+  (mapcar #'car (toko--select "SELECT board FROM placements WHERE card = ?" (list card))))
 
 ;;; Board buffers
 
-(defvar-local tahiry--board nil "ID of the board of this buffer.")
-(defvar-local tahiry--dirty-nodes nil "Hash table of the dirty node IDs.")
-(defvar-local tahiry--dirty-edges nil "Hash table of the dirty edge IDs.")
-(defvar-local tahiry--dirty-board nil "Non-nil when the board settings changed.")
-(defvar-local tahiry--timer nil "Timer of the next `tahiry-flush', or nil.")
+(defvar-local toko--board nil "ID of the board of this buffer.")
+(defvar-local toko--dirty-nodes nil "Hash table of the dirty node IDs.")
+(defvar-local toko--dirty-edges nil "Hash table of the dirty edge IDs.")
+(defvar-local toko--dirty-board nil "Non-nil when the board settings changed.")
+(defvar-local toko--timer nil "Timer of the next `toko-flush', or nil.")
 
-(defun tahiry--boards ()
-  "Return the live board buffers of tahiry."
-  (cl-remove-if-not (lambda (b) (buffer-local-value 'tahiry--board b)) (buffer-list)))
+(defun toko--boards ()
+  "Return the live board buffers of toko."
+  (cl-remove-if-not (lambda (b) (buffer-local-value 'toko--board b)) (buffer-list)))
 
-(defun tahiry--board-buffer (id)
+(defun toko--board-buffer (id)
   "Return the live buffer of board ID, or nil."
-  (cl-find id (tahiry--boards) :key (lambda (b) (buffer-local-value 'tahiry--board b))))
+  (cl-find id (toko--boards) :key (lambda (b) (buffer-local-value 'toko--board b))))
 
-(defun tahiry--node-card (node)
+(defun toko--node-card (node)
   "Return the card ID of NODE, or nil."
   (plist-get (rary-node-data node) :card))
 
-(defun tahiry--persistent-p (node)
+(defun toko--persistent-p (node)
   "Return non-nil when NODE goes to the database: a card or a frame."
   (and node (not (eq (rary-node-format node) 'live))
-       (not (plist-get (rary-node-data node) :tahiry-run))
+       (not (plist-get (rary-node-data node) :toko-run))
        (memq (rary-node-kind node) '(card text frame))))
 
-(defun tahiry--card-node (card)
+(defun toko--card-node (card)
   "Return the node of CARD on the current board, or nil."
-  (cl-find card (rary-nodes) :key #'tahiry--node-card :test #'equal))
+  (cl-find card (rary-nodes) :key #'toko--node-card :test #'equal))
 
-(defun tahiry--tag-markup (tags)
+(defun toko--tag-markup (tags)
   "Return the Pango markup line of the tag string TAGS, or nil."
-  (when-let* ((list (tahiry-tags-list tags)))
+  (when-let* ((list (toko-tags-list tags)))
     (concat "\n<span size=\"small\">"
             (mapconcat (lambda (tag)
-                         (let ((color (cdr (assoc tag tahiry-tag-colors))))
+                         (let ((color (cdr (assoc tag toko-tag-colors))))
                            (if color
                                (format "<span foreground=\"%s\"><b>#%s</b></span>"
                                        (xml-escape-string (if (string-prefix-p "#" color) color
@@ -368,32 +369,32 @@ a part of the body with the matches between the characters 1 and 2."
                        list "  ")
             "</span>")))
 
-(defun tahiry--format (node)
+(defun toko--format (node)
   "Return the body of the card NODE as Pango markup: its text, then its tags."
   (concat (rary-text-format node)
-          (tahiry--tag-markup (plist-get (rary-node-data node) :tags))))
+          (toko--tag-markup (plist-get (rary-node-data node) :tags))))
 
-(defun tahiry--node-plist (card)
+(defun toko--node-plist (card)
   "Return the node keys :title :text :format :color for the CARD plist."
   (list :title (plist-get card :title) :text (plist-get card :body)
         :format (plist-get card :format) :color (plist-get card :color)))
 
-(defun tahiry--data-json (data)
-  "Return the node or edge DATA as JSON without the keys of tahiry, or nil."
+(defun toko--data-json (data)
+  "Return the node or edge DATA as JSON without the keys of toko, or nil."
   (let ((plist (cl-loop for (k v) on data by #'cddr
                         unless (or (memq k '(:card :tags)) (null v)) nconc (list k v))))
     (and plist (condition-case nil (json-serialize plist) (error nil)))))
 
-(defun tahiry--json-data (json)
+(defun toko--json-data (json)
   "Return the data plist of the JSON string, or nil."
   (and json (condition-case nil
                 (json-parse-string json :object-type 'plist :array-type 'list
                                    :null-object nil :false-object nil)
               (error nil))))
 
-(defun tahiry--load (board)
+(defun toko--load (board)
   "Fill the current buffer with the nodes and the edges of BOARD."
-  (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (tahiry--board-row board))
+  (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
                (rary-inhibit-change-hooks t)
                (rary-inhibit-undo t))
     (rary-add-nodes
@@ -406,87 +407,87 @@ a part of the body with the matches between the characters 1 and 2."
                              (list :title title2 :text body :format (intern format)
                                    :color ccolor
                                    :data (append (list :card card :tags tags)
-                                                 (tahiry--json-data data)))
-                           (list :title title :color color :data (tahiry--json-data data))))))
-             (tahiry--select
+                                                 (toko--json-data data)))
+                           (list :title title :color color :data (toko--json-data data))))))
+             (toko--select
               "SELECT p.node, p.card, p.x, p.y, p.w, p.h, p.kind, p.title, p.color, p.data,
                       c.title, c.body, c.format, c.tags, c.color
                FROM placements p LEFT JOIN cards c ON c.id = p.card
                WHERE p.board = ? ORDER BY p.z" (list board))))
     (pcase-dolist (`(,id ,src ,dst ,label ,kind ,color ,data)
-                   (tahiry--select "SELECT id, src, dst, label, kind, color, data FROM edges
+                   (toko--select "SELECT id, src, dst, label, kind, color, data FROM edges
                                     WHERE board = ?" (list board)))
       (when (and (rary-node src) (rary-node dst))
         (rary-add-edge src dst :id id :label label :kind (intern kind) :color color
-                       :data (tahiry--json-data data))))
+                       :data (toko--json-data data))))
     (when appearance
       (rary-set-appearance (intern appearance)))
     (rary-set-background :color background :pattern (and pattern (intern pattern)))
-    (pcase (and view (tahiry--json-data view))
+    (pcase (and view (toko--json-data view))
       (`(,x ,y ,zoom) (rary-set-view x y zoom)))))
 
-(defun tahiry--new-node (x y)
+(defun toko--new-node (x y)
   "Add a new card node centered on world X, Y and return its ID.
-This is `rary-new-node-function' on a board of tahiry."
-  (let* ((id (rary-add-node :title tahiry--new-title :format tahiry-default-format))
+This is `rary-new-node-function' on a board of toko."
+  (let* ((id (rary-add-node :title toko--new-title :format toko-default-format))
          (n (rary-node id)))
     (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0)))
     id))
 
-(defun tahiry--changed (_op type id)
+(defun toko--changed (_op type id)
   "Mark the node or the edge ID dirty.  This is in `rary-change-functions'.
 TYPE is `node' or `edge'.  ID can be a list of IDs."
-  (let ((table (if (eq type 'node) tahiry--dirty-nodes tahiry--dirty-edges)))
+  (let ((table (if (eq type 'node) toko--dirty-nodes toko--dirty-edges)))
     (dolist (i (ensure-list id))
       (puthash i t table)))
-  (tahiry--schedule))
+  (toko--schedule))
 
-(defun tahiry--board-changed ()
+(defun toko--board-changed ()
   "Mark the board settings dirty.  This is in `rary-board-changed-hook'."
-  (setq tahiry--dirty-board t)
-  (tahiry--schedule))
+  (setq toko--dirty-board t)
+  (toko--schedule))
 
-(defun tahiry--schedule ()
-  "Start the timer of `tahiry-flush' again."
-  (when (timerp tahiry--timer)
-    (cancel-timer tahiry--timer))
-  (setq tahiry--timer (run-with-timer tahiry-save-delay nil #'tahiry--flush-buffer
+(defun toko--schedule ()
+  "Start the timer of `toko-flush' again."
+  (when (timerp toko--timer)
+    (cancel-timer toko--timer))
+  (setq toko--timer (run-with-timer toko-save-delay nil #'toko--flush-buffer
                                       (current-buffer))))
 
-(defun tahiry--flush-buffer (buf)
-  "Run `tahiry-flush' in BUF when it is live."
+(defun toko--flush-buffer (buf)
+  "Run `toko-flush' in BUF when it is live."
   (when (buffer-live-p buf)
     (with-current-buffer buf
-      (tahiry-flush))))
+      (toko-flush))))
 
-(defun tahiry--save-board ()
+(defun toko--save-board ()
   "Write the view, the appearance and the background of the board."
   (pcase-let ((`(:color ,color :pattern ,pattern) (rary-background)))
-    (tahiry--exec "UPDATE boards SET view = ?, appearance = ?, background = ?, pattern = ?
+    (toko--exec "UPDATE boards SET view = ?, appearance = ?, background = ?, pattern = ?
                    WHERE id = ?"
                   (list (json-serialize (vconcat (rary-view)))
                         (symbol-name (rary-appearance)) color (symbol-name pattern)
-                        tahiry--board))))
+                        toko--board))))
 
-(defun tahiry--save-card-node (node seen)
+(defun toko--save-card-node (node seen)
   "Write the card of NODE; give NODE a new card when it has none.
 SEEN is a hash table of the cards of the nodes of this flush.  A second
 node of the same card on one board (a paste, a duplicate) gets a copy
 of the card.  Return the list of the changed card IDs."
   (let* ((id (rary-node-id node))
-         (card (tahiry--node-card node))
-         (row (and card (tahiry-card card)))
+         (card (toko--node-card node))
+         (row (and card (toko-card card)))
          (other (and card (or (gethash card seen)
-                              (caar (tahiry--select "SELECT node FROM placements WHERE board = ?
+                              (caar (toko--select "SELECT node FROM placements WHERE board = ?
                                                      AND card = ? AND node != ?"
-                                                    (list tahiry--board card id))))))
+                                                    (list toko--board card id))))))
          (fields (list :title (or (rary-node-title node) "") :body (or (rary-node-text node) "")
                        :format (if (eq (rary-node-format node) 'markdown) 'markdown 'org)
                        :color (rary-node-color node))))
     (cond
      ((or (null card) other)
-      (let ((new (apply #'tahiry-card-create
-                        :tags (and row (tahiry-tags-list (plist-get row :tags))) fields))
+      (let ((new (apply #'toko-card-create
+                        :tags (and row (toko-tags-list (plist-get row :tags))) fields))
             (rary-inhibit-change-hooks t)
             (rary-inhibit-undo t))
         (rary-update-node id :data (plist-put (plist-put (copy-sequence (rary-node-data node))
@@ -496,193 +497,193 @@ of the card.  Return the list of the changed card IDs."
         nil))
      ((null row)
       ;; The card is gone (an undo after its delete): make it again.
-      (apply #'tahiry-card-create :id card fields)
+      (apply #'toko-card-create :id card fields)
       (puthash card id seen)
       nil)
      (t
       (puthash card id seen)
-      (and (apply #'tahiry-card-update card fields) (list card))))))
+      (and (apply #'toko-card-update card fields) (list card))))))
 
-(defun tahiry-flush ()
+(defun toko-flush ()
   "Write the dirty nodes and edges of the current board in one transaction.
 Then show the changed cards on the other boards."
-  (when (timerp tahiry--timer)
-    (cancel-timer tahiry--timer))
-  (setq tahiry--timer nil)
-  (when (and tahiry--board (or (> (hash-table-count tahiry--dirty-nodes) 0)
-                               (> (hash-table-count tahiry--dirty-edges) 0)
-                               tahiry--dirty-board))
+  (when (timerp toko--timer)
+    (cancel-timer toko--timer))
+  (setq toko--timer nil)
+  (when (and toko--board (or (> (hash-table-count toko--dirty-nodes) 0)
+                               (> (hash-table-count toko--dirty-edges) 0)
+                               toko--dirty-board))
     (let ((seen (make-hash-table :test #'equal))
           (z (make-hash-table :test #'equal))
           changed gone)
       (cl-loop for n in (rary-nodes) for i from 0 do (puthash (rary-node-id n) i z))
-      (tahiry--transaction
+      (toko--transaction
         (maphash
          (lambda (id _)
            (let ((node (rary-node id)))
-             (if (not (tahiry--persistent-p node))
+             (if (not (toko--persistent-p node))
                  (progn
-                   (when-let* ((card (caar (tahiry--select
+                   (when-let* ((card (caar (toko--select
                                             "SELECT card FROM placements WHERE board = ? AND node = ?"
-                                            (list tahiry--board id)))))
+                                            (list toko--board id)))))
                      (push card gone))
-                   (tahiry--exec "DELETE FROM placements WHERE board = ? AND node = ?"
-                                 (list tahiry--board id)))
+                   (toko--exec "DELETE FROM placements WHERE board = ? AND node = ?"
+                                 (list toko--board id)))
                (let ((card (and (not (eq (rary-node-kind node) 'frame))
-                                (progn (setq changed (append (tahiry--save-card-node node seen)
+                                (progn (setq changed (append (toko--save-card-node node seen)
                                                              changed))
-                                       (tahiry--node-card node)))))
-                 (tahiry--exec
+                                       (toko--node-card node)))))
+                 (toko--exec
                   "INSERT INTO placements (board, node, card, x, y, w, h, z, kind, title, color, data)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (board, node) DO UPDATE SET card = excluded.card, x = excluded.x,
                      y = excluded.y, w = excluded.w, h = excluded.h, z = excluded.z,
                      kind = excluded.kind, title = excluded.title, color = excluded.color,
                      data = excluded.data"
-                  (list tahiry--board id card (rary-node-x node) (rary-node-y node)
+                  (list toko--board id card (rary-node-x node) (rary-node-y node)
                         (rary-node-w node) (rary-node-h node) (gethash id z)
                         (symbol-name (rary-node-kind node))
                         (and (not card) (rary-node-title node))
                         (and (not card) (rary-node-color node))
-                        (tahiry--data-json (rary-node-data node))))))))
-         tahiry--dirty-nodes)
+                        (toko--data-json (rary-node-data node))))))))
+         toko--dirty-nodes)
         ;; ponytail: the z-order of all nodes on each flush; a raise moves
         ;; all indexes.  Keep only the changed ones if boards get very large.
         (maphash (lambda (id i)
-                   (tahiry--exec "UPDATE placements SET z = ? WHERE board = ? AND node = ?"
-                                 (list i tahiry--board id)))
+                   (toko--exec "UPDATE placements SET z = ? WHERE board = ? AND node = ?"
+                                 (list i toko--board id)))
                  z)
         (maphash
          (lambda (id _)
            (let ((edge (rary-edge id)))
-             (if (not (and edge (tahiry--persistent-p (rary-node (rary-edge-from edge)))
-                           (tahiry--persistent-p (rary-node (rary-edge-to edge)))))
-                 (tahiry--exec "DELETE FROM edges WHERE board = ? AND id = ?"
-                               (list tahiry--board id))
-               (tahiry--exec
+             (if (not (and edge (toko--persistent-p (rary-node (rary-edge-from edge)))
+                           (toko--persistent-p (rary-node (rary-edge-to edge)))))
+                 (toko--exec "DELETE FROM edges WHERE board = ? AND id = ?"
+                               (list toko--board id))
+               (toko--exec
                 "INSERT OR REPLACE INTO edges (board, id, src, dst, label, kind, color, data)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                (list tahiry--board id (rary-edge-from edge) (rary-edge-to edge)
+                (list toko--board id (rary-edge-from edge) (rary-edge-to edge)
                       (rary-edge-label edge) (symbol-name (rary-edge-kind edge))
-                      (rary-edge-color edge) (tahiry--data-json (rary-edge-data edge)))))))
-         tahiry--dirty-edges)
+                      (rary-edge-color edge) (toko--data-json (rary-edge-data edge)))))))
+         toko--dirty-edges)
         ;; An empty new card that leaves its last board leaves the library too.
         (dolist (card gone)
-          (tahiry--exec "DELETE FROM cards WHERE id = ? AND body = '' AND title = ?
+          (toko--exec "DELETE FROM cards WHERE id = ? AND body = '' AND title = ?
                          AND NOT EXISTS (SELECT 1 FROM placements WHERE card = ?)"
-                        (list card tahiry--new-title card)))
-        (tahiry--save-board))
-      (clrhash tahiry--dirty-nodes)
-      (clrhash tahiry--dirty-edges)
-      (setq tahiry--dirty-board nil)
+                        (list card toko--new-title card)))
+        (toko--save-board))
+      (clrhash toko--dirty-nodes)
+      (clrhash toko--dirty-edges)
+      (setq toko--dirty-board nil)
       (dolist (card (delete-dups changed))
-        (tahiry--show-card card (current-buffer)))
-      (run-hooks 'tahiry-cards-changed-hook))))
+        (toko--show-card card (current-buffer)))
+      (run-hooks 'toko-cards-changed-hook))))
 
-(defvar tahiry-cards-changed-hook nil
+(defvar toko-cards-changed-hook nil
   "Normal hook run after cards change in the database.
 The library uses it to show the new state.")
 
-(defun tahiry--show-card (card &optional except)
+(defun toko--show-card (card &optional except)
   "Show the database state of CARD on all boards, except the buffer EXCEPT."
-  (when-let* ((row (tahiry-card card)))
-    (dolist (buf (tahiry--boards))
+  (when-let* ((row (toko-card card)))
+    (dolist (buf (toko--boards))
       (unless (eq buf except)
         (with-current-buffer buf
-          (when-let* ((node (tahiry--card-node card)))
+          (when-let* ((node (toko--card-node card)))
             (let ((rary-inhibit-change-hooks t)
                   (rary-inhibit-undo t))
               (apply #'rary-update-node (rary-node-id node)
                      :data (plist-put (copy-sequence (rary-node-data node))
                                       :tags (plist-get row :tags))
-                     (tahiry--node-plist row)))))))))
+                     (toko--node-plist row)))))))))
 
-(defun tahiry--killed ()
+(defun toko--killed ()
   "Write the board before its buffer goes.  This is in `kill-buffer-hook'."
-  (tahiry-flush)
-  (tahiry--save-board))
+  (toko-flush)
+  (toko--save-board))
 
-(defun tahiry--flush-all ()
+(defun toko--flush-all ()
   "Write all boards.  This is in `kill-emacs-hook'."
-  (dolist (buf (tahiry--boards))
+  (dolist (buf (toko--boards))
     (with-current-buffer buf
-      (tahiry-flush)
-      (tahiry--save-board))))
+      (toko-flush)
+      (toko--save-board))))
 
-(add-hook 'kill-emacs-hook #'tahiry--flush-all)
+(add-hook 'kill-emacs-hook #'toko--flush-all)
 
-(defvar-keymap tahiry-board-mode-map
+(defvar-keymap toko-board-mode-map
   :parent rary-mode-map
-  "t" #'tahiry-set-tags
-  "a" #'tahiry-send-to-agent
-  "b" #'tahiry-switch-board
-  "j" #'tahiry-find
-  "/" #'tahiry-library
-  "s" #'tahiry-library
-  "h" #'tahiry-history)
+  "t" #'toko-set-tags
+  "a" #'toko-send-to-agent
+  "b" #'toko-switch-board
+  "j" #'toko-find
+  "/" #'toko-library
+  "s" #'toko-library
+  "h" #'toko-history)
 
-(define-derived-mode tahiry-board-mode rary-mode "Tahiry"
-  "Major mode of a board of tahiry.
+(define-derived-mode toko-board-mode rary-mode "Toko"
+  "Major mode of a board of toko.
 The cards of the board come from the database, and each change goes
 back to it.  Keys of rary boards work, and:
 
-\\{tahiry-board-mode-map}"
-  (setq-local default-directory (file-name-as-directory (expand-file-name tahiry-directory))
-              rary-new-node-function #'tahiry--new-node
-              rary-format-functions (append '((org . tahiry--format) (markdown . tahiry--format))
+\\{toko-board-mode-map}"
+  (setq-local default-directory (file-name-as-directory (expand-file-name toko-directory))
+              rary-new-node-function #'toko--new-node
+              rary-format-functions (append '((org . toko--format) (markdown . toko--format))
                                             rary-format-functions)
-              tahiry--dirty-nodes (make-hash-table :test #'equal)
-              tahiry--dirty-edges (make-hash-table :test #'equal))
-  ;; The images of the cards go to assets/ of `tahiry-directory'.
+              toko--dirty-nodes (make-hash-table :test #'equal)
+              toko--dirty-edges (make-hash-table :test #'equal))
+  ;; The images of the cards go to assets/ of `toko-directory'.
   (setq-local rary-image-assets-directory
-              (file-name-as-directory (expand-file-name "assets" tahiry-directory)))
-  (add-hook 'kill-buffer-hook #'tahiry--killed nil t)
-  (add-hook 'rary-context-menu-functions #'tahiry--context-menu 95 t))
+              (file-name-as-directory (expand-file-name "assets" toko-directory)))
+  (add-hook 'kill-buffer-hook #'toko--killed nil t)
+  (add-hook 'rary-context-menu-functions #'toko--context-menu 95 t))
 
-(defun tahiry-open-board (board)
+(defun toko-open-board (board)
   "Show board BOARD (an ID) in the selected window and return its buffer."
-  (let ((buf (or (tahiry--board-buffer board)
-                 (let ((buf (generate-new-buffer (format "*tahiry: %s*" (tahiry-board-name board)))))
+  (let ((buf (or (toko--board-buffer board)
+                 (let ((buf (generate-new-buffer (format "*toko: %s*" (toko-board-name board)))))
                    (with-current-buffer buf
-                     (tahiry-board-mode)
-                     (setq tahiry--board board)
-                     (tahiry--load board)
-                     (add-hook 'rary-change-functions #'tahiry--changed nil t)
-                     (add-hook 'rary-board-changed-hook #'tahiry--board-changed nil t))
+                     (toko-board-mode)
+                     (setq toko--board board)
+                     (toko--load board)
+                     (add-hook 'rary-change-functions #'toko--changed nil t)
+                     (add-hook 'rary-board-changed-hook #'toko--board-changed nil t))
                    buf))))
-    (tahiry--exec "UPDATE boards SET opened = ? WHERE id = ?" (list (float-time) board))
+    (toko--exec "UPDATE boards SET opened = ? WHERE id = ?" (list (float-time) board))
     (pop-to-buffer-same-window buf)
-    (unless (nth 1 (tahiry--board-row board))
+    (unless (nth 1 (toko--board-row board))
       ;; No saved view: fit the cards to the window, once it has its size.
       (redisplay)
-      (tahiry--fit-view))
+      (toko--fit-view))
     buf))
 
-(defun tahiry--fit-view ()
+(defun toko--fit-view ()
   "Show all nodes of the board, at a zoom of 1.25 at most."
   (when (rary-nodes)
     (apply #'rary-set-view (rary-fit-target 48 1.25))))
 
-(defun tahiry--current-board ()
+(defun toko--current-board ()
   "Return the board buffer of the selected window, else the last used one, or nil."
-  (if tahiry--board (current-buffer)
-    (car (tahiry--boards))))
+  (if toko--board (current-buffer)
+    (car (toko--boards))))
 
-(defun tahiry--board-check ()
-  "Signal a `user-error' when the current buffer is not a board of tahiry."
-  (unless tahiry--board
-    (user-error "Not a board of tahiry")))
+(defun toko--board-check ()
+  "Signal a `user-error' when the current buffer is not a board of toko."
+  (unless toko--board
+    (user-error "Not a board of toko")))
 
 ;;;###autoload
-(defun tahiry ()
-  "Open the last board of tahiry, or the board \"Inbox\" at the first run."
+(defun toko ()
+  "Open the last board of toko, or the board \"Inbox\" at the first run."
   (interactive)
-  (tahiry-open-board (or (caar (tahiry-boards)) (tahiry-board-create "Inbox"))))
+  (toko-open-board (or (caar (toko-boards)) (toko-board-create "Inbox"))))
 
-(defun tahiry--read-board (prompt &optional new)
+(defun toko--read-board (prompt &optional new)
   "Read a board name with PROMPT and return its ID.
 With NEW non-nil, the choice \"New board...\" reads a name and makes a board."
-  (let* ((boards (tahiry-boards))
+  (let* ((boards (toko-boards))
          (names (append (mapcar #'cadr boards) (and new '("New board..."))))
          (choice (completing-read prompt names nil t)))
     (if (and new (equal choice "New board..."))
@@ -691,57 +692,57 @@ With NEW non-nil, the choice \"New board...\" reads a name and makes a board."
             (user-error "A board needs a name"))
           (when (assoc name (mapcar #'reverse boards))
             (user-error "A board named %s exists" name))
-          (tahiry-board-create name))
+          (toko-board-create name))
       (car (cl-find choice boards :key #'cadr :test #'equal)))))
 
-(defun tahiry-switch-board (board)
+(defun toko-switch-board (board)
   "Show BOARD.  Interactively, read its name, or \"New board...\"."
-  (interactive (list (tahiry--read-board "Board: " t)))
-  (when tahiry--board
-    (tahiry-flush)
-    (tahiry--save-board))
-  (tahiry-open-board board))
+  (interactive (list (toko--read-board "Board: " t)))
+  (when toko--board
+    (toko-flush)
+    (toko--save-board))
+  (toko-open-board board))
 
-(defun tahiry-rename-board (board name)
+(defun toko-rename-board (board name)
   "Rename BOARD to NAME."
   (interactive
-   (let ((board (or tahiry--board (tahiry--read-board "Rename board: "))))
-     (list board (read-string "New name: " (tahiry-board-name board)))))
-  (tahiry--exec "UPDATE boards SET name = ? WHERE id = ?" (list (string-trim name) board))
-  (when-let* ((buf (tahiry--board-buffer board)))
+   (let ((board (or toko--board (toko--read-board "Rename board: "))))
+     (list board (read-string "New name: " (toko-board-name board)))))
+  (toko--exec "UPDATE boards SET name = ? WHERE id = ?" (list (string-trim name) board))
+  (when-let* ((buf (toko--board-buffer board)))
     (with-current-buffer buf
-      (rename-buffer (format "*tahiry: %s*" (string-trim name)) t))))
+      (rename-buffer (format "*toko: %s*" (string-trim name)) t))))
 
-(defun tahiry-delete-board (board &optional confirm)
+(defun toko-delete-board (board &optional confirm)
   "Delete BOARD and its placements.  The cards stay in the library.
 With CONFIRM non-nil (always for an interactive call), ask first."
-  (interactive (list (or tahiry--board (tahiry--read-board "Delete board: ")) t))
+  (interactive (list (or toko--board (toko--read-board "Delete board: ")) t))
   (when (or (not confirm)
             (yes-or-no-p (format "Delete the board %s? The cards stay in the library. "
-                                 (tahiry-board-name board))))
-    (when-let* ((buf (tahiry--board-buffer board)))
+                                 (toko-board-name board))))
+    (when-let* ((buf (toko--board-buffer board)))
       (with-current-buffer buf
-        (remove-hook 'kill-buffer-hook #'tahiry--killed t)
-        (setq tahiry--board nil))
+        (remove-hook 'kill-buffer-hook #'toko--killed t)
+        (setq toko--board nil))
       (kill-buffer buf))
-    (tahiry--exec "DELETE FROM boards WHERE id = ?" (list board))))
+    (toko--exec "DELETE FROM boards WHERE id = ?" (list board))))
 
-(defun tahiry-set-board-directory (dir)
+(defun toko-set-board-directory (dir)
   "Set the working directory DIR of the agents of the current board."
-  (interactive (progn (tahiry--board-check)
+  (interactive (progn (toko--board-check)
                       (list (read-directory-name "Agent directory of this board: "
-                                                 (tahiry-board-directory) nil t))))
-  (tahiry--board-check)
-  (tahiry--exec "UPDATE boards SET directory = ? WHERE id = ?"
-                (list (abbreviate-file-name (file-name-as-directory dir)) tahiry--board)))
+                                                 (toko-board-directory) nil t))))
+  (toko--board-check)
+  (toko--exec "UPDATE boards SET directory = ? WHERE id = ?"
+                (list (abbreviate-file-name (file-name-as-directory dir)) toko--board)))
 
-(defun tahiry-board-directory ()
+(defun toko-board-directory ()
   "Return the agent directory of the current board: its option, else \"~/\"."
-  (or (nth 5 (tahiry--board-row tahiry--board)) "~/"))
+  (or (nth 5 (toko--board-row toko--board)) "~/"))
 
 ;;; Cards on the board
 
-(defun tahiry-free-spot (x y w h &optional ignore)
+(defun toko-free-spot (x y w h &optional ignore)
   "Return (X Y): the free place nearest to X, Y for a box of W x H.
 Free means 24 units or more from all nodes but the node IGNORE.  The
 search goes right and down from X, Y on a grid of 80 x 40 units."
@@ -761,50 +762,50 @@ search goes right and down from X, Y on a grid of 80 x 40 units."
             (setq best (list d cx cy))))))
     (if best (cdr best) (list x y))))
 
-(defun tahiry--selected-card ()
+(defun toko--selected-card ()
   "Return the node of the single selected card, or signal a `user-error'."
-  (tahiry--board-check)
+  (toko--board-check)
   (let ((node (rary-node (car (or (rary-selected-nodes) (user-error "Select a card"))))))
-    (unless (and (tahiry--persistent-p node) (not (eq (rary-node-kind node) 'frame)))
+    (unless (and (toko--persistent-p node) (not (eq (rary-node-kind node) 'frame)))
       (user-error "Select a card"))
-    (tahiry-flush)
+    (toko-flush)
     node))
 
-(defun tahiry-place-card (card)
+(defun toko-place-card (card)
   "Show CARD on the current board: reveal its node, or add it at the center.
 Return the node ID."
-  (tahiry--board-check)
-  (if-let* ((node (tahiry--card-node card)))
+  (toko--board-check)
+  (if-let* ((node (toko--card-node card)))
       (progn (rary-select (list (rary-node-id node)))
              (rary-reveal-node (rary-node-id node))
              (rary-node-id node))
-    (let* ((row (or (tahiry-card card) (error "Unknown card: %s" card)))
+    (let* ((row (or (toko-card card) (error "Unknown card: %s" card)))
            (rary-new-node-function
             (lambda (x y)
               (let ((id (apply #'rary-add-node
                                :data (list :card card :tags (plist-get row :tags))
-                               (tahiry--node-plist row))))
+                               (toko--node-plist row))))
                 (rary-node-fit-height id)
                 (let ((n (rary-node id)))
                   (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0))))
                 id))))
       (rary-new-node))))
 
-(defun tahiry-set-tags (node tags)
+(defun toko-set-tags (node tags)
   "Set the TAGS (a list of strings) of the card of NODE.
 Interactively, read them with completion of the existing tags."
   (interactive
-   (let* ((node (tahiry--selected-card))
-          (old (tahiry-tags-list (plist-get (tahiry-card (tahiry--node-card node)) :tags))))
-     (list node (tahiry-read-tags old))))
-  (tahiry-card-update (tahiry--node-card node) :tags tags)
-  (tahiry--show-card (tahiry--node-card node))
-  (run-hooks 'tahiry-cards-changed-hook))
+   (let* ((node (toko--selected-card))
+          (old (toko-tags-list (plist-get (toko-card (toko--node-card node)) :tags))))
+     (list node (toko-read-tags old))))
+  (toko-card-update (toko--node-card node) :tags tags)
+  (toko--show-card (toko--node-card node))
+  (run-hooks 'toko-cards-changed-hook))
 
-(defun tahiry-read-tags (old)
+(defun toko-read-tags (old)
   "Read a list of tags with completion; OLD is the initial list."
   (let* ((crm-separator "[ \t]*[,:][ \t]*")
-         (tags (completing-read-multiple "Tags (comma between tags): " (tahiry-all-tags)
+         (tags (completing-read-multiple "Tags (comma between tags): " (toko-all-tags)
                                          nil nil (and old (string-join old ",")))))
     (delete-dups
      (mapcar (lambda (tag)
@@ -813,71 +814,71 @@ Interactively, read them with completion of the existing tags."
                tag)
              (cl-remove-if #'string-empty-p (mapcar #'string-trim tags))))))
 
-(defun tahiry-history (node)
+(defun toko-history (node)
   "Show the old bodies of the card of NODE in a buffer, the newest first."
-  (interactive (list (tahiry--selected-card)))
-  (let* ((card (tahiry--node-card node))
-         (row (tahiry-card card)))
-    (with-current-buffer (get-buffer-create "*tahiry history*")
+  (interactive (list (toko--selected-card)))
+  (let* ((card (toko--node-card node))
+         (row (toko-card card)))
+    (with-current-buffer (get-buffer-create "*toko history*")
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert (format "#+TITLE: History of %s\n\n" (plist-get row :title)))
-        (pcase-dolist (`(,body ,saved) (tahiry-card-history card))
+        (pcase-dolist (`(,body ,saved) (toko-card-history card))
           (insert (format "* %s\n%s\n\n" (format-time-string "%F %T" saved) body)))
-        (when (null (tahiry-card-history card))
+        (when (null (toko-card-history card))
           (insert "No old versions.\n")))
       (org-mode)
       (setq buffer-read-only t)
       (goto-char (point-min))
       (pop-to-buffer (current-buffer)))))
 
-(defun tahiry--context-menu (menu hit _x _y)
+(defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
-This is in `rary-context-menu-functions' of a board of tahiry."
+This is in `rary-context-menu-functions' of a board of toko."
   (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
               (node (rary-node id))
-              ((tahiry--node-card node)))
-    (define-key-after menu [tahiry-sep] '(menu-item "--"))
-    (define-key-after menu [tahiry-send]
-      '(menu-item "Send to agent..." tahiry-send-to-agent :keys "a"))
-    (define-key-after menu [tahiry-tags] '(menu-item "Tags..." tahiry-set-tags :keys "t"))
-    (define-key-after menu [tahiry-history] '(menu-item "History" tahiry-history :keys "h")))
+              ((toko--node-card node)))
+    (define-key-after menu [toko-sep] '(menu-item "--"))
+    (define-key-after menu [toko-send]
+      '(menu-item "Send to agent..." toko-send-to-agent :keys "a"))
+    (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
+    (define-key-after menu [toko-history] '(menu-item "History" toko-history :keys "h")))
   menu)
 
 ;;; Action bar
 
-(defconst tahiry--icons
+(defconst toko--icons
   (expand-file-name "icons" (file-name-directory (or load-file-name buffer-file-name "")))
-  "Directory of the icons of tahiry.")
+  "Directory of the icons of toko.")
 
-(defun tahiry--card-buttons (node)
+(defun toko--card-buttons (node)
   "Return the Send and Tags buttons of the action bar of the card NODE."
-  (when (and tahiry--board (tahiry--node-card node))
-    (list (list :key 'tahiry-send :icon (expand-file-name "send.svg" tahiry--icons)
+  (when (and toko--board (toko--node-card node))
+    (list (list :key 'toko-send :icon (expand-file-name "send.svg" toko--icons)
                 :tip "Send to agent (a)"
                 :run (lambda (id) (rary-select (list id))
-                       (call-interactively #'tahiry-send-to-agent)))
-          (list :key 'tahiry-tags :icon (expand-file-name "tag.svg" tahiry--icons)
+                       (call-interactively #'toko-send-to-agent)))
+          (list :key 'toko-tags :icon (expand-file-name "tag.svg" toko--icons)
                 :tip "Tags (t)"
                 :run (lambda (id) (rary-select (list id))
-                       (call-interactively #'tahiry-set-tags))))))
+                       (call-interactively #'toko-set-tags))))))
 
-(defun tahiry--bar-buttons (node buttons)
-  "Return the action bar BUTTONS of NODE for a board of tahiry.
+(defun toko--bar-buttons (node buttons)
+  "Return the action bar BUTTONS of NODE for a board of toko.
 On a card, put Send and Tags after Edit, in place of Copy and
 Duplicate: a bar has 6 buttons at most, and rary gives 6 to a card.
 This is in `rary-node-actions-filter-functions'."
-  (if (not (and tahiry--board (tahiry--node-card node)))
+  (if (not (and toko--board (toko--node-card node)))
       buttons
     (let ((own (cl-remove-if (lambda (b) (memq (plist-get b :key) '(copy duplicate)))
                              buttons)))
-      (cons (car own) (append (tahiry--card-buttons node) (cdr own))))))
+      (cons (car own) (append (toko--card-buttons node) (cdr own))))))
 
-(add-hook 'rary-node-actions-filter-functions #'tahiry--bar-buttons)
+(add-hook 'rary-node-actions-filter-functions #'toko--bar-buttons)
 
 ;;; Find
 
-(defun tahiry--card-choices (cards)
+(defun toko--card-choices (cards)
   "Return an alist (LABEL . ID) for the CARDS plists."
   (mapcar (lambda (c)
             (cons (format "%s  %s" (if (string-empty-p (plist-get c :title)) "(no title)"
@@ -886,21 +887,21 @@ This is in `rary-node-actions-filter-functions'."
                   (plist-get c :id)))
           cards))
 
-(defun tahiry-find (card)
+(defun toko-find (card)
   "Show CARD on the current board.  Interactively, read its title."
   (interactive
-   (let* ((choices (tahiry--card-choices (tahiry-search)))
+   (let* ((choices (toko--card-choices (toko-search)))
           (label (completing-read "Card: " choices nil t)))
      (list (cdr (assoc label choices)))))
-  (unless (tahiry--current-board)
-    (tahiry))
-  (with-current-buffer (tahiry--current-board)
+  (unless (toko--current-board)
+    (toko))
+  (with-current-buffer (toko--current-board)
     (unless (get-buffer-window (current-buffer))
       (pop-to-buffer-same-window (current-buffer)))
-    (tahiry-place-card card)))
+    (toko-place-card card)))
 
-(autoload 'tahiry-library "tahiry-library" "Show the library of the cards." t)
-(autoload 'tahiry-send-to-agent "tahiry-agent" "Send the selected card to an agent." t)
+(autoload 'toko-library "toko-library" "Show the library of the cards." t)
+(autoload 'toko-send-to-agent "toko-agent" "Send the selected card to an agent." t)
 
-(provide 'tahiry)
-;;; tahiry.el ends here
+(provide 'toko)
+;;; toko.el ends here

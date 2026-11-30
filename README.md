@@ -1,14 +1,14 @@
-# tahiry
+# toko.el
 
-tahiry is a card workspace for Emacs. You write cards (Org or Markdown
-text with tags), you put them on boards, you find them again in a
+toko.el is Toko in Emacs: a card workspace. You write cards (Org or
+Markdown text with tags), you put them on boards, you find them again in a
 library with a full text search, and you send a card to a command line
 agent. The answer comes back as a new card, linked to the first one.
 
-tahiry is a client of [rary](https://github.com/donovan-ratefison/rary),
+toko.el is a client of [rary](https://github.com/donovan-ratefison/rary),
 a node canvas for Emacs. The boards, the card editor, the images in
-cards and the live nodes come from rary. The name is Malagasy for
-"store, archive".
+cards and the live nodes come from rary. The package prefix is
+`toko-`.
 
 ![The Inbox board of the demo](docs/board.png)
 
@@ -41,18 +41,18 @@ In your Emacs:
 
 ```elisp
 (add-to-list 'load-path "/path/to/rary")
-(add-to-list 'load-path "/path/to/tahiry")
-(require 'tahiry)
+(add-to-list 'load-path "/path/to/toko")
+(require 'toko)
 ```
 
-Then `M-x tahiry`.
+Then `M-x toko`.
 
 ## Boards
 
-`M-x tahiry` opens the last board, or the board "Inbox" at the first
+`M-x toko` opens the last board, or the board "Inbox" at the first
 run. A board is a rary board: all keys and mouse actions of rary work.
 Each change goes to the database 0.4 seconds after the last change, in
-one transaction (`tahiry-save-delay`): text, title, position, size,
+one transaction (`toko-save-delay`): text, title, position, size,
 color, edges, groups, appearance and background. The view is saved
 when you change the board, when you kill its buffer and when Emacs
 exits.
@@ -69,15 +69,15 @@ exits.
 
 | Key | Command | Action |
 |---|---|---|
-| `b` | `tahiry-switch-board` | Show another board, or make a new one ("New board..."). |
-| `s`, `/` | `tahiry-library` | Show the library. |
-| `j` | `tahiry-find` | Find a card by its title, with completion, and show it on the board. |
-| `t` | `tahiry-set-tags` | Set the tags of the selected card. |
-| `a` | `tahiry-send-to-agent` | Send the selected card to an agent. |
-| `h` | `tahiry-history` | Show the old texts of the selected card, the newest first. |
+| `b` | `toko-switch-board` | Show another board, or make a new one ("New board..."). |
+| `s`, `/` | `toko-library` | Show the library. |
+| `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
+| `t` | `toko-set-tags` | Set the tags of the selected card. |
+| `a` | `toko-send-to-agent` | Send the selected card to an agent. |
+| `h` | `toko-history` | Show the old texts of the selected card, the newest first. |
 
-Other commands: `tahiry-rename-board`, `tahiry-delete-board` (it asks
-first; the cards stay in the library), `tahiry-set-board-directory`
+Other commands: `toko-rename-board`, `toko-delete-board` (it asks
+first; the cards stay in the library), `toko-set-board-directory`
 (the directory of the agents of the board).
 
 The action bar of a card (rest the pointer on a card) has Edit, Send to
@@ -86,8 +86,8 @@ adds Send to agent..., Tags... and History.
 
 ## Library
 
-`s` or `/` on a board (or `M-x tahiry-library`) shows the buffer
-`*tahiry library*` in a side window at the right. It shows all cards
+`s` or `/` on a board (or `M-x toko-library`) shows the buffer
+`*toko library*` in a side window at the right. It shows all cards
 that are not archived, the last updated first.
 
 ![The library with a search](docs/library.png)
@@ -109,11 +109,11 @@ that are not archived, the last updated first.
 A card has tags like an Org heading: `:prompt:code:`. `t` reads them
 with completion of the existing tags (a comma between two tags). A tag
 has letters, digits and `_@#%-`. The card shows its tags on its last
-line, dim, as `#prompt  #code`. The option `tahiry-tag-colors` gives a
+line, dim, as `#prompt  #code`. The option `toko-tag-colors` gives a
 color to a tag:
 
 ```elisp
-(setq tahiry-tag-colors '(("todo" . "#d9480f") ("prompt" . "#2f6fed")))
+(setq toko-tag-colors '(("todo" . "#d9480f") ("prompt" . "#2f6fed")))
 ```
 
 ## Agents
@@ -125,7 +125,7 @@ the text.
 1. A live node of rary shows the output next to the card, with a `flow`
    edge. Its title starts with the state: `[running] claude`.
 2. When the program exits with 0, its standard output becomes a new
-   card "Answer: TITLE" (Markdown, `tahiry-agent-answer-format`), at
+   card "Answer: TITLE" (Markdown, `toko-agent-answer-format`), at
    the place of the live node, with an edge from the question card. The
    label of the edge is the agent name. The live node goes.
 3. When the program fails, the live node stays. Its title shows the
@@ -135,12 +135,12 @@ the text.
 
 ![A failed run keeps its live node](docs/agent-failed.png)
 
-The option `tahiry-agents` is an alist `(NAME PROGRAM ARG...)`. Its
+The option `toko-agents` is an alist `(NAME PROGRAM ARG...)`. Its
 default has `claude -p` and `pi -p` when these programs are on the
 `PATH`:
 
 ```elisp
-(setq tahiry-agents '(("claude" "claude" "-p")
+(setq toko-agents '(("claude" "claude" "-p")
                       ("pi" "pi" "-p")
                       ("aider" "aider" "--message-file" "/dev/stdin" "--yes")))
 ```
@@ -152,7 +152,7 @@ Safety rules:
 - The first run of a command in a directory in a session asks first.
   The question shows the exact command and the directory.
 - The directory is an option of the board
-  (`tahiry-set-board-directory`). The default is `~/`.
+  (`toko-set-board-directory`). The default is `~/`.
 - Nothing runs when a board opens: the live nodes of the agents are not
   saved.
 - A card text can contain anything. An agent like `claude -p` can read
@@ -161,14 +161,14 @@ Safety rules:
 
 ## Where the data lives
 
-- `tahiry-directory` (default `~/.local/share/tahiry/`, or
-  `$XDG_DATA_HOME/tahiry/`) has the database `tahiry.db` and the
+- `toko-directory` (default `~/.local/share/toko.el/`, or
+  `$XDG_DATA_HOME/toko/`) has the database `toko.db` and the
   directory `assets/` for the images that you insert or paste in cards.
 - The database has the tables `cards` (with an FTS5 index that triggers
   keep in sync), `history` (the last 50 old texts of each card),
   `boards`, `placements` (a card or a group on a board, with its box)
   and `edges`. `PRAGMA user_version` is the schema version: a new
-  version of tahiry adds steps, and refuses a database of a newer
+  version of toko adds steps, and refuses a database of a newer
   version.
 - All SQL uses bound parameters. A search text is a list of quoted
   words for FTS5: no search can be an SQL or FTS5 command.
@@ -177,13 +177,13 @@ Safety rules:
 
 - The live node of a failed run lives only in the session. A board that
   you open again does not show it.
-- An answer card is 480 units high at most (`tahiry-agent-answer-max-height`):
+- An answer card is 480 units high at most (`toko-agent-answer-max-height`):
   a longer answer is cut on the board. `C-c C-f` fits the height.
 - The tags show on the last line of a card: a card that is too short
   cuts them. `C-c C-f` fits the height.
 - The library shows 500 cards at most for one search.
 - The z-order of all nodes of a board is written at each save.
-- `tahiry-find` reads the titles of all cards that are not archived.
+- `toko-find` reads the titles of all cards that are not archived.
 - There is no import from Toko or from other tools.
 - A bar has 6 buttons at most, and rary gives 6 to a card: on a card,
   Send and Tags take the place of Copy and Duplicate (`M-w` and `d`

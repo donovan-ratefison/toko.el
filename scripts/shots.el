@@ -1,4 +1,4 @@
-;;; shots.el --- Screenshots and a video of tahiry on a private X server  -*- lexical-binding: t; -*-
+;;; shots.el --- Screenshots and a video of toko on a private X server  -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -10,14 +10,14 @@
 
 ;;; Code:
 
-(require 'tahiry-demo)
+(require 'toko-demo)
 
 (defvar shots--dir (file-name-as-directory (getenv "SHOTS_DIR")) "Output directory.")
 (defvar shots--ffmpeg nil "The ffmpeg process of the video, or nil.")
 
 (defun shots--board ()
-  "Return the board buffer of tahiry."
-  (car (tahiry--boards)))
+  "Return the board buffer of toko."
+  (car (toko--boards)))
 
 (defun shots--shot (name)
   "Write the screen to NAME.png."
@@ -71,21 +71,21 @@
 
 (defun shots--library (text)
   "Show the library with the search TEXT."
-  (with-current-buffer (tahiry-library)
-    (tahiry-library-search text)))
+  (with-current-buffer (toko-library)
+    (toko-library-search text)))
 
 (defun shots--close-library ()
   "Close the library window."
-  (when-let* ((w (get-buffer-window "*tahiry library*")))
+  (when-let* ((w (get-buffer-window "*toko library*")))
     (delete-window w)))
 
 (defconst shots--steps
-  `((1.5 ,(lambda () (tahiry-demo)))
+  `((1.5 ,(lambda () (toko-demo)))
     (1.5 ,(lambda () (shots--shot "01-board")))
     (0.3 ,(lambda () (shots--point-at "parser")))
     (1.0 ,(lambda () (shots--shot "02-action-bar")))
     (0.3 ,(lambda () (shots--run "mousemove" "960" "1000")
-            (tahiry-library)))
+            (toko-library)))
     (0.5 ,(lambda () (shots--run "key" "s")))
     (0.5 ,(lambda () (shots--run "type" "--delay" "180" "pro")))
     (1.0 ,(lambda () (shots--shot "03-library-search")))
@@ -121,12 +121,12 @@
     (0.3 ,(lambda () (when-let* ((b (cl-find-if (lambda (b) (string-prefix-p "*rary-edit" (buffer-name b)))
                                                 (buffer-list))))
                        (with-current-buffer b (rary-text-edit-abort)))
-            (tahiry-switch-board (car (cl-find "Research" (tahiry-boards) :key #'cadr :test #'equal)))))
+            (toko-switch-board (car (cl-find "Research" (toko-boards) :key #'cadr :test #'equal)))))
     (1.0 ,(lambda () (shots--shot "10-research")))
     (0.3 ,(lambda () (load-theme 'modus-vivendi t)
             (with-current-buffer (shots--board) (rary-set-appearance 'dark))))
     (1.5 ,(lambda () (shots--shot "11-research-dark")))
-    (0.3 ,(lambda () (tahiry-switch-board (car (cl-find "Inbox" (tahiry-boards) :key #'cadr
+    (0.3 ,(lambda () (toko-switch-board (car (cl-find "Inbox" (toko-boards) :key #'cadr
                                                          :test #'equal)))))
     (0.2 ,(lambda () (with-current-buffer (shots--board) (rary-set-appearance 'dark))))
     (1.0 ,(lambda () (shots--shot "12-board-dark")
