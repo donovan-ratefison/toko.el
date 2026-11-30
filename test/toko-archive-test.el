@@ -80,7 +80,7 @@ In BODY, `one' and `two' are the nodes of the cards \"One\" and \"Two\"."
       (should (equal (toko-archive-test--place one) place))
       (should (equal (seq-take toko-archive-test--toast 5)
                      (list "Card archived" :action "Undo"
-                           :hint (substitute-command-keys "\\<toko-board-mode-map>\\[rary-undo]"))))
+                           :hint "C-/")))
       (should (equal (butlast rary-panel--title) '("A" "1 card")))
       (should (equal (plist-get (toko-archive-test--button) :tip) "Show 1 archived card (H)"))
       ;; A reload does not show the archived card.

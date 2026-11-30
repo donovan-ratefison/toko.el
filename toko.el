@@ -1284,7 +1284,7 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-stack--id "toko-stack" (node-id))
 (declare-function toko-stack-expand "toko-stack" (id))
 (declare-function toko-stack--draw-edges "toko-stack" ())
-(declare-function rary-show-toast "rary" (text &rest props))
+(declare-function rary-show-toast "rary-panel" (text &rest props))
 
 (defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
@@ -1541,11 +1541,10 @@ undo step and no save.  `toko-stack--archive' and
 (defun toko--archive-toast (cards step)
   "Show the toast of the archive of CARDS, the undo STEP, with Undo."
   (let ((text (if (cdr cards) (format "%d cards archived" (length cards)) "Card archived"))
-        (key (substitute-command-keys "\\<toko-board-mode-map>\\[rary-undo]")))
-    (if (fboundp 'rary-show-toast)
-        (rary-show-toast text :action "Undo" :hint key
-                         :callback (lambda () (toko--undo-archive cards step)))
-      (message "%s. %s brings %s back." text key (if (cdr cards) "them" "it")))))
+        ;; rary binds C-/ and C-_: `substitute-command-keys' gives C-_.
+        (key "C-/"))
+    (rary-show-toast text :action "Undo" :hint key :icon (expand-file-name "archive.svg" toko--icons)
+                     :callback (lambda () (toko--undo-archive cards step)))))
 
 (defun toko--undo-archive (cards step)
   "Bring CARDS back from the archive of the undo STEP, at their place.
