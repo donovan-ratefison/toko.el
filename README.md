@@ -48,6 +48,22 @@ In your Emacs:
 
 Then `M-x toko`.
 
+## Help and the first run
+
+The first `M-x toko` on a new database (no card yet) shows the welcome
+panel once: what toko.el is, the first keys, and the buttons Open the
+guide (this file, read only), Import from Toko and Close. `?` on a
+board, the help button (a question mark) at the top right of the
+board, or `M-x toko-help` shows it again. Its key list shows the key of
+`toko-capture` when you bound one (`make run` binds `C-c n`), else
+`M-x toko-capture`.
+
+![The welcome panel](docs/welcome.png)
+
+A board without cards shows "This board is empty", with the keys `n`
+(new card), the capture key and `?` (help). The text goes when the
+first card comes.
+
 ## Boards
 
 `M-x toko` opens the last board, or the board "Inbox" at the first
@@ -68,14 +84,25 @@ exits.
   stays in the library. An empty new card ("New card" with no text)
   goes when it leaves its last board.
 
+The title of the board shows at its top left: the board name and its
+number of cards (the cards that a stack hides count too). A click on
+it, or `b`, shows the boards panel: one row per board with its number
+of cards, the open board selected, and a row "New board...". `RET` (or
+Open, or a double click on a row) opens the selected board.
+Rename... reads a new name in the minibuffer. "New board..." reads the
+name of the new board and opens it. `M-x toko-switch-board` reads a
+board with completion in the minibuffer.
+
 | Key | Command | Action |
 |---|---|---|
-| `b` | `toko-switch-board` | Show another board, or make a new one ("New board..."). |
+| `b` | `toko-boards-panel` | Show the boards panel: open, rename or make a board. |
+| `?` | `toko-help` | Show the welcome panel and the first keys. |
 | `s`, `/` | `toko-library` | Show the library. |
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
 | `#` | `toko-tags` | Show the tag list: order, color, style and favorite (see [Tag styles](#tag-styles)). |
-| `a` | `toko-send-to-agent` | Send the selected card to an agent. |
+| `a` | `toko-send-to-agent` | Show the Send dialog of the selected card (see [Send dialog](#send-dialog)). |
+| `C-u a` | `toko-send-now` | Send the selected card at once with the last choices, without the dialog. |
 | `A` | `toko-send-later` | Send the selected card to an agent at a later time. |
 | `R` | `toko-runs` | Show the list of the running and the queued sends. |
 | `S` | `toko-scheduled` | Show the list of the scheduled sends. |
@@ -90,9 +117,10 @@ first; the cards stay in the library), `toko-set-board-directory`
 
 The action bar of a card (rest the pointer on a card) has Edit, Send to
 agent, Tags, Insert image, Color and Delete. The context menu of a card
-adds Send to agent..., Tags... and History. A card of a thread also has
+adds Send to agent..., Send with the last choices, Tags... and
+History. A card of a thread also has
 View thread, in its action bar and in its context menu. The context
-menu of the background has Tags... and Legend.
+menu of the background has Tags... and Legend... (the legend panel).
 
 ## Library
 
@@ -183,9 +211,11 @@ a button in the header line.
 | `g`, `q` | Refresh, close. |
 
 The legend of a board (the tags button at the top right of the board,
-or Legend in the context menu of the background) lists the tags of the
-cards of this board that have a style or a color, with the color and
-the style. A click on a tag selects its cards.
+or Legend... in the context menu of the background) is a panel. It
+lists the tags of the cards of this board that have a style or a color:
+the color name and the style, and the number of cards. A click on a
+tag (or the arrow keys) selects its cards on the board. Tag list...
+shows the tag list (`#`).
 
 ## Capture
 
@@ -258,8 +288,9 @@ is the title.  `C-c C-k` makes no card.  No file changes.
 
 ## Agents
 
-`a` on a card (or Send to agent in its menu or its action bar) sends
-the card to an agent: the title, an empty line, then the text. A send
+`a` on a card (or Send to agent in its menu or its action bar) shows
+the Send dialog (see [Send dialog](#send-dialog)). A send gives the
+card to an agent: the title, an empty line, then the text. A send
 continues the conversation of the agent, as the direct agents of the
 Toko app.
 
@@ -282,6 +313,58 @@ Toko app.
 
 ![A failed run keeps its live node](docs/agent-failed.png)
 
+### Send dialog
+
+`a` shows the Send dialog on the board, with all the choices of a send
+in view. It starts with the last choices (see
+[Remembered choices](#remembered-choices)), so `a` then `RET` sends at
+once. `C-u a` sends at once with the same choices, without the dialog.
+
+![The Send dialog: the agents with their state, the models, the context, the time and the prompt](docs/send-dialog.png)
+
+| Part | What it shows |
+|---|---|
+| Agent | One row per agent: the name, then the kind, the directory and the conversation that the send continues ("Continues conversation c3039ab9", "Forks conversation ...", or "New conversation"). A badge shows `running` or `2 queued`. An agent whose program is not on the `PATH` is gray, with "Not installed: PROGRAM is not on the PATH". The last row is "Add an agent...". |
+| Model | Default, the models of the agent, the custom models that you used with it, and "Custom...". A `plain` agent has Default only. The models change with the agent. |
+| Context | This card, Last exchange, Whole chain. A card without a thread has This card only. The line under it gives the number of cards and the tokens of the prompt, for example "Whole chain · 5 cards · ~1.2k tokens". |
+| Clear context first | A switch: the send starts a new conversation. |
+| When | Now, In 1 hour, Tomorrow 9:00, Pick a time.... With another choice than Now, the button is Schedule (see [Send later](#send-later)). |
+| Prompt | The first 6 lines of the prompt of the context, then the exact command line of the send. |
+
+| Key or mouse | Action |
+|---|---|
+| `<up>`, `<down>`, `1` to `9` | Select an agent (the focus starts on the agent list). |
+| `TAB`, `S-TAB` | Go to the next or the previous part. |
+| `<left>`, `<right>` | Select the previous or the next model, context or time. |
+| `SPC` | Turn Clear context first on or off. |
+| Click | Select a row, a segment or the switch. |
+| `RET`, Send (or Schedule), a double click on an agent | Send. |
+| `<escape>`, `C-g`, Cancel, a click out of the dialog | Close the dialog. Nothing is sent. |
+
+The dialog is drawn on the canvas by rary, and rary has no text field.
+So a free text comes from the minibuffer, and the dialog stays on the
+board:
+
+- "Custom..." model reads a model name. The history has the last custom
+  models of the agent, and the default is the newest one.
+- "Pick a time..." reads an Org date with a time, for example `+1h`,
+  `18:00` or `tomorrow 9:00`. The time shows as a new segment.
+- "Add an agent..." reads the kind (`claude`, `pi` or `plain`), the
+  program of a `plain` agent, the name (the default is free), the
+  models (a space between two models; empty for the default models),
+  and the directory. When you keep the board directory, the agent
+  follows the agent directory of each board. Then toko adds the agent
+  to the table
+  `agents` (see [Agents added in toko](#agents-added-in-toko)) and
+  selects it.
+
+`C-g` in the minibuffer keeps the old choice. A value that toko refuses
+(a bad model name, a name of an agent that exists, a program that is
+not on the `PATH`) shows its message and keeps the old choice too.
+
+The dialog sends one card. A send of several selected cards is not
+possible: send them one by one.
+
 ### Agent definitions
 
 The option `toko-agents` is an alist `(NAME . PLIST)`. You can edit it
@@ -293,14 +376,17 @@ with `M-x customize-option RET toko-agents`. The keys of PLIST:
 | `:program` | The program. The default is the kind name. A `plain` agent needs it. |
 | `:directory` | The working directory. The default is the agent directory of the board (`toko-set-board-directory`). |
 | `:args` | Extra arguments, after the arguments of toko. |
+| `:models` | The models that a send can choose: a list of strings. The default for `claude` is `("opus" "sonnet" "haiku")`; `pi` and `plain` have none. |
 
 The default has `claude` and `pi` when these programs are on the
-`PATH`:
+`PATH`. The agents that you add in toko (see
+[Agents added in toko](#agents-added-in-toko)) come after the agents of
+`toko-agents`.
 
 ```elisp
 (setq toko-agents '(("claude" :kind claude)
                     ("pi" :kind pi :args ("--thinking" "low"))
-                    ("opus" :kind claude :args ("--model" "opus")
+                    ("work" :kind claude :models ("opus" "sonnet")
                      :directory "~/dev/toko.el/")
                     ("aider" :kind plain :program "aider"
                      :args ("--message-file" "/dev/stdin" "--yes"))))
@@ -310,9 +396,9 @@ The command line of a run:
 
 | Kind | Arguments after the program |
 |------|-----------------------------|
-| `claude` | `-p --output-format json [--resume SESSION [--fork-session]] ARGS...` |
-| `pi` | `-p --mode json [--session-id SESSION \| --fork SESSION] ARGS...` |
-| `plain` | `ARGS...` |
+| `claude` | `-p --output-format json [--resume SESSION [--fork-session]] [--model MODEL] ARGS...` |
+| `pi` | `-p --mode json [--session-id SESSION \| --fork SESSION] [--model MODEL] ARGS...` |
+| `plain` | `ARGS...` (a `plain` agent has no model) |
 
 A `plain` agent reads the card on its standard input. Its standard
 output is the answer, and it has no conversation.
@@ -338,13 +424,11 @@ session of the agent.
 
 ### Context choice
 
-`C-u a`, or Send to agent with options... in the context menu of a
-card, asks for the agent, then the context, then "Clear context
-first?":
+The Context part of the Send dialog:
 
 | Context | Prompt |
 |---------|--------|
-| This card | The card only. This is the context of `a`. |
+| This card | The card only. |
 | Last exchange | The previous question and its answer in the thread, then the card. |
 | Whole chain | All the cards of the thread from its first question, then the card. |
 
@@ -356,7 +440,68 @@ under `## Follow-up`.
 
 Clear agent context... in the context menu of the board background (or
 `M-x toko-agent-clear-context`) makes the next send to an agent start
-a new conversation.
+a new conversation. The switch "Clear context first" of the Send dialog
+does it for one send.
+
+### Models
+
+A send can give a model. Then `--model MODEL` comes after the
+arguments of toko and before `:args`. Without a model, the agent uses
+its own default model.
+
+A model name is a letter or a digit, then at most 127 letters, digits
+or `.`, `_`, `:`, `/`, `@`, `-`. So a model name is never an option and
+has no space. Toko refuses another name.
+
+A model that is not in the `:models` of the agent is a custom model.
+Toko keeps the last 10 custom models of each agent, the newest first,
+and shows them after the models of the agent.
+
+### Remembered choices
+
+After each send, toko saves the agent, and for this agent the model,
+the context and the clear choice. The next Send dialog starts with
+them:
+
+- the agent of the last send (or the first agent that is installed);
+- the last model of this agent (or its default model);
+- the last context of this agent, but This card when the card has no
+  thread parent;
+- "Clear context first" off, and Now.
+
+A change of agent in the dialog takes the last model and context of
+that agent. Run again uses the model, the context and the clear choice
+of the failed run.
+
+### Agents added in toko
+
+You can add an agent without a change to your init file: "Add an
+agent..." in the Send dialog, or `toko-agent-add` from Lisp. Toko keeps
+it in the table `agents` of the database. `M-x toko-agent-remove`
+removes it, after a confirmation.
+
+From Lisp:
+
+```elisp
+(toko-agent-add "reviewer" 'claude :directory "~/dev/app/" :models '("opus"))
+(toko-agent-add "aider" 'plain :program "aider"
+                :args '("--message-file" "/dev/stdin" "--yes"))
+```
+
+The dialog gives no arguments to a `plain` agent: use `toko-agent-add`
+for a program that needs arguments.
+
+The rules:
+
+- The name is not empty, and no other agent has it.
+- The kind is `claude`, `pi` or `plain`. A `plain` agent needs a
+  program.
+- The program (by default the kind name) must be on the `PATH`.
+- The directory, when you give it, must exist.
+
+The agents of `toko-agents` come first, then the agents of the table.
+When an agent of the table has the name of an agent of `toko-agents`,
+the agent of `toko-agents` wins.
 
 ### Reply
 
@@ -392,8 +537,9 @@ goes to the queue of the agent.
 
 ### Send later
 
-Send later... in the context menu of a card, `A` on a board, or `C-u a`
-and then "When: later", sends the card at a time that you give. The
+When in the Send dialog (In 1 hour, Tomorrow 9:00, Pick a time...),
+Send later... in the context menu of a card, or `A` on a board sends
+the card at a time that you give. The
 time is an Org date with a time, for example `+1h`, `18:00` or
 `tomorrow 9:00`. The minibuffer shows the resolved time as you type.
 
@@ -478,15 +624,29 @@ place. A notification error never stops a run.
 
 | Command | Key or mouse | Action |
 |---------|--------------|--------|
-| `toko-send-to-agent` | `a`, action bar, context menu | Send the selected card (context This card). |
-| `toko-send-to-agent-with-options` | `C-u a`, context menu | Send with the choice of agent, context and clear. |
+| `toko-send-to-agent` | `a`, action bar, context menu | Show the Send dialog of the selected card. With `C-u`, send at once with the last choices. |
+| `toko-send-now` | `C-u a`, context menu | Send the selected card at once with the last choices. |
+| `toko-agent-remove` | `M-x` | Remove an agent that you added in toko, after a confirmation. |
 | `toko-agent-reply` | action bar and context menu of an answer | Add a reply card under the answer. |
 | `toko-agent-clear-context` | context menu of the background | Start a new conversation at the next send. |
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
 | `toko-agent-stop` | context menu of a running run | Stop the run. |
-| `toko-send-later` | `A`, context menu of a card, `C-u a` then later | Send the selected card at a later time. |
+| `toko-send-later` | `A`, context menu of a card | Read the agent and the time, and send the selected card then. |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
 | `toko-runs` | `R`, mode line, context menu of the background | List the running and the queued sends. |
+
+### For a send dialog (Lisp)
+
+These functions give a dialog all the data of a send:
+
+| Function | Value |
+|----------|-------|
+| `(toko-agent-send NODE AGENT &key model context clear when)` | The one entry point of a send. `context` is `card`, `exchange` or `chain`; `when` is nil (now) or a float time. The Send dialog, `C-u a`, `A` and Run again call it. |
+| `(toko-agent-send-options NODE)` | A plist: `:card`, `:board-directory`, `:agents` (name, kind, program found, directory, models, session, state `idle`, `running` or `(queued N)`, source `custom` or `table`), `:contexts` (for each context: available, cards, characters, tokens, the first 6 lines of the prompt) and `:defaults`. |
+| `(toko-agent-send-defaults CARD)` | The remembered choices of a send of CARD. |
+| `(toko-agent-describe-command AGENT MODEL CONTEXT CLEAR &optional CARD)` | The command line as a string, for example `claude -p --output-format json --resume c3039ab9 --model opus`. |
+| `(toko-agent-list)` | The agents: `toko-agents`, then the agents of the table. |
+| `(toko-send-dialog NODE)` | Show the Send dialog of NODE. |
 
 ## Threads
 
@@ -612,18 +772,19 @@ collapsed.
 | Action | Result |
 |---|---|
 | Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. One undo step. |
-| Second click on the selected stack, List button | The list of the cards (`*toko stack*`), in chain order: number, "You" or the agent, title, time, and "Shown" on the shown card. |
+| Second click on the selected stack, List button | The list of the cards in a panel next to the stack, in chain order: title, then number, "You" or the agent and time, and "Shown" on the shown card. |
 | Drag, `S-<arrow>` | The shown card moves with the stack. |
 | Context menu > Show | Last, First or None. |
 | Context menu > Open thread | The thread of the last card (see [Threads](#threads)). |
 | Context menu > Archive all (N cards)... | It asks first. Archives all cards of the stack, removes them and the stack from the board. One undo step brings all back. |
 | Context menu > Delete, Delete button, `DEL` | Removes the stack and shows the cards again. No card is deleted. |
 
-In the list, `RET` or a click on a row opens the card in an editor:
-the stack stays collapsed. `C-c C-c` (or the Save button) saves the
-card, `C-c C-k` (or Cancel) closes the editor. `x` (or Expand)
-expands the stack. The buttons Last, First and None change the shown
-card.
+In the list, a click on a row (or the arrow keys, then `RET` or Open)
+opens the card in an editor: the stack stays collapsed. `C-c C-c` (or
+the Save button) saves the card, `C-c C-k` (or Cancel) closes the
+editor. Expand expands the stack, Open thread shows the thread of its
+last card, and Show (Last, First, None) changes the shown card.
+`<escape>` or a click out of the panel closes it.
 
 ### Growth
 
@@ -773,8 +934,16 @@ A second import of the same file makes no duplicates:
   has one row per question or answer card: its role, the card that it
   follows, and for an answer the agent and the session of the run.
 - The table `scheduled` has one row per send at a later time: the card,
-  the board, the agent, the context, the clear choice and the time. A
-  row goes when its send starts or when you cancel it.
+  the board, the agent, the model, the context, the clear choice and
+  the time. A row goes when its send starts or when you cancel it.
+- The table `settings` has one row per setting: a key and a JSON value.
+  `last-agent` is the agent of the last send. `send:AGENT` has the last
+  model, context and clear choice of AGENT. `models:AGENT` has its last
+  10 custom models. `welcome-seen` is true after the first close of the
+  welcome panel.
+- The table `agents` has the agents that you add in toko: the name, the
+  kind, the program, the directory, the arguments and the models (JSON
+  arrays).
 - The table `tags` has one row per tag: its color (a name of
   `toko-tag-palette`), its style (a JSON object of the slots, or NULL),
   its position in the order (0 first) and its favorite mark.
@@ -828,15 +997,22 @@ A second import of the same file makes no duplicates:
 - A tag style has one color on the board (rary takes one color per
   style): on a card with a ticket tag and an urgent tag, the urgent
   sticker has the color of the ticket tag.
-- The legend is a menu: it shows the color name of a tag, not a colored
-  dot. The popover of rary has one title and icon buttons, not a list.
+- The legend shows the color name of a tag, not a colored dot: rary
+  draws the icon of a panel row in the text color.
 - Collapse chain takes the place of the image button on the action bar
   of a card, or of the Tags button on a card that has no image button
   (`t` still works).
 - An expand restores the places, the sizes and the edges of the cards,
   but not their z-order: the cards come back on top.
-- The list of a stack is a buffer, not a popover: the popover of rary
-  has a title and icon buttons only, not rows.
+- A panel of rary has no text field: the Send dialog and the boards
+  panel read a free text (a model, a time, an agent, a board name) in
+  the minibuffer.
+- The Send dialog sends one card. There is no send of several selected
+  cards.
+- rary takes the accent color of a board from the face `region`. When
+  that color is a gray (for example in `modus-operandi`), a board of
+  toko takes the blue of the Toko app: a gray primary button looks
+  disabled.
 - An edge that you draw from or to a stack is not saved: expand the
   stack first.
 - A scheduled send of a card that a stack hides does not start ("The

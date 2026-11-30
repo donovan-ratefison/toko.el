@@ -21,7 +21,7 @@
          (progn ,@body)
        (dolist (b (buffer-list))
          (when (or (buffer-local-value 'toko-stack-edit-mode b)
-                   (member (buffer-name b) '("*toko stack*" "*toko library*")))
+                   (member (buffer-name b) '("*toko library*")))
            (let ((kill-buffer-query-functions nil))
              (kill-buffer b)))))))
 
@@ -383,11 +383,13 @@ Return (BUFFER NODES BILLING): NODES are the node IDs in chain order."
     (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
       (with-current-buffer buf
         (let* ((id (toko-stack-collapse (car nodes)))
-               (list (save-current-buffer (toko-stack-list id))))
-          (with-current-buffer list
-            (should (= (length tabulated-list-entries) 7))
-            (should (equal (aref (cadr (car (last tabulated-list-entries))) 4) "Shown"))
-            (should (equal (aref (cadr (car tabulated-list-entries)) 1) "You")))
+               (rows (progn (toko-stack-list id)
+                            (plist-get (car (plist-get (car (plist-get (rary-panel) :sections)) :items))
+                                       :rows))))
+          (rary-hide-panel)
+          (should (= (length rows) 7))
+          (should (equal (plist-get (car (last rows)) :badge) "Shown"))
+          (should (string-match-p "\\`1 · You · " (plist-get (car rows) :detail)))
           ;; The shown card leaves the board: the 5th card is the new shown card.
           (rary-delete-node (nth 6 nodes))
           (toko-flush)

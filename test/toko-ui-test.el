@@ -1,0 +1,302 @@
+;;; toko-ui-test.el --- Tests of the panels of toko  -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; Run in batch with `make test'.  The Send dialog, the agent of "Add
+;; an agent...", the welcome panel, the board title and the boards
+;; panel, the empty hint, the legend and the list of a stack.  The tests
+;; drive the panels as the rary tests do: `rary-panel--set' changes a
+;; value and calls the callback with `change', and the commands of the
+;; panel keys press the buttons.
+
+;;; Code:
+
+(require 'ert)
+(require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
+(require 'toko-ui)
+(require 'toko-queue)
+(require 'toko-tags)
+(require 'toko-stack)
+(require 'toko-send-test (expand-file-name "toko-send-test" (file-name-directory (macroexp-file-name))))
+(require 'toko-stack-test (expand-file-name "toko-stack-test" (file-name-directory (macroexp-file-name))))
+
+(defun toko-ui-test--item (key)
+  "Return the item KEY of the panel that shows."
+  (cl-loop for sec in (plist-get (rary-panel) :sections)
+           thereis (cl-find key (plist-get sec :items) :key (lambda (i) (plist-get i :key)))))
+
+(defun toko-ui-test--labels (key)
+  "Return the labels of the chips KEY, or the titles of the choice KEY."
+  (let ((item (toko-ui-test--item key)))
+    (mapcar (lambda (o) (or (plist-get o :label) (plist-get o :title)))
+            (or (plist-get item :options) (plist-get item :rows)))))
+
+(defun toko-ui-test--value (key)
+  "Return the value of the item KEY of the panel that shows."
+  (alist-get key (rary-panel-values)))
+
+(defun toko-ui-test--button (key)
+  "Return the label of the button KEY of the panel that shows."
+  (plist-get (cl-find key (plist-get (rary-panel) :buttons) :key (lambda (b) (plist-get b :key)))
+             :label))
+
+(defun toko-ui-test--command ()
+  "Return the command line text of the Send dialog: its last item."
+  (plist-get (car (last (plist-get (car (last (plist-get (rary-panel) :sections))) :items))) :text))
+
+(defmacro toko-ui-test--with-agents (&rest body)
+  "Run BODY with the fake claude agent \"fake\", a pi agent and a missing agent.
+`log' is the file of the arguments of the runs of \"fake\"."
+  (declare (indent 0) (debug t))
+  `(toko-test--with-fake-claude
+     (let ((toko-agents (append toko-agents
+                                `(("fake-pi" :kind pi :program ,toko-test--fake-agent)
+                                  ("gone" :kind claude :program "toko-no-such-program"))))
+           (rary-animate nil)
+           (toko-agent-notify 'never))
+       ,@body)))
+
+(ert-deftest toko-ui-test-send-dialog ()
+  "a shows the Send dialog with the options; RET sends; Esc sends nothing."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-ui-test--with-agents
+        (with-current-buffer buf
+          (rary-select (list q))
+          (call-interactively #'toko-send-to-agent)
+          (should (equal (plist-get (rary-panel) :title) "Send \"Refactor the parser\""))
+          (should (equal (toko-ui-test--labels 'agent) '("fake" "fake-pi" "gone" "Add an agent...")))
+          (let ((rows (plist-get (toko-ui-test--item 'agent) :rows)))
+            (should (string-match-p "\\`claude · .* · New conversation\\'" (plist-get (car rows) :detail)))
+            (should (plist-get (nth 2 rows) :disabled))
+            (should (equal (plist-get (nth 2 rows) :detail)
+                           "Not installed: toko-no-such-program is not on the PATH")))
+          ;; The defaults: the first agent, Default, This card, Now.
+          (should (equal (rary-panel-values)
+                         '((agent . "fake") (model . default) (context . card) (clear) (when . now))))
+          (should (equal (toko-ui-test--labels 'model) '("Default" "opus" "sonnet" "haiku" "Custom...")))
+          (should (equal (toko-ui-test--labels 'context) '("This card" "Last exchange" "Whole chain")))
+          (should (plist-get (nth 1 (plist-get (toko-ui-test--item 'context) :options)) :disabled))
+          (should (equal (toko-ui-test--command) (concat toko-test--fake-agent " -p --output-format json")))
+          (should (equal (toko-ui-test--button 'send) "Send"))
+          ;; A change of agent changes the model chips.
+          (rary-panel--set 'agent "fake-pi")
+          (should (equal (toko-ui-test--labels 'model) '("Default" "Custom...")))
+          (rary-panel--set 'agent "fake")
+          ;; Custom... reads the model in the minibuffer and selects it.
+          (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "my-model")))
+            (rary-panel--set 'model 'custom))
+          (should (equal (toko-ui-test--value 'model) "my-model"))
+          (should (member "my-model" (toko-ui-test--labels 'model)))
+          ;; C-g in the minibuffer keeps the old value.
+          (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (signal 'quit nil))))
+            (rary-panel--set 'model 'custom))
+          (should (equal (toko-ui-test--value 'model) "my-model"))
+          (should (string-suffix-p "--model my-model" (toko-ui-test--command)))
+          ;; Esc sends nothing.
+          (rary-panel-cancel)
+          (should-not (rary-panel))
+          (should-not (toko-agent-runs))
+          ;; a then RET sends with the last choices of the dialog.
+          (rary-select (list q))
+          (call-interactively #'toko-send-to-agent)
+          (should (equal (toko-ui-test--value 'model) 'default))
+          (rary-panel--set 'model "sonnet")
+          (rary-panel-accept)
+          (should-not (rary-panel))
+          (should (toko-send-test--wait-answers q 1))
+          (should (equal (car (last (toko-test--log log))) "-p --output-format json --model sonnet"))
+          ;; The next dialog starts with sonnet.
+          (rary-select (list q))
+          (call-interactively #'toko-send-to-agent)
+          (should (equal (toko-ui-test--value 'model) "sonnet"))
+          ;; In 1 hour: the button is Schedule, and the send waits in the table.
+          (rary-panel--set 'when 'hour)
+          (should (equal (toko-ui-test--button 'send) "Schedule"))
+          (rary-panel-accept)
+          (pcase-let ((`((,agent ,model ,at)) (toko--select "SELECT agent, model, at FROM scheduled")))
+            (should (equal agent "fake"))
+            (should (equal model "sonnet"))
+            (should (< (abs (- at (+ (float-time) 3600))) 60)))
+          ;; Pick a time... reads the time and shows it as a chip.
+          (rary-select (list q))
+          (call-interactively #'toko-send-to-agent)
+          (let ((time (+ (float-time) 7200)))
+            (cl-letf (((symbol-function 'toko-queue-read-time) (lambda () time)))
+              (rary-panel--set 'when 'pick))
+            (should (equal (toko-ui-test--value 'when) time))
+            (should (= (length (toko-ui-test--labels 'when)) 5)))
+          (rary-panel-cancel)
+          ;; C-u a sends at once with the last choices, without the dialog.
+          (rary-select (list q))
+          (let ((current-prefix-arg '(4)))
+            (call-interactively #'toko-send-to-agent))
+          (should-not (rary-panel))
+          (should (toko-send-test--wait-answers q 2))
+          (should (string-suffix-p "--model sonnet" (car (last (toko-test--log log))))))))))
+
+(ert-deftest toko-ui-test-add-agent ()
+  "Add an agent... reads a new agent, adds it to the table and selects it."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-ui-test--with-agents
+        (with-current-buffer buf
+          (rary-select (list q))
+          (call-interactively #'toko-send-to-agent)
+          (let ((answers (list "" "opus-4 my-model")))
+            (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?c "claude")))
+                      ((symbol-function 'read-string)
+                       (lambda (_prompt &optional _init _hist default &rest _)
+                         (let ((a (pop answers))) (if (string-empty-p a) default a))))
+                      ((symbol-function 'read-directory-name) (lambda (&rest _) temporary-file-directory))
+                      ((symbol-function 'executable-find)
+                       (lambda (p &rest _) (and (member p '("claude")) "/usr/bin/claude"))))
+              (rary-panel--set 'agent 'custom)
+              (should (equal (toko-ui-test--value 'agent) "claude"))
+              (should (equal (toko-ui-test--labels 'model) '("Default" "opus-4" "my-model" "Custom...")))
+              (should (member "claude" (toko-ui-test--labels 'agent)))))
+          (should (equal (toko--select "SELECT name, kind, models FROM agents")
+                         '(("claude" "claude" "[\"opus-4\",\"my-model\"]"))))
+          (should (equal (car (toko--select "SELECT directory FROM agents"))
+                         (list (abbreviate-file-name (file-name-as-directory temporary-file-directory)))))
+          ;; An error keeps the old agent: the name exists.
+          (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?c "claude")))
+                    ((symbol-function 'read-string) (lambda (&rest _) "fake"))
+                    ((symbol-function 'read-directory-name) (lambda (&rest _) temporary-file-directory)))
+            (rary-panel--set 'agent 'custom))
+          (should (equal (toko-ui-test--value 'agent) "claude"))
+          (rary-panel-cancel))))))
+
+(ert-deftest toko-ui-test-help ()
+  "? shows the welcome panel; a new database shows it once."
+  (toko-test--with-db
+    (let ((rary-animate nil))
+      (with-current-buffer (toko)
+        (should (equal (plist-get (rary-panel) :title) "Welcome to toko.el"))
+        (should (assoc "/" (plist-get (toko-ui-test--item-of-type 'keys) :rows)))
+        (rary-panel-accept)
+        (should-not (rary-panel))
+        (should (eq (toko-setting "welcome-seen") t)))
+      ;; Not a second time.
+      (with-current-buffer (toko)
+        (should-not (rary-panel))
+        (execute-kbd-macro "?")
+        (should (equal (plist-get (rary-panel) :title) "Welcome to toko.el"))
+        (rary-panel-cancel)
+        ;; The help button of the toolbar.
+        (run-hook-with-args 'rary-toolbar-functions 'toko-help)
+        (should (rary-panel))
+        (rary-panel-cancel))))
+  ;; A database with cards shows no welcome.
+  (toko-test--with-db
+    (toko-card-create :title "Old")
+    (with-current-buffer (toko)
+      (should-not (rary-panel)))))
+
+(defun toko-ui-test--item-of-type (type)
+  "Return the first item of TYPE of the panel that shows."
+  (cl-loop for sec in (plist-get (rary-panel) :sections)
+           thereis (cl-find type (plist-get sec :items) :key (lambda (i) (plist-get i :type)))))
+
+(ert-deftest toko-ui-test-title-and-boards ()
+  "The title pill shows the name and the count; its click shows the boards panel."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (other (toko-board-create "Other"))
+           (buf (toko-test--open "Main")))
+      (with-current-buffer buf
+        (should (equal (butlast rary-panel--title) '("Main" "0 cards")))
+        (toko-place-card (toko-card-create :title "One"))
+        (should (equal (butlast rary-panel--title) '("Main" "1 card")))
+        (rary-new-node)
+        (should (equal (butlast rary-panel--title) '("Main" "2 cards")))
+        (toko-rename-board toko--board "Renamed")
+        (should (equal (car rary-panel--title) "Renamed"))
+        (run-hook-with-args 'rary-board-title-functions nil)
+        (should (equal (plist-get (rary-panel) :title) "Boards"))
+        (should (equal (toko-ui-test--labels 'board) '("Renamed" "Other" "New board...")))
+        (should (equal (toko-ui-test--value 'board) toko--board))
+        (should (equal (plist-get (car (plist-get (toko-ui-test--item 'board) :rows)) :detail) "2 cards"))
+        (rary-panel--set 'board other)
+        (rary-panel-accept))
+      (should (eq (window-buffer) (toko--board-buffer other)))
+      ;; b, then New board...
+      (with-current-buffer (toko--board-buffer other)
+        (execute-kbd-macro "b")
+        (should (equal (plist-get (rary-panel) :title) "Boards"))
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "Fresh")))
+          (rary-panel--set 'board 'custom)))
+      (should (equal (toko-board-name (buffer-local-value 'toko--board (window-buffer))) "Fresh")))))
+
+(ert-deftest toko-ui-test-empty-hint ()
+  "A new board has the empty hint; it goes after n."
+  (toko-test--with-db
+    (with-current-buffer (toko-test--open "Empty")
+      (should (equal (car rary-panel--hint) "This board is empty"))
+      (rary-panel--hint-sync)
+      (should rary-panel--hint-on)
+      (execute-kbd-macro "n")
+      (should (= (length (rary-nodes)) 1))
+      (rary-panel--hint-sync)
+      (should-not rary-panel--hint-on))))
+
+(ert-deftest toko-ui-test-legend-and-stack ()
+  "The legend and the list of a stack are panels."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (c1 (toko-card-create :title "1" :tags '("todo")))
+           (c2 (toko-card-create :title "2" :tags '("hot")))
+           (c3 (toko-card-create :title "3" :tags '("todo")))
+           (buf (toko-test--open "B")))
+      (toko-tag-set "todo" :color "teal" :style (nth 2 (assoc "todo" toko-tag-presets)))
+      (toko-tag-set "hot" :color "rose")
+      (with-current-buffer buf
+        (mapc #'toko-place-card (list c1 c2 c3))
+        (run-hook-with-args 'rary-toolbar-functions 'toko-legend)
+        (should (equal (plist-get (rary-panel) :title) "Legend"))
+        (should (equal (toko-ui-test--labels 'tag) '("#todo" "#hot")))
+        (let ((row (car (plist-get (toko-ui-test--item 'tag) :rows))))
+          (should (equal (plist-get row :detail) "Teal · Ticket"))
+          (should (equal (plist-get row :badge) "2 cards")))
+        (rary-panel--set 'tag "todo")
+        (should (equal (sort (mapcar (lambda (n) (toko--node-card (rary-node n))) (rary-selected-nodes))
+                             #'string<)
+                       (sort (list c1 c3) #'string<)))
+        (rary-panel-accept)
+        (should-not (rary-panel)))))
+  (toko-test--with-db
+    (let ((rary-animate nil))
+      (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
+        (with-current-buffer buf
+          (let ((id (toko-stack-collapse (car nodes))))
+            ;; A click on the stack node shows its list next to it.
+            (run-hook-with-args 'rary-node-click-functions (car (toko-stack--row id)) 0 0)
+            (should (equal (plist-get (rary-panel) :anchor) (car (toko-stack--row id))))
+            (let ((rows (plist-get (toko-ui-test--item 'card) :rows)))
+              (should (= (length rows) 7))
+              (should (string-match-p "\\`1 · You · " (plist-get (car rows) :detail)))
+              (should (equal (plist-get (car (last rows)) :badge) "Shown")))
+            ;; Show: First.
+            (rary-panel--set 'show 'first)
+            (should (equal (nth 1 (toko-stack--row id)) "first"))
+            (should (equal (plist-get (car (plist-get (toko-ui-test--item 'card) :rows)) :badge) "Shown"))
+            ;; A click on a row opens the card editor and closes the panel.
+            (let ((last-input-event '(mouse-1 (nil))))
+              (save-current-buffer (rary-panel--set 'card (nth 3 (toko-stack-members id)))))
+            (should-not (rary-panel))
+            (should (cl-find-if (lambda (b) (buffer-local-value 'toko-stack-edit-mode b)) (buffer-list)))
+            (dolist (b (buffer-list))
+              (when (buffer-local-value 'toko-stack-edit-mode b)
+                (kill-buffer b)))
+            ;; Expand.
+            (toko-stack-list id)
+            (execute-kbd-macro (kbd "<escape>"))
+            (should-not (rary-panel))
+            (toko-stack-list id)
+            (rary-panel--press 'expand)
+            (should-not (toko--select "SELECT * FROM stacks"))))))))
+
+(provide 'toko-ui-test)
+;;; toko-ui-test.el ends here

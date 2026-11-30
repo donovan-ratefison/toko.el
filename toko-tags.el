@@ -23,6 +23,7 @@
 (require 'tabulated-list)
 (require 'toko)
 (require 'toko-capture)
+(require 'rary-panel)
 
 (declare-function toko-library-filter-tag "toko-library" (tag))
 
@@ -325,27 +326,46 @@ The list is in position order."
                         when (member tag (toko-tags-list (plist-get (rary-node-data n) :tags)))
                         collect (rary-node-id n))))
 
-(defun toko-legend-menu ()
-  "Return the legend of this board as a menu keymap."
-  (let ((map (make-sparse-keymap "Legend")))
-    (dolist (tag (reverse (toko-legend-tags)))
-      (keymap-set map (concat "<toko-legend-" tag ">")
-                  `(menu-item ,(format "%s    %s, %s" tag
-                                       (or (plist-get (toko-tag tag) :color) "no color")
-                                       (toko-tags--summary (plist-get (toko-tag tag) :style) t))
-                              ,(lambda () (interactive) (toko-legend-select tag)))))
-    (unless (toko-legend-tags)
-      (keymap-set map "<toko-legend-none>" '(menu-item "No tag with a style or a color" ignore
-                                                       :enable nil)))
-    map))
+(defun toko-legend--spec ()
+  "Return the panel spec of the legend of this board."
+  (let ((tags (toko-legend-tags)))
+    (list :title "Legend"
+          :subtitle "Tags with a style or a color. A tag selects its cards."
+          :icon (expand-file-name "tags.svg" toko--icons)
+          :width 440
+          :sections
+          (list (list :items
+                      (list (if tags
+                                (list :type 'choice :key 'tag
+                                      :rows (mapcar
+                                             (lambda (tag)
+                                               (let ((n (cl-count-if
+                                                         (lambda (n) (member tag (toko-tags-list (plist-get (rary-node-data n) :tags))))
+                                                         (rary-nodes))))
+                                                 (list :value tag :title (concat "#" tag)
+                                                       :detail (format "%s · %s"
+                                                                       (capitalize (or (plist-get (toko-tag tag) :color) "no color"))
+                                                                       (toko-tags--summary (plist-get (toko-tag tag) :style) t))
+                                                       :badge (format "%d %s" n (if (= n 1) "card" "cards")))))
+                                             tags))
+                              (list :type 'text :face 'dim
+                                    :text "No tag of this board has a style or a color. Set them in the tag list.")))))
+          :buttons '((:key tags :label "Tag list...")
+                     (:key close :label "Close" :hint "RET" :primary t)))))
+
+(defun toko-legend--callback (action values)
+  "Answer the ACTION of the legend panel with its VALUES."
+  (pcase action
+    ('change (toko-legend-select (alist-get 'tag values)))
+    ('tags (toko-tags))))
 
 ;;;###autoload
 (defun toko-legend ()
-  "Show the legend of the board: its tags with a style or a color.
-A click on a tag selects its cards."
+  "Show the legend of the board in a panel: its tags with a style or a color.
+A tag of the list selects its cards."
   (interactive)
   (toko--board-check)
-  (popup-menu (toko-legend-menu) (and (mouse-event-p last-input-event) last-input-event)))
+  (rary-show-panel (toko-legend--spec) #'toko-legend--callback))
 
 (provide 'toko-tags)
 ;;; toko-tags.el ends here

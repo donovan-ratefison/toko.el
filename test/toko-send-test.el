@@ -75,11 +75,7 @@
                   (should (equal (car (last (toko-test--log log)))
                                  "-p --output-format json --resume fake-session-1"))
                   ;; C-u a with "This card" and CLEAR.
-                  (rary-select (list q))
-                  (cl-letf (((symbol-function 'read-multiple-choice)
-                             (lambda (&rest _) '(?c "This card")))
-                            ((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
-                    (toko-send-to-agent-with-options))
+                  (toko-send-to-agent (rary-node q) "fake" 'card t)
                   (should (toko-send-test--wait-answers q 3))
                   (should (equal (car (last (toko-test--log log))) "-p --output-format json"))
                   (should (= calls 3))

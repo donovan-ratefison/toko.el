@@ -1,0 +1,489 @@
+;;; toko-ui.el --- Panels of toko: Send dialog, welcome, boards  -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Donovan
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;; This program is free software: you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.  See the file LICENSE.
+
+;;; Commentary:
+
+;; The dialogs of toko are rary panels on the board:
+;;
+;; - `toko-send-dialog' (`a'): the agent, the model, the context, the
+;;   clear choice and the time of a send, with the prompt preview and
+;;   the command line.  It starts with the last choices
+;;   (`toko-agent-send-defaults'), so `a' then `RET' sends at once.
+;; - `toko-help' (`?', the help button of the toolbar): the welcome
+;;   panel.  It opens once by itself on a new database.
+;; - `toko-boards-panel' (`b', a click on the board title): the boards.
+;;
+;; A board also gets its title pill ("NAME  N cards") and its empty
+;; hint.  rary has no text field: a free text (a custom model, a time,
+;; a new agent, a board name) is read in the minibuffer, and the panel
+;; stays.  `C-g' there keeps the old value.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'toko)
+(require 'toko-agent)
+(require 'rary-panel)
+
+(declare-function toko-queue-read-time "toko-queue" ())
+(declare-function toko-import "toko-import" (file))
+(declare-function toko-stack-members "toko-stack" (id))
+
+(defconst toko-ui--send-icon (expand-file-name "send.svg" toko--icons) "Icon of the Send dialog.")
+(defconst toko-ui--help-icon (expand-file-name "help.svg" toko--icons) "Icon of the help.")
+(defconst toko-ui--plus-icon (expand-file-name "plus.svg" toko--icons) "Icon of a New row.")
+(defconst toko-ui--board-icon (expand-file-name "icons/board.svg" (toko-rary-directory))
+  "Icon of a board.")
+
+(defun toko-ui--key (command fallback)
+  "Return the key of COMMAND as a string, else FALLBACK."
+  (if-let* ((key (where-is-internal command nil t)))
+      (key-description key)
+    fallback))
+
+(defun toko-ui--capture-key ()
+  "Return the key of `toko-capture', else \"M-x toko-capture\"."
+  (toko-ui--key #'toko-capture "M-x toko-capture"))
+
+;;; The Send dialog
+
+(defvar-local toko-ui--send nil
+  "In a board buffer, the state of the Send dialog that shows, a plist.
+:node     The ID of the card node.
+:options  The value of `toko-agent-send-options'.
+:values   The alist (KEY . VALUE) of the panel: agent (a name or
+          `custom'), model (`default', a name or `custom'), context,
+          clear and when (`now', `hour', `tomorrow', a float time or
+          `pick').
+:models   An alist (AGENT . MODELS) of the custom models of this dialog.
+:time     The time of the last \"Pick a time...\", or nil.")
+
+(defvar toko-ui--model-history nil "History of the custom models of an agent.")
+
+(defun toko-ui--agent (agent)
+  "Return the plist of AGENT in the options of the Send dialog, or nil."
+  (cl-find agent (plist-get (plist-get toko-ui--send :options) :agents)
+           :key (lambda (a) (plist-get a :name)) :test #'equal))
+
+(defun toko-ui--models (agent)
+  "Return the models of AGENT in the Send dialog: its models, then the custom ones."
+  (let ((a (toko-ui--agent agent)))
+    (unless (eq (plist-get a :kind) 'plain)
+      (append (plist-get a :models)
+              (alist-get agent (plist-get toko-ui--send :models) nil nil #'equal)))))
+
+(defun toko-ui--tokens (n)
+  "Return the token count N in short: \"~640 tokens\" or \"~1.2k tokens\"."
+  (if (< n 1000) (format "~%d tokens" n) (format "~%.1fk tokens" (/ n 1000.0))))
+
+(defun toko-ui--tomorrow-9 ()
+  "Return the float time of tomorrow at 9:00."
+  (let ((d (decode-time)))
+    (float-time (encode-time (list 0 0 9 (1+ (decoded-time-day d)) (decoded-time-month d)
+                                   (decoded-time-year d) nil -1 nil)))))
+
+(defun toko-ui--time (when)
+  "Return the float time of the value WHEN of the dialog, or nil for now."
+  (pcase when
+    ('hour (+ (float-time) 3600))
+    ('tomorrow (toko-ui--tomorrow-9))
+    ((pred numberp) when)))
+
+(defun toko-ui--agent-row (a clear card)
+  "Return the choice row of the agent plist A.
+CLEAR non-nil is a new conversation.  CARD is the card ID."
+  (let* ((name (plist-get a :name))
+         (session (and (not clear) (plist-get a :session)))
+         (state (plist-get a :state))
+         (program (plist-get a :program-found)))
+    (list :value name :title name
+          :detail (if program
+                      (string-join
+                       (delq nil (list (symbol-name (plist-get a :kind))
+                                       (abbreviate-file-name (plist-get a :directory))
+                                       (cond ((eq (plist-get a :kind) 'plain) nil)
+                                             ((null session) "New conversation")
+                                             ((toko-agent--fork-p name card)
+                                              (format "Forks conversation %.8s" session))
+                                             (t (format "Continues conversation %.8s" session)))))
+                       " · ")
+                    (format "Not installed: %s is not on the PATH"
+                            (ignore-errors (plist-get (toko-agent--def name) :program))))
+          :badge (pcase state
+                   ('running "running")
+                   (`(queued ,n) (format "%d queued" n)))
+          :disabled (not program))))
+
+(defun toko-ui--send-spec ()
+  "Return the panel spec of the Send dialog of `toko-ui--send'."
+  (let* ((opts (plist-get toko-ui--send :options))
+         (values (plist-get toko-ui--send :values))
+         (card (plist-get (plist-get opts :card) :id))
+         (agent (alist-get 'agent values))
+         (a (toko-ui--agent agent))
+         (model (alist-get 'model values))
+         (context (alist-get 'context values))
+         (clear (alist-get 'clear values))
+         (when (alist-get 'when values))
+         (time (plist-get toko-ui--send :time))
+         (c (alist-get context (plist-get opts :contexts))))
+    (list
+     :title (format "Send \"%s\"" (truncate-string-to-width
+                                   (plist-get (plist-get opts :card) :title) 48 nil nil "..."))
+     :subtitle "The answer comes back as a new card, linked to this one."
+     :icon toko-ui--send-icon
+     :width 580
+     :sections
+     `((:label "Agent"
+        :items ((:type choice :key agent :value ,agent
+                 :rows ,(append (mapcar (lambda (a) (toko-ui--agent-row a clear card))
+                                        (plist-get opts :agents))
+                                (list (list :value 'custom :title "Add an agent..."
+                                            :detail "claude, pi or any program that reads the prompt"
+                                            :icon toko-ui--plus-icon))))))
+       (:label "Model"
+        :items ((:type chips :key model :value ,model
+                 :options ,(append '((:value default :label "Default"))
+                                   (mapcar (lambda (m) (list :value m :label m))
+                                           (toko-ui--models agent))
+                                   (when (memq (plist-get a :kind) '(claude pi))
+                                     '((:value custom :label "Custom...")))))))
+       (:label "Context"
+        :items ((:type chips :key context :value ,context
+                 :options ,(cl-loop for (key . label) in '((card . "This card")
+                                                           (exchange . "Last exchange")
+                                                           (chain . "Whole chain"))
+                                    collect (list :value key :label label
+                                                  :disabled (not (plist-get (alist-get key (plist-get opts :contexts))
+                                                                            :available)))))
+                (:type text :face dim
+                 :text ,(format "%s · %d %s · %s"
+                                (pcase context ('card "This card") ('exchange "Last exchange")
+                                       (_ "Whole chain"))
+                                (plist-get c :cards) (if (= (plist-get c :cards) 1) "card" "cards")
+                                (toko-ui--tokens (plist-get c :tokens))))
+                (:type toggle :key clear :label "Clear context first"
+                 :detail "Start a new conversation" :value ,clear)))
+       (:label "When"
+        :items ((:type chips :key when :value ,when
+                 :options ,(append '((:value now :label "Now") (:value hour :label "In 1 hour")
+                                     (:value tomorrow :label "Tomorrow 9:00"))
+                                   (and time (list (list :value time
+                                                         :label (format-time-string "%b %-e, %H:%M" time))))
+                                   '((:value pick :label "Pick a time..."))))))
+       (:label "Prompt"
+        :items ((:type text :face code
+                 :text ,(let ((p (plist-get c :preview)))
+                          (if (string-empty-p p) "(empty card)" p)))
+                ;; Not the footer: a footer has one line, and a long
+                ;; command loses its end there.
+                (:type text :face dim
+                 :text ,(or (and (stringp agent)
+                                 (ignore-errors
+                                   (toko-agent-describe-command agent (and (stringp model) model)
+                                                                context clear card)))
+                            "No agent")))))
+     :buttons `((:key cancel-button :label "Cancel" :hint "Esc")
+                (:key send :label ,(if (eq when 'now) "Send" "Schedule") :hint "RET" :primary t)))))
+
+(defun toko-ui--agent-choices (agent)
+  "Set the model and the context of the dialog to the last choices of AGENT.
+A model that the agent does not have becomes Default.  A context that
+the card does not have becomes This card."
+  (let* ((last (toko-setting (concat "send:" agent)))
+         (values (plist-get toko-ui--send :values))
+         (model (plist-get last :model))
+         (context (or (and (plist-get last :context) (intern (plist-get last :context)))
+                      (alist-get 'context values))))
+    (setf (alist-get 'model values) (if (member model (toko-ui--models agent)) model 'default)
+          (alist-get 'context values)
+          (if (plist-get (alist-get context (plist-get (plist-get toko-ui--send :options) :contexts))
+                         :available)
+              context 'card))
+    (setf (plist-get toko-ui--send :values) values)))
+
+(defun toko-ui--read-agent ()
+  "Read a new agent in the minibuffer, add it to the table agents, return its name.
+Read the kind, the program of a plain agent, the name, the models and
+the directory."
+  (let* ((kind (pcase (car (read-multiple-choice
+                            "Kind of the new agent"
+                            '((?c "claude" "Claude Code in print mode, with conversations")
+                              (?p "pi" "pi in print mode, with conversations")
+                              (?l "plain" "Any program that reads the prompt on its standard input"))))
+                 (?c 'claude) (?p 'pi) (_ 'plain)))
+         (program (and (eq kind 'plain)
+                       (string-trim (read-string "Program of the agent (on the PATH): "))))
+         (base (if (eq kind 'plain) program (symbol-name kind)))
+         (default (cl-loop for n from 1
+                           for name = (if (= n 1) base (format "%s %d" base n))
+                           unless (assoc name (toko-agent-list)) return name))
+         (name (string-trim (read-string (format-prompt "Name of the agent" default) nil nil default)))
+         (models (and (not (eq kind 'plain))
+                      (split-string (read-string "Models (a space between two models, empty for the default): "))))
+         (dir (read-directory-name "Directory of the agent: " (toko-board-directory) nil t)))
+    (toko-agent-add name kind :program program :models models
+                    ;; The board directory: the agent follows the board.
+                    :directory (unless (equal (file-name-as-directory (expand-file-name dir))
+                                              (file-name-as-directory (expand-file-name (toko-board-directory))))
+                                 (abbreviate-file-name (file-name-as-directory dir))))))
+
+(defun toko-ui--read-model (agent)
+  "Read a custom model of AGENT in the minibuffer and return it."
+  (let* ((toko-ui--model-history (toko-agent--custom-models agent))
+         (model (string-trim (read-string (format-prompt "Model for %s" (car toko-ui--model-history) agent)
+                                          nil 'toko-ui--model-history (car toko-ui--model-history)))))
+    (when (string-empty-p model)
+      (signal 'quit nil))
+    (toko-agent--check-model model)))
+
+(defun toko-ui--send-change (values)
+  "Answer a change of the Send dialog to VALUES.
+A custom choice reads its value in the minibuffer; \\`C-g' or an error
+there keeps the old value.  Then show the new state."
+  (let* ((old (plist-get toko-ui--send :values))
+         (key (car (cl-find-if-not (lambda (kv) (equal (cdr kv) (alist-get (car kv) old))) values)))
+         (value (alist-get key values)))
+    (setf (plist-get toko-ui--send :values) values)
+    (condition-case err
+        (pcase key
+          ('agent
+           (when (eq value 'custom)
+             (setq value (toko-ui--read-agent))
+             (setf (plist-get toko-ui--send :options)
+                   (toko-agent-send-options (rary-node (plist-get toko-ui--send :node))))
+             (setf (alist-get 'agent (plist-get toko-ui--send :values)) value))
+           (toko-ui--agent-choices value))
+          ('model
+           (when (eq value 'custom)
+             (let* ((agent (alist-get 'agent values))
+                    (model (toko-ui--read-model agent)))
+               (unless (member model (toko-ui--models agent))
+                 (push model (alist-get agent (plist-get toko-ui--send :models) nil nil #'equal)))
+               (setf (alist-get 'model (plist-get toko-ui--send :values)) model))))
+          ('when
+           (when (eq value 'pick)
+             (require 'toko-queue)
+             (let ((time (toko-queue-read-time)))
+               (setf (plist-get toko-ui--send :time) time
+                     (alist-get 'when (plist-get toko-ui--send :values)) time)))))
+      ((quit user-error)
+       (setf (plist-get toko-ui--send :values) old)
+       (when (eq (car err) 'user-error)
+         (message "%s" (error-message-string err)))))
+    (rary-panel-update (toko-ui--send-spec))))
+
+(defun toko-ui--send-go (values)
+  "Send the card of the dialog with VALUES."
+  (let ((node (rary-node (plist-get toko-ui--send :node)))
+        (agent (alist-get 'agent values))
+        (model (alist-get 'model values)))
+    (setq toko-ui--send nil)
+    (unless (stringp agent)
+      (user-error "Choose an agent, or add one"))
+    (unless node
+      (user-error "The card is not on the board"))
+    (toko-agent-send node agent :model (and (stringp model) model)
+                     :context (alist-get 'context values) :clear (alist-get 'clear values)
+                     :when (toko-ui--time (alist-get 'when values)))))
+
+(defun toko-ui--send-callback (action values)
+  "Answer the ACTION of the Send dialog with its VALUES."
+  (pcase action
+    ('change (toko-ui--send-change values))
+    ('send (toko-ui--send-go values))
+    (_ (setq toko-ui--send nil))))
+
+;;;###autoload
+(defun toko-send-dialog (node)
+  "Show the Send dialog of the card NODE on its board.
+It starts with the last choices: `RET' sends at once."
+  (interactive (list (toko--selected-card)))
+  (let* ((opts (toko-agent-send-options node))
+         (d (plist-get opts :defaults))
+         (agents (plist-get opts :agents))
+         (agent (plist-get d :agent))
+         (agent (if (plist-get (cl-find agent agents :key (lambda (a) (plist-get a :name)) :test #'equal)
+                                :program-found)
+                    agent
+                  (plist-get (cl-find-if (lambda (a) (plist-get a :program-found)) agents) :name))))
+    (setq toko-ui--send (list :node (rary-node-id node) :options opts
+                              :values (list (cons 'agent agent)
+                                            (cons 'model 'default)
+                                            (cons 'context (plist-get d :context))
+                                            (cons 'clear nil)
+                                            (cons 'when 'now))))
+    (when agent
+      (toko-ui--agent-choices agent))
+    ;; The model of the defaults is the last model of the last agent.
+    (when (and (equal agent (plist-get d :agent)) (member (plist-get d :model) (toko-ui--models agent)))
+      (setf (alist-get 'model (plist-get toko-ui--send :values)) (plist-get d :model)))
+    (rary-show-panel (toko-ui--send-spec) #'toko-ui--send-callback)))
+
+;;; Welcome and help
+
+(defconst toko-ui--root (file-name-directory (directory-file-name toko--icons))
+  "Directory of the files of toko.")
+
+(defun toko-ui--help-spec ()
+  "Return the panel spec of the welcome panel."
+  (list :title "Welcome to toko.el"
+        :icon toko-ui--help-icon
+        :width 520
+        :sections
+        `((:items ((:type text
+                    :text ,(concat "toko.el keeps your cards (Org or Markdown text with tags) "
+                                   "and shows them on boards. Send a card to a command line agent: "
+                                   "its answer comes back as a linked card."))))
+          (:label "First steps"
+           :items ((:type keys
+                    :rows (("n" . "New card (or a double click on the board)")
+                           ("RET" . "Edit the selected card")
+                           ("a" . "Send the card to an agent")
+                           (,(toko-ui--capture-key) . "Capture text from any buffer")
+                           ("b" . "Boards")
+                           ("/" . "Library: find a card")
+                           ("#" . "Tags: colors and styles")
+                           ("v" . "Thread of an answer")
+                           ("K" . "Collapse a chain into a stack")
+                           ("?" . "This help"))))))
+        :buttons '((:key guide :label "Open the guide")
+                   (:key import :label "Import from Toko")
+                   (:key close :label "Close" :hint "RET" :primary t))))
+
+(defun toko-ui--help-callback (action _values)
+  "Answer the ACTION of the welcome panel."
+  (unless (eq action 'change)
+    (toko-set-setting "welcome-seen" t)
+    (pcase action
+      ('guide (view-file-other-window (expand-file-name "README.md" toko-ui--root))
+              (goto-char (point-min)))
+      ('import (call-interactively #'toko-import)))))
+
+;;;###autoload
+(defun toko-help ()
+  "Show the welcome panel: what toko.el is, the first keys, the guide.
+Outside a board, show the last board first."
+  (interactive)
+  (unless toko--board
+    (toko))
+  (rary-show-panel (toko-ui--help-spec) #'toko-ui--help-callback))
+
+(defun toko-ui-welcome ()
+  "Show the welcome panel on a new database: no card and no `welcome-seen'."
+  (unless (or (toko-setting "welcome-seen") (toko--select "SELECT 1 FROM cards LIMIT 1"))
+    (toko-help)))
+
+;;; Board title, boards panel and empty hint
+
+(defun toko-ui--card-count ()
+  "Return the number of cards of this board, with the cards that a stack hides.
+A new card node has no card before the next save: its node ID counts."
+  (length (delete-dups
+           (cl-loop for n in (rary-nodes)
+                    for stack = (plist-get (rary-node-data n) :toko-stack)
+                    append (cond (stack (toko-stack-members stack))
+                                 ((and (toko--persistent-p n) (not (eq (rary-node-kind n) 'frame)))
+                                  (list (or (toko--node-card n) (rary-node-id n)))))))))
+
+(defun toko-ui--count-text (n)
+  "Return \"1 card\" or \"N cards\"."
+  (format "%d %s" n (if (= n 1) "card" "cards")))
+
+(defun toko-ui-update-title ()
+  "Show the board name and its card count in the title pill of this board."
+  (rary-set-board-title (toko-board-name toko--board) (toko-ui--count-text (toko-ui--card-count))
+                        toko-ui--board-icon))
+
+(defun toko-ui--changed (op type _id)
+  "Show the new card count after a node add or delete (OP and TYPE).
+This is in `rary-change-functions' of a board."
+  (when (and (eq type 'node) (memq op '(add delete add-many delete-many)))
+    (toko-ui-update-title)))
+
+(defun toko-ui--theme ()
+  "Return the rary theme of a board: `rary-theme' with a blue accent.
+rary takes the accent (the selection, the primary button of a panel)
+from the face `region'.  Some themes, for example modus-operandi, give
+it a gray: then a primary button looks disabled.  A gray accent becomes
+the blue of the Toko app."
+  (cl-flet ((rgb (c) (mapcar (lambda (sh) (/ (logand (ash c (- sh)) 255) 255.0)) '(16 8 0))))
+    (let* ((theme (copy-sequence (rary-theme)))
+           (sel (rgb (aref theme 6))))
+      (when (< (- (apply #'max sel) (apply #'min sel)) 0.12)
+        (aset theme 6 (if (color-dark-p (rgb (aref theme 0))) #x60a5fa #x2563eb)))
+      theme)))
+
+(defun toko-ui-setup ()
+  "Give the board of this buffer its accent, its title pill and its empty hint."
+  (setq-local rary-theme-function #'toko-ui--theme)
+  (rary-refresh-theme)
+  (toko-ui-update-title)
+  (rary-set-empty-hint "This board is empty"
+                       "Add a card, capture text from any buffer, or import your Toko library."
+                       (list '("n" . "New card") (cons (toko-ui--capture-key) "Capture")
+                             '("?" . "Help")))
+  (add-hook 'rary-change-functions #'toko-ui--changed nil t)
+  (add-hook 'rary-board-title-functions #'toko-ui--title-click nil t))
+
+(defun toko-ui--title-click (_event)
+  "Show the boards panel.  This is in `rary-board-title-functions'."
+  (toko-boards-panel))
+
+(defun toko-ui--boards-spec ()
+  "Return the panel spec of the boards, with the board of this buffer selected."
+  (list :title "Boards"
+        :icon toko-ui--board-icon
+        :width 440
+        :sections
+        `((:items ((:type choice :key board :value ,toko--board
+                    :rows ,(append
+                            (cl-loop for (id name count)
+                                     in (toko--select "SELECT b.id, b.name, count(p.card) FROM boards b
+                                                         LEFT JOIN placements p ON p.board = b.id
+                                                       GROUP BY b.id ORDER BY b.opened DESC, b.id")
+                                     collect (list :value id :title name :icon toko-ui--board-icon
+                                                   :detail (toko-ui--count-text count)
+                                                   :badge (and (eql id toko--board) "Open")))
+                            (list (list :value 'custom :title "New board..."
+                                        :icon toko-ui--plus-icon)))))))
+        :buttons '((:key rename :label "Rename...")
+                   (:key open :label "Open" :hint "RET" :primary t))))
+
+(defun toko-ui--boards-callback (action values)
+  "Answer the ACTION of the boards panel with its VALUES."
+  (let ((board (alist-get 'board values)))
+    (pcase action
+      ('change
+       (when (eq board 'custom)
+         (condition-case nil
+             (let ((new (toko-read-new-board)))
+               (rary-hide-panel)
+               (toko-switch-board new))
+           (quit (rary-panel-update (toko-ui--boards-spec))))))
+      ('open (when (integerp board) (toko-switch-board board)))
+      ('rename
+       (when (integerp board)
+         (let ((name (string-trim (read-string "New name of the board: " (toko-board-name board)))))
+           (when (or (string-empty-p name)
+                     (toko--select "SELECT 1 FROM boards WHERE name = ? AND id != ?" (list name board)))
+             (user-error "A board needs a new name that no other board has"))
+           (toko-rename-board board name)
+           (toko-boards-panel)))))))
+
+(defun toko-boards-panel ()
+  "Show the boards panel: open, rename or make a board."
+  (interactive)
+  (toko--board-check)
+  (toko-flush)
+  (rary-show-panel (toko-ui--boards-spec) #'toko-ui--boards-callback))
+
+(provide 'toko-ui)
+;;; toko-ui.el ends here

@@ -25,10 +25,10 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'tabulated-list)
 (require 'toko)
 (require 'toko-agent)
 (require 'toko-capture)
+(require 'rary-panel)
 (require 'rary-fx)
 
 (defvar toko-stack--busy nil
@@ -549,120 +549,66 @@ This is for a card that a stack hides: the stack stays collapsed."
 
 ;;; The list of the cards of a stack
 
-(defvar-local toko-stack--list nil
-  "In the list buffer: (BOARD . STACK), the board buffer and the stack ID.")
+(defun toko-stack--list-spec (id)
+  "Return the panel spec of the list of the cards of the stack ID."
+  (let* ((members (toko-stack-members id))
+         (shown (toko-stack--shown id)))
+    (list :title (plist-get (toko-card (car members)) :title)
+          :subtitle (format "%d cards in chain order" (length members))
+          :icon toko-stack--layers-icon
+          :anchor (car (toko-stack--row id))
+          :width 420
+          :sections
+          (list (list :items
+                      (list (list :type 'choice :key 'card :value (car (last members))
+                                  :rows (cl-loop for c in members for i from 1
+                                                 for row = (toko-thread-row c)
+                                                 for card = (toko-card c)
+                                                 collect (list :value c :title (plist-get card :title)
+                                                               :detail (format "%d · %s · %s" i
+                                                                               (if (equal (plist-get row :role) "answer")
+                                                                                   (plist-get row :agent) "You")
+                                                                               (toko-stack--time (plist-get card :created)))
+                                                               :badge (and (equal c shown) "Shown"))))))
+                (list :label "Show"
+                      :items (list (list :type 'chips :key 'show
+                                         :value (intern (nth 1 (toko-stack--row id)))
+                                         :options '((:value last :label "Last")
+                                                    (:value first :label "First")
+                                                    (:value none :label "None"))))))
+          :buttons '((:key expand :label "Expand")
+                     (:key thread :label "Open thread")
+                     (:key open :label "Open" :hint "RET" :primary t)))))
 
-(defvar-keymap toko-stack-list-mode-map
-  :parent tabulated-list-mode-map
-  "RET" #'toko-stack-list-open
-  "<mouse-1>" #'toko-stack-list-open-at-mouse
-  "x" #'toko-stack-list-expand)
+(defun toko-stack--open-card (id card)
+  "Open CARD of the stack ID in an editor.  The stack stays collapsed."
+  (if (equal card (toko-stack--shown id))
+      (rary-text-edit (rary-node-id (toko--card-node card)))
+    (toko-stack-edit-card card)))
 
-(define-derived-mode toko-stack-list-mode tabulated-list-mode "Stack"
-  "Major mode of the list of the cards of a stack, in chain order.
-
-\\{toko-stack-list-mode-map}"
-  (setq tabulated-list-format [("#" 3 nil :right-align t) ("Who" 8 nil) ("Title" 40 nil)
-                               ("Time" 7 nil) ("" 5 nil)]
-        tabulated-list-padding 1)
-  (tabulated-list-init-header))
-
-(defun toko-stack--list-header ()
-  "Return the header line of the list buffer: title, count and buttons."
-  (pcase-let* ((`(,board . ,id) toko-stack--list)
-               (members (toko-stack-members id))
-               (show (with-current-buffer board (nth 1 (toko-stack--row id)))))
-    (concat " " (propertize (plist-get (toko-card (car members)) :title) 'face 'bold)
-            (propertize (format "  %d cards   " (length members)) 'face 'shadow)
-            (toko-capture--button "Expand x" #'toko-stack-list-expand "Expand the stack")
-            " Show:"
-            (mapconcat (lambda (mode)
-                         (toko-capture--button (concat (if (equal show mode) "* " "") (capitalize mode))
-                                               (intern (concat "toko-stack-list-show-" mode))
-                                               (format "Show the %s card" mode)))
-                       '("last" "first" "none") "")
-            " " (toko-capture--button "Quit q" #'quit-window "Close the list"))))
-
-(defun toko-stack-list-refresh ()
-  "Read the cards of the stack of this list again."
-  (pcase-let* ((`(,board . ,id) toko-stack--list)
-               (shown (with-current-buffer board (toko-stack--shown id))))
-    (setq tabulated-list-entries
-          (cl-loop for c in (toko-stack-members id) for i from 1
-                   for row = (toko-thread-row c)
-                   for card = (toko-card c)
-                   collect (list c (vector (number-to-string i)
-                                           (if (equal (plist-get row :role) "answer")
-                                               (plist-get row :agent) "You")
-                                           (propertize (plist-get card :title) 'mouse-face 'highlight
-                                                       'help-echo "mouse-1: open the card")
-                                           (toko-stack--time (plist-get card :created))
-                                           (if (equal c shown) (propertize "Shown" 'face 'bold) ""))))
-          header-line-format (toko-stack--list-header))
-    (tabulated-list-print t)))
+(defun toko-stack--list-callback (id)
+  "Return the callback of the list panel of the stack ID."
+  (lambda (action values)
+    (let ((card (alist-get 'card values)))
+      (pcase action
+        ('change
+         (cond ((not (eq (alist-get 'show values) (intern (nth 1 (toko-stack--row id)))))
+                (toko-stack-set-show id (alist-get 'show values))
+                (rary-panel-update (toko-stack--list-spec id)))
+               ;; A click on a row opens the card; the arrow keys only select.
+               ((mouse-event-p last-input-event)
+                (rary-hide-panel)
+                (toko-stack--open-card id card))))
+        ('open (toko-stack--open-card id card))
+        ('expand (toko-stack-expand id))
+        ('thread (toko-stack-open-thread id))))))
 
 (defun toko-stack-list (id)
-  "Show the list of the cards of the stack ID, in chain order.
-Return the list buffer.  RET or a click on a row opens the card in
-the editor; the stack stays collapsed."
+  "Show the list of the cards of the stack ID in a panel next to the stack.
+A click on a row, or `RET', opens the card in the editor; the stack
+stays collapsed."
   (interactive (list (toko-stack--selected)))
-  (let ((board (current-buffer))
-        (buf (get-buffer-create "*toko stack*")))
-    (with-current-buffer buf
-      (toko-stack-list-mode)
-      (setq toko-stack--list (cons board id))
-      (toko-stack-list-refresh))
-    (select-window (display-buffer buf '((display-buffer-below-selected)
-                                         (window-height . fit-window-to-buffer))))
-    buf))
-
-(defun toko-stack-list-open ()
-  "Open the card at point in the editor.  The stack stays collapsed."
-  (interactive)
-  (pcase-let ((`(,board . ,id) toko-stack--list)
-              (card (or (tabulated-list-get-id) (user-error "No card on this line"))))
-    (with-current-buffer board
-      (if (equal card (toko-stack--shown id))
-          (with-selected-window (or (get-buffer-window board) (display-buffer board))
-            (rary-text-edit (rary-node-id (toko--card-node card))))
-        (toko-stack-edit-card card)))))
-
-(defun toko-stack-list-open-at-mouse (event)
-  "Open the card of the row at the mouse EVENT."
-  (interactive "e")
-  (mouse-set-point event)
-  (when (tabulated-list-get-id)
-    (toko-stack-list-open)))
-
-(defun toko-stack-list-expand ()
-  "Expand the stack of this list and close the list."
-  (interactive)
-  (pcase-let ((`(,board . ,id) toko-stack--list))
-    (quit-window t)
-    (with-current-buffer board
-      (toko-stack-expand id))))
-
-(defun toko-stack--list-show (show)
-  "Set the Show mode SHOW of the stack of this list."
-  (pcase-let ((`(,board . ,id) toko-stack--list))
-    (with-current-buffer board
-      (toko-stack-set-show id show))
-    (toko-stack-list-refresh)))
-
-(defun toko-stack-list-show-last ()
-  "Show the last card of the stack of this list."
-  (interactive)
-  (toko-stack--list-show 'last))
-
-(defun toko-stack-list-show-first ()
-  "Show the first card of the stack of this list."
-  (interactive)
-  (toko-stack--list-show 'first))
-
-(defun toko-stack-list-show-none ()
-  "Show only the stack of this list."
-  (interactive)
-  (toko-stack--list-show 'none))
+  (rary-show-panel (toko-stack--list-spec id) (toko-stack--list-callback id)))
 
 ;;; Growth
 

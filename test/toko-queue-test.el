@@ -263,17 +263,6 @@ agent waits 1 second."
       (should-not (toko--select "SELECT 1 FROM scheduled"))
       (should-not (gethash card2 toko--card-labels)))))
 
-(ert-deftest toko-queue-test-options-later ()
-  "C-u a with When later reads the time and sends later."
-  (toko-queue-test--with-agent
-    (rary-select (list q))
-    (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?l "later")))
-              ((symbol-function 'y-or-n-p) (lambda (&rest _) nil))
-              ((symbol-function 'toko-queue-read-time) (lambda () 1234.0))
-              ((symbol-function 'toko-agent-send) (lambda (&rest args) args)))
-      (should (equal (toko-send-to-agent-with-options)
-                     (list (rary-node q) "fake" :context 'exchange :clear nil :when 1234.0))))))
-
 (ert-deftest toko-queue-test-mode-line ()
   "The mode line text for no run, one running, one running and two queued."
   (should (equal (toko-queue-mode-line-text nil) ""))

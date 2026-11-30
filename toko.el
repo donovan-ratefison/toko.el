@@ -970,7 +970,8 @@ The library uses it to show the new state.")
   "A" #'toko-send-later
   "R" #'toko-runs
   "S" #'toko-scheduled
-  "b" #'toko-switch-board
+  "b" #'toko-boards-panel
+  "?" #'toko-help
   "j" #'toko-find
   "/" #'toko-library
   "s" #'toko-library
@@ -1001,7 +1002,8 @@ back to it.  Keys of rary boards work, and:
   (require 'toko-agent)
   (require 'toko-thread)
   (require 'toko-queue)
-  (require 'toko-stack))
+  (require 'toko-stack)
+  (require 'toko-ui))
 
 (defun toko-board-buffer (board)
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
@@ -1015,14 +1017,18 @@ back to it.  Keys of rary boards work, and:
         (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
         (rary-set-toolbar 'top-right
                           (list (list :key 'toko-legend :icon (expand-file-name "tags.svg" toko--icons)
-                                      :tip "Tag legend")))
+                                      :tip "Tag legend")
+                                (list :key 'toko-help :icon (expand-file-name "help.svg" toko--icons)
+                                      :tip "Help (?)")))
         (add-hook 'rary-toolbar-functions #'toko--toolbar nil t)
+        (toko-ui-setup)
         (current-buffer))))
 
 (defun toko--toolbar (key)
   "Run the toolbar button KEY of a board.  This is in `rary-toolbar-functions'."
-  (when (eq key 'toko-legend)
-    (toko-legend)))
+  (pcase key
+    ('toko-legend (toko-legend))
+    ('toko-help (toko-help))))
 
 (defun toko-open-board (board)
   "Show board BOARD (an ID) in the selected window and return its buffer."
@@ -1052,9 +1058,11 @@ back to it.  Keys of rary boards work, and:
 
 ;;;###autoload
 (defun toko ()
-  "Open the last board of toko, or the board \"Inbox\" at the first run."
+  "Open the last board of toko, or the board \"Inbox\" at the first run.
+On a new database, show the welcome panel."
   (interactive)
-  (toko-open-board (or (caar (toko-boards)) (toko-board-create "Inbox"))))
+  (prog1 (toko-open-board (or (caar (toko-boards)) (toko-board-create "Inbox")))
+    (toko-ui-welcome)))
 
 (defun toko--read-board (prompt &optional new)
   "Read a board name with PROMPT and return its ID.
@@ -1063,13 +1071,17 @@ With NEW non-nil, the choice \"New board...\" reads a name and makes a board."
          (names (append (mapcar #'cadr boards) (and new '("New board..."))))
          (choice (completing-read prompt names nil t)))
     (if (and new (equal choice "New board..."))
-        (let ((name (string-trim (read-string "Name of the new board: "))))
-          (when (string-empty-p name)
-            (user-error "A board needs a name"))
-          (when (assoc name (mapcar #'reverse boards))
-            (user-error "A board named %s exists" name))
-          (toko-board-create name))
+        (toko-read-new-board)
       (car (cl-find choice boards :key #'cadr :test #'equal)))))
+
+(defun toko-read-new-board ()
+  "Read the name of a new board, make the board and return its ID."
+  (let ((name (string-trim (read-string "Name of the new board: "))))
+    (when (string-empty-p name)
+      (user-error "A board needs a name"))
+    (when (toko--select "SELECT 1 FROM boards WHERE name = ?" (list name))
+      (user-error "A board named %s exists" name))
+    (toko-board-create name)))
 
 (defun toko-switch-board (board)
   "Show BOARD.  Interactively, read its name, or \"New board...\"."
@@ -1087,7 +1099,8 @@ With NEW non-nil, the choice \"New board...\" reads a name and makes a board."
   (toko--exec "UPDATE boards SET name = ? WHERE id = ?" (list (string-trim name) board))
   (when-let* ((buf (toko--board-buffer board)))
     (with-current-buffer buf
-      (rename-buffer (format "*toko: %s*" (string-trim name)) t))))
+      (rename-buffer (format "*toko: %s*" (string-trim name)) t)
+      (toko-ui-update-title))))
 
 (defun toko-delete-board (board &optional confirm)
   "Delete BOARD and its placements.  The cards stay in the library.
@@ -1208,16 +1221,15 @@ This is in `rary-context-menu-functions' of a board of toko."
     (require 'toko-tags)
     (define-key-after menu [toko-sep] '(menu-item "--"))
     (define-key-after menu [toko-tag-list] '(menu-item "Tags..." toko-tags :keys "#"))
-    (define-key-after menu [toko-legend] `(menu-item "Legend" ,(toko-legend-menu))))
+    (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend)))
   (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
               (node (rary-node id))
               ((toko--node-card node)))
     (define-key-after menu [toko-sep] '(menu-item "--"))
     (define-key-after menu [toko-send]
       '(menu-item "Send to agent..." toko-send-to-agent :keys "a"))
-    (define-key-after menu [toko-send-options]
-      '(menu-item "Send to agent with options..." toko-send-to-agent-with-options
-                  :keys "C-u a"))
+    (define-key-after menu [toko-send-now]
+      '(menu-item "Send with the last choices" toko-send-now :keys "C-u a"))
     (define-key-after menu [toko-send-later]
       '(menu-item "Send later..." toko-send-later :keys "A"))
     (when (toko-agent-answer-p node)
@@ -1301,7 +1313,13 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-scheduled-restore "toko-queue" "Start the timers of the scheduled sends.")
 (autoload 'toko-tags "toko-tags" "Show the list of the tags: order, color, style and favorite." t)
 (autoload 'toko-legend "toko-tags" "Show the legend of the board: its tags with a style or a color." t)
-(declare-function toko-legend-menu "toko-tags" ())
+(autoload 'toko-send-dialog "toko-ui" "Show the Send dialog of a card." t)
+(autoload 'toko-help "toko-ui" "Show the welcome panel." t)
+(autoload 'toko-boards-panel "toko-ui" "Show the boards panel." t)
+(autoload 'toko-send-now "toko-agent" "Send the selected card with the last choices." t)
+(declare-function toko-ui-setup "toko-ui" ())
+(declare-function toko-ui-welcome "toko-ui" ())
+(declare-function toko-ui-update-title "toko-ui" ())
 (autoload 'toko-import "toko-import" "Import a JSON export of the Toko app." t)
 (autoload 'toko-stack-collapse "toko-stack" "Collapse the chain of the selected card into a stack." t)
 (autoload 'toko-stack-expand "toko-stack" "Expand a stack: show its cards again." t)

@@ -610,20 +610,18 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
         (should (equal (toko-agent-context-prompt (car (last ids)) 'chain) "Q1\n\nQuestion 1."))))))
 
 (ert-deftest toko-test-agent-options-read ()
-  "With a prefix argument, a send reads the agent, the context and the clear choice."
+  "a shows the Send dialog; with a prefix argument, a send uses the last choices."
   (toko-test--with-db
     (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
       (toko-test--with-fake-claude
         (with-current-buffer buf
           (rary-select (list q))
-          (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?w "Whole chain")))
-                    ((symbol-function 'y-or-n-p) (lambda (&rest _) t))
-                    ((symbol-function 'toko-agent-send)
-                     (lambda (node &rest args) (cons (rary-node-id node) args))))
-            (should (equal (toko-send-to-agent-with-options)
-                           (list q "fake" :context 'chain :clear t :when nil)))
-            (should (equal (call-interactively #'toko-send-to-agent)
-                           (list q "fake" :context nil :clear nil :when nil)))))))))
+          (cl-letf (((symbol-function 'toko-agent-send)
+                     (lambda (node &rest args) (cons (rary-node-id node) args)))
+                    ((symbol-function 'toko-send-dialog) (lambda (node) (list 'dialog (rary-node-id node)))))
+            (should (equal (toko-send-now)
+                           (list q "fake" :model nil :context 'card :clear nil :when nil)))
+            (should (equal (call-interactively #'toko-send-to-agent) (list 'dialog q)))))))))
 
 (ert-deftest toko-test-agent-error-result ()
   "An is_error result fails in the live node with its text, and Run again works."

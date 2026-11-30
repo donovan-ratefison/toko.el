@@ -40,7 +40,7 @@
 (require 'rary-live)
 
 (declare-function toko-queue-schedule "toko-queue" (card agent time model context clear))
-(declare-function toko-queue-read-time "toko-queue" ())
+(declare-function toko-send-dialog "toko-ui" (node))
 
 (defun toko-agent--defaults ()
   "Return the agents of the PATH: claude and pi."
@@ -379,25 +379,6 @@ the heading \"## Question\" or \"## Answer \(AGENT)\", and CARD under
           ((null (cdr agents)) (caar agents))
           (t (completing-read "Agent: " (mapcar #'car agents) nil t nil nil (caar agents))))))
 
-(defun toko-agent--read-options ()
-  "Read the context, the clear choice and the time of a send.
-Return (CONTEXT CLEAR TIME).  TIME is nil for a send now, else a float
-time: see `toko-queue-read-time'."
-  (list (pcase (car (read-multiple-choice
-                     "Context"
-                     '((?c "This card" "The card only")
-                       (?l "Last exchange" "The previous question and its answer, then the card")
-                       (?w "Whole chain" "All the cards of the thread, then the card"))))
-          (?l 'exchange)
-          (?w 'chain)
-          (_ 'card))
-        (y-or-n-p "Clear context first? ")
-        (and (eq (car (read-multiple-choice
-                       "When" '((?n "now" "Send the card now")
-                                (?l "later" "Send the card at a time that you give"))))
-                 ?l)
-             (toko-queue-read-time))))
-
 (defun toko-agent--confirm (command dir)
   "Ask before the first run of COMMAND (a list) in DIR in this session."
   (unless (member (cons command dir) toko-agent--confirmed)
@@ -424,19 +405,26 @@ Return its directory, as a directory name."
 ;;; Runs
 
 ;;;###autoload
-(defun toko-send-to-agent (node agent &optional context clear time)
+(defun toko-send-to-agent (node agent &optional context clear time model)
   "Send the card of NODE to AGENT, a name of `toko-agent-list'.
 CONTEXT is `card' (the default), `exchange' or `chain': see
 `toko-agent-context-prompt'.  CLEAR non-nil starts a new conversation.
 TIME non-nil (a float time) sends the card later: see `toko-send-later'.
-Interactively, use the selected card and read the agent when there are
-several.  With a prefix argument, also read the context, \"Clear
-context first?\" and when to send.  Return the value of
-`toko-agent-send'."
+MODEL nil is the default model of the agent.  AGENT nil shows the Send
+dialog of NODE (`toko-send-dialog') in place of a send.
+Interactively, use the selected card and show the Send dialog.  With a
+prefix argument, send at once with the last choices
+\(`toko-agent-send-defaults').  Return the value of `toko-agent-send'."
   (interactive (let ((node (toko--selected-card)))
-                 (append (list node (toko-agent--read))
-                         (and current-prefix-arg (toko-agent--read-options)))))
-  (toko-agent-send node agent :context context :clear clear :when time))
+                 (if (not current-prefix-arg)
+                     (list node nil)
+                   (let ((d (toko-agent-send-defaults (toko--node-card node))))
+                     (list node (or (plist-get d :agent)
+                                    (user-error "No agent: set `toko-agents' or add an agent in the Send dialog"))
+                           (plist-get d :context) nil nil (plist-get d :model))))))
+  (if agent
+      (toko-agent-send node agent :model model :context context :clear clear :when time)
+    (toko-send-dialog node)))
 
 (cl-defun toko-agent-send (node agent &key model context clear when x y)
   "Send the card of NODE to AGENT, a name of `toko-agent-list'.
@@ -620,9 +608,9 @@ Interactively, read the agent and ask first."
             (yes-or-no-p (format "Remove the agent %s? " name)))
     (toko--exec "DELETE FROM agents WHERE name = ?" (list name))))
 
-(defun toko-send-to-agent-with-options ()
-  "Send the selected card to an agent with options.
-Read the agent, the context and \"Clear context first?\"."
+(defun toko-send-now ()
+  "Send the selected card at once with the last choices, without the dialog.
+This is \\`C-u a' on a board."
   (interactive)
   (let ((current-prefix-arg '(4)))
     (call-interactively #'toko-send-to-agent)))
