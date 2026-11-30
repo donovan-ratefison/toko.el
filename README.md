@@ -99,9 +99,10 @@ board with the text as its name. Open, or a double click on a row,
 opens the selected board. `TAB` goes to the rows.
 
 "New board..." and Rename... show a small panel with a field Name and
-the buttons Create (or Rename) and Cancel. `RET` in the field creates
-or renames. An empty name, or a name of another board, shows its
-message under the field and does nothing. Cancel shows the boards
+the buttons Create (or Rename) and Cancel. The edit of the name starts
+at once. `RET` in the field creates or renames. An empty name, or a
+name of another board, shows its message in red under the field and
+does nothing. Cancel shows the boards
 again. `M-x toko-switch-board` reads a board with completion in the
 minibuffer.
 
@@ -223,9 +224,11 @@ the look panel of the board:
 
 - Appearance: Auto (the look of the Emacs theme), Light or Dark.
 - Background: Default (the color of the theme), Paper, Slate, Sage,
-  Lavender, Rose, or Custom... (it reads any color in the minibuffer;
-  `C-g` there keeps the color). A tint shows its light or its dark
-  color for the appearance of the board.
+  Lavender, Rose, or Custom... (it shows the field Custom color and
+  starts its edit). The text is a hex color such as `#e8e4da`: the
+  board shows it as you type. Another text shows "Use #rrggbb" in red
+  under the field, and the board keeps its color. A tint shows its
+  light or its dark color for the appearance of the board.
 - Pattern: None, Dots, Grid, Cross or Lines.
 
 Each change shows on the board at once. `RET` (Done) keeps the look.
@@ -486,8 +489,8 @@ A free text is a field of the dialog. The minibuffer edits it, and the
 field shows the text and the caret as you type: all the editing keys
 of Emacs work, with the history (`M-p`, `M-n`). `RET` ends the edit,
 `TAB` ends it and goes to the next part, `C-g` gives back the text of
-before. The detail line under a field shows a problem at once, and
-Send refuses a field with a problem: the dialog stays, with the focus
+before. A problem shows at once in red under the field, and the box
+border is red. Send refuses a field with a problem: the dialog stays, with the focus
 on that field.
 
 - Custom model ("Custom..." in the models): the edit starts at once.

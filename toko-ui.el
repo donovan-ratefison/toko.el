@@ -243,7 +243,7 @@ CLEAR non-nil is a new conversation.  CARD is the card ID."
                        `((:type field :key custom-model :label "Custom model"
                           :value ,(alist-get 'custom-model values) :placeholder "A model name"
                           :history toko-ui--model-history
-                          :detail ,(toko-ui--error #'toko-ui--model values))))))
+                          :error ,(toko-ui--error #'toko-ui--model values))))))
        ;; A group of presets is one row of choices (for example
        ;; Permissions).  A dangerous choice shows its detail as a caution
        ;; when it is selected; rary has no warning face for a text.
@@ -272,7 +272,7 @@ CLEAR non-nil is a new conversation.  CARD is the card ID."
                  `((:type toggle :key clear :label "Clear context first" :value ,clear)
                    (:type field :key extra :label "Extra arguments" :value ,(alist-get 'extra values)
                     :placeholder "--flag value" :history toko-ui--extra-history
-                    :detail ,(and (stringp agent) (toko-ui--error #'toko-ui--extra agent values)))
+                    :error ,(and (stringp agent) (toko-ui--error #'toko-ui--extra agent values)))
                    (:type chips :key when :value ,when
                     :options ((:value now :label "Send now") (:value hour :label "In 1 hour")
                               (:value tomorrow :label "Tomorrow 9:00")
@@ -280,9 +280,9 @@ CLEAR non-nil is a new conversation.  CARD is the card ID."
                    ,@(and (eq when 'pick)
                           `((:type field :key at :label "Send at" :value ,(alist-get 'at values)
                              :placeholder "+1h, 18:00, tomorrow 9:00"
-                             :detail ,(condition-case err
-                                          (toko-ui--date (toko-ui--parse-time (alist-get 'at values)))
-                                        (user-error (error-message-string err)))))))))
+                             ,@(condition-case err
+                                   (list :detail (toko-ui--date (toko-ui--parse-time (alist-get 'at values))))
+                                 (user-error (list :error (error-message-string err))))))))))
        ;; The context makes the prompt: its preview and the command line
        ;; come under it.
        (:label ,(format "Context · %d %s · %s"
@@ -355,15 +355,6 @@ not have becomes This card."
           (setf (alist-get (toko-ui--flag-key label) values) (and (member label flags) t)))))
     (setf (plist-get toko-ui--send :values) values)))
 
-(defun toko-ui--edit (key)
-  "Give the focus to the field KEY of the panel that shows, and edit it.
-Return when the edit ends."
-  ;; ponytail: private calls of rary-panel.el; use a public call to
-  ;; start an edit when rary has one.
-  (setq rary-panel--focus key)
-  (rary-panel--reveal)
-  (rary-panel--edit-field key))
-
 (defun toko-ui--send-show (&optional focus)
   "Show the Send dialog of `toko-ui--send', with the focus on the item FOCUS."
   (rary-show-panel (append (and focus (list :focus focus)) (toko-ui--send-spec))
@@ -387,8 +378,8 @@ Return when the edit ends."
       ;; The next change compares with the values that show.
       (setf (plist-get toko-ui--send :values) (rary-panel-values))
       (pcase (cons key value)
-        ('(model . custom) (toko-ui--edit 'custom-model))
-        ('(when . pick) (toko-ui--edit 'at))))))
+        ('(model . custom) (rary-panel-edit 'custom-model))
+        ('(when . pick) (rary-panel-edit 'at))))))
 
 (defun toko-ui--send-go (values)
   "Send the card of the dialog with VALUES.
@@ -499,22 +490,22 @@ Signal a `user-error' when DIR does not exist."
             (:items (,@(and (eq kind 'plain)
                             `((:type field :key program :label "Program" :value ,(alist-get 'program v)
                                :placeholder "A program on the PATH"
-                               :detail ,(and (not (string-empty-p program)) (not (executable-find program))
+                               :error ,(and (not (string-empty-p program)) (not (executable-find program))
                                              (format "%s is not on the PATH" program)))))
                      (:type field :key name :label "Name" :value ,(alist-get 'name v)
                       :placeholder ,(toko-ui--agent-name kind program)
-                      :detail ,(and (assoc name (toko-agent-list)) (format "The agent %s exists" name)))
+                      :error ,(and (assoc name (toko-agent-list)) (format "The agent %s exists" name)))
                      ,@(unless (eq kind 'plain)
                          `((:type field :key models :label "Models" :value ,models
                             :placeholder "Empty for the default model"
-                            :detail ,(or (toko-ui--error (lambda () (mapc #'toko-agent--check-model
-                                                                          (split-string models))))
-                                         "A space between two models"))))
+                            :detail "A space between two models"
+                            :error ,(toko-ui--error (lambda () (mapc #'toko-agent--check-model
+                                                                     (split-string models)))))))
                      (:type field :key directory :label "Directory" :value ,dir
-                      :detail ,(condition-case err
-                                   (if (toko-ui--add-directory dir) nil
-                                     "The board directory: the agent follows the board")
-                                 (user-error (error-message-string err)))))))
+                      ,@(condition-case err
+                            (and (not (toko-ui--add-directory dir))
+                                 '(:detail "The board directory: the agent follows the board"))
+                          (user-error (list :error (error-message-string err))))))))
           :buttons '((:key cancel-button :label "Cancel" :hint "Esc")
                      (:key add :label "Add" :hint "RET" :primary t)))))
 
@@ -767,16 +758,17 @@ BOARD nil is a new board."
         :icon (if board toko-ui--board-icon toko-ui--plus-icon)
         :width 400
         :sections `((:items ((:type field :key name :label "Name" :value ,name :submit t
-                              :detail ,(toko-ui--name-error name board)))))
+                              :error ,(toko-ui--name-error name board)))))
         :buttons `((:key cancel-button :label "Cancel" :hint "Esc")
                    (:key done :label ,(if board "Rename" "Create") :hint "RET" :primary t))))
 
-(defun toko-ui--name-panel (board &optional name)
+(defun toko-ui--name-panel (board &optional name again)
   "Show the panel of the name of BOARD, or of a new board when BOARD is nil.
-NAME is the text of the field, by default the name of BOARD.  Create
-makes the board and shows it; Rename renames BOARD.  A name that is
-empty or that another board has does nothing.  Cancel shows the boards
-panel again."
+NAME is the text of the field, by default the name of BOARD.  The edit
+of the name starts at once, except with AGAIN non-nil: the panel shows
+again after a refused name.  Create makes the board and shows it;
+Rename renames BOARD.  A name that is empty or that another board has
+does nothing.  Cancel shows the boards panel again."
   (let ((name (or name (if board (toko-board-name board) ""))))
     (rary-show-panel
      (toko-ui--name-spec board name)
@@ -786,13 +778,15 @@ panel again."
            ('change (rary-panel-update (toko-ui--name-spec board name)))
            ('done
             (if-let* ((err (toko-ui--name-error name board)))
-                (progn (toko-ui--name-panel board name)
+                (progn (toko-ui--name-panel board name t)
                        (user-error "%s" err))
               (if (not board)
                   (toko-switch-board (toko-board-create (string-trim name)))
                 (toko-rename-board board name)
                 (toko-boards-panel))))
-           (_ (toko-boards-panel))))))))
+           (_ (toko-boards-panel))))))
+    (unless again
+      (rary-panel-edit 'name))))
 
 ;;; Board look
 
@@ -808,10 +802,20 @@ A plist (:appearance A :color C :pattern P), or nil.")
   (list :appearance (rary-appearance) :color (plist-get (rary-background) :color)
         :pattern (plist-get (rary-background) :pattern)))
 
-(defun toko-ui--look-spec ()
-  "Return the panel spec of the board look, with the look of the board."
+(defun toko-ui--hex (text)
+  "Return the color of TEXT, \"#rrggbb\", as an integer #xRRGGBB, or nil."
+  (let ((text (string-trim (or text ""))))
+    (and (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" text)
+         (string-to-number (substring text 1) 16))))
+
+(defun toko-ui--look-spec (&optional values)
+  "Return the panel spec of the board look, with the look of the board.
+VALUES are the values of the panel that shows, or nil: then the color
+choice and the field Custom color come from the board."
   (let* ((color (plist-get (rary-background) :color))
-         (tint (car (cl-find-if (lambda (e) (memql color (cdr e))) rary-background-colors))))
+         (tint (car (cl-find-if (lambda (e) (memql color (cdr e))) rary-background-colors)))
+         (choice (or (alist-get 'color values) (cond ((null color) 'default) (tint) (t 'custom))))
+         (text (or (alist-get 'custom-color values) (if color (format "#%06x" color) ""))))
     (list :title "Board look"
           :subtitle (format "The look of %s. It changes at once." (toko-board-name toko--board))
           :icon toko-ui--palette-icon
@@ -822,13 +826,16 @@ A plist (:appearance A :color C :pattern P), or nil.")
                       :options ((:value auto :label "Auto") (:value light :label "Light")
                                 (:value dark :label "Dark")))))
             (:label "Background"
-             :items ((:type chips :key color :value ,(cond ((null color) 'default) (tint) (t color))
+             :items ((:type chips :key color :value ,choice
                       :options ,(append '((:value default :label "Default"))
                                         (mapcar (lambda (e) (list :value (car e) :label (car e)))
                                                 rary-background-colors)
-                                        (and color (not tint)
-                                             (list (list :value color :label (format "#%06x" color))))
-                                        '((:value custom :label "Custom..."))))))
+                                        '((:value custom :label "Custom..."))))
+                     ,@(and (eq choice 'custom)
+                            `((:type field :key custom-color :label "Custom color" :value ,text
+                               :placeholder "#rrggbb"
+                               :error ,(and (not (string-blank-p text)) (not (toko-ui--hex text))
+                                            "Use #rrggbb"))))))
             (:label "Pattern"
              :items ((:type chips :key pattern :value ,(plist-get (rary-background) :pattern)
                       :options ,(mapcar (lambda (p) (list :value p :label (capitalize (symbol-name p))))
@@ -837,15 +844,6 @@ A plist (:appearance A :color C :pattern P), or nil.")
                      (:key cancel-button :label "Cancel" :hint "Esc")
                      (:key done :label "Done" :hint "RET" :primary t)))))
 
-(defun toko-ui--read-color ()
-  "Read a color in the minibuffer and return it as an integer #xRRGGBB."
-  (let ((name (read-color "Background color: ")))
-    (if (string-match "\\`#\\([[:xdigit:]]\\{6\\}\\)\\'" name)
-        (string-to-number (match-string 1 name) 16)
-      (pcase (color-values name)
-        (`(,r ,g ,b) (logior (ash (/ r 257) 16) (ash (/ g 257) 8) (/ b 257)))
-        (_ (user-error "Unknown color: %s" name))))))
-
 (defun toko-ui--look-apply (look)
   "Give the board of this buffer the LOOK, a plist of `toko-ui--look'."
   (rary-set-appearance (plist-get look :appearance))
@@ -853,22 +851,21 @@ A plist (:appearance A :color C :pattern P), or nil.")
 
 (defun toko-ui--look-change (values)
   "Show the VALUES of the look panel on the board at once.
-Custom... reads a color in the minibuffer; \\`C-g' there keeps the old color."
-  (let* ((choice (alist-get 'color values))
-         (color (condition-case err
-                    (pcase choice
-                      ('default nil)
-                      ('custom (toko-ui--read-color))
-                      ((pred stringp) (let ((e (assoc choice rary-background-colors)))
-                                        (if (toko--dark-p) (nth 2 e) (nth 1 e))))
-                      (_ choice))
-                  ((quit user-error)
-                   (when (eq (car err) 'user-error)
-                     (message "%s" (error-message-string err)))
-                   (plist-get (rary-background) :color)))))
-    (toko-ui--look-apply (list :appearance (alist-get 'appearance values) :color color
-                               :pattern (alist-get 'pattern values)))
-    (rary-panel-update (toko-ui--look-spec))))
+Custom... shows the field Custom color and starts its edit.  A color
+of the field that is not \"#rrggbb\" keeps the color of the board."
+  (let ((choice (alist-get 'color values)))
+    (toko-ui--look-apply
+     (list :appearance (alist-get 'appearance values)
+           :color (pcase choice
+                    ('default nil)
+                    ('custom (or (toko-ui--hex (alist-get 'custom-color values))
+                                 (plist-get (rary-background) :color)))
+                    (_ (let ((e (assoc choice rary-background-colors)))
+                         (if (toko--dark-p) (nth 2 e) (nth 1 e)))))
+           :pattern (alist-get 'pattern values)))
+    (rary-panel-update (toko-ui--look-spec values))
+    (when (and (eq choice 'custom) (not (assq 'custom-color values)))
+      (rary-panel-edit 'custom-color))))
 
 (defun toko-ui--look-callback (action values)
   "Answer the ACTION of the look panel with its VALUES."
@@ -880,7 +877,7 @@ Custom... reads a color in the minibuffer; \\`C-g' there keeps the old color."
                          (list :appearance (symbol-name (plist-get look :appearance))
                                :background (or (plist-get look :color) :null)
                                :pattern (symbol-name (plist-get look :pattern))))
-       (rary-show-panel (toko-ui--look-spec) #'toko-ui--look-callback)
+       (rary-show-panel (toko-ui--look-spec values) #'toko-ui--look-callback)
        (message "New boards get this look")))
     ('done (setq toko-ui--look nil))
     (_ (when toko-ui--look

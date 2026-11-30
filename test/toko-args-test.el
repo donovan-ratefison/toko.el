@@ -151,7 +151,7 @@
               (cl-letf (((symbol-function 'toko-ui--send-change)
                          (lambda (values) (funcall real values) (push (toko-ui-test--command) commands))))
                 (ert-simulate-keys (kbd "- x SPC \" / t m p / m y SPC d i r \" RET")
-                  (toko-ui--edit 'extra)))
+                  (rary-panel-edit 'extra)))
               (should (equal (car commands)
                              (concat toko-test--fake-agent " -p --output-format json"
                                      " --dangerously-skip-permissions -x "
@@ -163,7 +163,7 @@
                               commands)))
             (should (equal (car toko-ui--extra-history) "-x \"/tmp/my dir\""))
             (rary-panel--set 'extra "--add-dir \"/tmp/my dir\" --effort high")
-            (should-not (plist-get (toko-ui-test--item 'extra) :detail))
+            (should-not (plist-get (toko-ui-test--item 'extra) :error))
             ;; The preview has 3 lines with text.
             (should (equal (plist-get (cl-find 'code (cl-loop for sec in (plist-get (rary-panel) :sections)
                                                               append (plist-get sec :items))
@@ -183,7 +183,7 @@
                             ("\"\"" . "An extra argument is empty")
                             ("--add-dir \"/tmp" . "A quote is not closed")))
               (rary-panel--set 'extra (car case))
-              (should (equal (plist-get (toko-ui-test--item 'extra) :detail) (cdr case)))
+              (should (equal (plist-get (toko-ui-test--item 'extra) :error) (cdr case)))
               (should (string-suffix-p "json --dangerously-skip-permissions" (toko-ui-test--command))))
             (should (equal (cadr (should-error (rary-panel--press 'send) :type 'user-error))
                            "A quote is not closed"))
