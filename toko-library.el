@@ -50,6 +50,7 @@
   "/" #'toko-library-search
   "t" #'toko-library-filter-tag
   "c" #'toko-library-clear
+  "h" #'toko-history
   "g" #'toko-library-refresh)
 
 (define-derived-mode toko-library-mode tabulated-list-mode "Library"

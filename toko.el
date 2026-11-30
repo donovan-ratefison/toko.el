@@ -828,24 +828,6 @@ Interactively, read them with completion of the existing tags."
                tag)
              (cl-remove-if #'string-empty-p (mapcar #'string-trim tags))))))
 
-(defun toko-history (node)
-  "Show the old bodies of the card of NODE in a buffer, the newest first."
-  (interactive (list (toko--selected-card)))
-  (let* ((card (toko--node-card node))
-         (row (toko-card card)))
-    (with-current-buffer (get-buffer-create "*toko history*")
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (insert (format "#+TITLE: History of %s\n\n" (plist-get row :title)))
-        (pcase-dolist (`(,body ,saved) (toko-card-history card))
-          (insert (format "* %s\n%s\n\n" (format-time-string "%F %T" saved) body)))
-        (when (null (toko-card-history card))
-          (insert "No old versions.\n")))
-      (org-mode)
-      (setq buffer-read-only t)
-      (goto-char (point-min))
-      (pop-to-buffer (current-buffer)))))
-
 (declare-function toko-agent-answer-p "toko-agent" (node))
 (declare-function toko-thread-row "toko-agent" (card))
 
@@ -931,6 +913,7 @@ This is in `rary-node-actions-filter-functions'."
 (autoload 'toko-capture-org-target "toko-capture" "Go to a new buffer for an org-capture of a card.")
 (autoload 'toko-thread "toko-thread" "Show the thread of a card as a chat." t)
 (autoload 'toko-threads "toko-thread" "Show the list of the threads of the agents." t)
+(autoload 'toko-history "toko-history" "Show the versions of a card: view, compare, restore." t)
 
 (provide 'toko)
 ;;; toko.el ends here
