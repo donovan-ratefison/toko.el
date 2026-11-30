@@ -75,7 +75,7 @@ exits.
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
 | `a` | `toko-send-to-agent` | Send the selected card to an agent. |
-| `h` | `toko-history` | Show the old texts of the selected card, the newest first. |
+| `h` | `toko-history` | Show the versions of the selected card: view, compare and restore (see [History](#history)). |
 | `v` | `toko-thread` | Show the thread of the selected card as a chat (see [Threads](#threads)). |
 | `V` | `toko-threads` | Show the list of the threads. |
 
@@ -105,6 +105,7 @@ that are not archived, the last updated first.
 | `o` | Open the editor of the card (put it on the board first when it is not there). |
 | `a` | Archive the card, or bring it back. |
 | `A` | Show or hide the archived cards. |
+| `h` | Show the versions of the card at point (see [History](#history)). |
 | `g` | Read the cards again. |
 | `S` | Sort by the column at point (a key of `tabulated-list-mode`). |
 
@@ -405,6 +406,43 @@ newest card. The newest thread comes first. `RET` (or a click on the
 title, or Open in the header line) opens the thread, `g` (or Refresh)
 reads the threads again.
 
+## History
+
+`h` on a card (or History in its context menu, or `h` in the library)
+shows the versions of its text in the buffer `*toko history: TITLE*`.
+A save of the card editor keeps the old text in the history (the last
+50 texts). The history keeps the text only, not the title or the tags.
+A card has one history buffer: open it again and you get the same
+buffer. The buffer shows each change of the card at once.
+
+![The history of a card next to its board](docs/history.png)
+
+One row per version, the newest first:
+
+| Column | Content |
+|---|---|
+| Version | `current` (the text of the card now), then `-1`, `-2`... |
+| Saved | The date and time of the save that made the version. |
+| Size | The number of characters. |
+| Change | `+N -M`: the lines that the next newer version adds and removes. |
+| First line | The first line that changed (the first line of the text on `current`). |
+
+Two equal versions next to each other show as one row.
+
+| Key | Mouse (header line) | Action |
+|---|---|---|
+| `RET`, `v` | View | Show the version at point in a read-only buffer, in the format of the card (Org, or Markdown when `markdown-mode` is installed, else text). `q` closes it. |
+| `=` | Diff | Show the diff of the version at point against the current text, in a `diff-mode` buffer. |
+| `e` | Ediff | Compare the version at point and the current text with `ediff`, in the same frame. The end of the session (`q`) kills the two buffers of the versions. |
+| `m` | Mark | Mark the version at point (a `*` shows at the left), or remove the mark. With a mark, `=` and `e` compare the marked version and the version at point, in place of the current text. |
+| `r` | Restore | Restore the version at point. It asks first. The current text goes to the history, so nothing is lost. All open boards show the restored text. |
+| `g` | Refresh | Read the history again. |
+| `q` | Quit | Quit the window. |
+
+![A diff of an old version against the current text](docs/history-diff.png)
+
+From Lisp, `(toko-history CARD)` takes a card ID or the node of a card.
+
 ## Where the data lives
 
 - `toko-directory` (default `~/.local/share/toko.el/`, or
@@ -425,6 +463,9 @@ reads the threads again.
 
 ## Limits
 
+- The history keeps the last 50 texts of a card. When it is full, the
+  save time of the oldest version is lost: its Saved column shows
+  "before DATE".
 - The live node of a failed run lives only in the session. A board that
   you open again does not show it.
 - An answer card is 480 units high at most (`toko-agent-answer-max-height`):
