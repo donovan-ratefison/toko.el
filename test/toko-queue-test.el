@@ -270,9 +270,9 @@ agent waits 1 second."
     (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?l "later")))
               ((symbol-function 'y-or-n-p) (lambda (&rest _) nil))
               ((symbol-function 'toko-queue-read-time) (lambda () 1234.0))
-              ((symbol-function 'toko-send-later) (lambda (&rest args) args)))
+              ((symbol-function 'toko-agent-send) (lambda (&rest args) args)))
       (should (equal (toko-send-to-agent-with-options)
-                     (list (rary-node q) "fake" 1234.0 'last nil))))))
+                     (list (rary-node q) "fake" :context 'exchange :clear nil :when 1234.0))))))
 
 (ert-deftest toko-queue-test-mode-line ()
   "The mode line text for no run, one running, one running and two queued."

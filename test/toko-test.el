@@ -59,7 +59,7 @@ Kill the board buffers and delete the directory at the end."
       (should (= (caar (sqlite-select db "PRAGMA user_version")) (length toko--migrations)))
       (dolist (table '("cards" "cards_fts" "history" "boards" "placements" "edges"
                        "agent_sessions" "threads" "scheduled" "imports" "tags"
-                       "stacks" "stack_members" "placements_stack_ad"))
+                       "stacks" "stack_members" "placements_stack_ad" "settings" "agents"))
         (should (sqlite-select db "SELECT name FROM sqlite_master WHERE name = ?" (list table))))
       ;; A second open runs no step again.
       (toko-card-create :title "Kept")
@@ -618,12 +618,12 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
           (rary-select (list q))
           (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) '(?w "Whole chain")))
                     ((symbol-function 'y-or-n-p) (lambda (&rest _) t))
-                    ((symbol-function 'toko-agent--start)
-                     (lambda (&rest args) args)))
+                    ((symbol-function 'toko-agent-send)
+                     (lambda (node &rest args) (cons (rary-node-id node) args))))
             (should (equal (toko-send-to-agent-with-options)
-                           (list q "fake" :context 'chain :clear t)))
+                           (list q "fake" :context 'chain :clear t :when nil)))
             (should (equal (call-interactively #'toko-send-to-agent)
-                           (list q "fake" :context nil :clear nil)))))))))
+                           (list q "fake" :context nil :clear nil :when nil)))))))))
 
 (ert-deftest toko-test-agent-error-result ()
   "An is_error result fails in the live node with its text, and Run again works."

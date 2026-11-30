@@ -89,36 +89,32 @@ database calls this function each time it opens."
            toko--card-labels))
 
 ;;;###autoload
-(defun toko-send-later (node agent time &optional context clear)
+(defun toko-send-later (node agent time &optional context clear model)
   "Send the card of NODE to AGENT at TIME, a float time.
-CONTEXT and CLEAR are the options of `toko-send-to-agent'.  The table
-scheduled keeps the send until it starts.  At TIME the send goes
+CONTEXT, CLEAR and MODEL are the options of `toko-agent-send'.  The
+table scheduled keeps the send until it starts.  At TIME the send goes
 through the queue of AGENT.  Interactively, use the selected card, read
 the agent, then the time.  Return the ID of the scheduled send."
   (interactive (let ((node (toko--selected-card)))
                  (list node (toko-agent--read) (toko-queue-read-time))))
-  (toko--board-check)
-  (let* ((def (toko-agent--def agent))
-         (program (plist-get def :program))
-         (dir (file-name-as-directory (expand-file-name (plist-get def :directory))))
-         (card (toko--node-card node)))
-    (unless (file-directory-p dir)
-      (user-error "The agent directory %s does not exist" dir))
-    (unless (executable-find program)
-      (user-error "The program %s is not on the PATH" program))
-    ;; Ask now: at TIME the user can be away.
-    (toko-agent--confirm (cons program (toko-agent-command def nil)) dir)
-    (toko--exec "INSERT INTO scheduled (card, board, agent, context, clear, at)
-                 VALUES (?, ?, ?, ?, ?, ?)"
-                (list card toko--board agent (symbol-name (or context 'card)) (if clear 1 0)
-                      (float time)))
-    (let ((id (caar (toko--select "SELECT last_insert_rowid()"))))
-      (toko-queue--arm id time)
-      (toko-queue--show-labels card)
-      (toko-queue--scheduled-changed)
-      (message "%s gets \"%s\" at %s" agent (plist-get (toko-card card) :title)
-               (format-time-string "%F %H:%M" time))
-      id)))
+  (toko-agent-send node agent :when time :model model :context context :clear clear))
+
+(defun toko-queue-schedule (card agent time model context clear)
+  "Save the send of CARD to AGENT at TIME in the table scheduled.
+MODEL, CONTEXT and CLEAR are the options of the send.  Use
+`toko-agent-send': it checks the agent and asks first.  Return the ID of
+the scheduled send."
+  (toko--exec "INSERT INTO scheduled (card, board, agent, model, context, clear, at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)"
+              (list card toko--board agent model (symbol-name (or context 'card)) (if clear 1 0)
+                    (float time)))
+  (let ((id (caar (toko--select "SELECT last_insert_rowid()"))))
+    (toko-queue--arm id time)
+    (toko-queue--show-labels card)
+    (toko-queue--scheduled-changed)
+    (message "%s gets \"%s\" at %s" agent (plist-get (toko-card card) :title)
+             (format-time-string "%F %H:%M" time))
+    id))
 
 (defun toko-queue--due (file id)
   "Start the scheduled send ID of the database FILE.
@@ -127,9 +123,9 @@ opens its board buffer without a window and goes through the queue of
 its agent.  An error shows as a message."
   (remhash (cons file id) toko-queue--timers)
   (when-let* (((equal file (toko-queue--file)))
-              (row (car (toko--select "SELECT card, board, agent, context, clear
+              (row (car (toko--select "SELECT card, board, agent, model, context, clear
                                          FROM scheduled WHERE id = ?" (list id)))))
-    (pcase-let ((`(,card ,board ,agent ,context ,clear) row))
+    (pcase-let ((`(,card ,board ,agent ,model ,context ,clear) row))
       (toko--exec "DELETE FROM scheduled WHERE id = ?" (list id))
       (toko-queue--show-labels card)
       (toko-queue--scheduled-changed)
@@ -137,7 +133,7 @@ its agent.  An error shows as a message."
           (with-current-buffer (toko-board-buffer board)
             (toko-agent--start (rary-node-id (or (toko--card-node card)
                                                  (user-error "The card is not on its board")))
-                               agent :context (intern context) :clear (eql clear 1)))
+                               agent :model model :context (intern context) :clear (eql clear 1)))
         (error (message "The scheduled send to %s did not start: %s"
                         agent (error-message-string err)))))))
 

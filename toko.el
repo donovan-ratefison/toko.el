@@ -153,7 +153,14 @@ A link to rary.el (for example in a build directory) leads to its target."
         position INTEGER NOT NULL, PRIMARY KEY (stack, card), UNIQUE (card))"
      "CREATE TRIGGER placements_stack_ad AFTER DELETE ON placements BEGIN
         DELETE FROM stack_members WHERE card = old.card
-          AND stack IN (SELECT id FROM stacks WHERE board = old.board); END"))
+          AND stack IN (SELECT id FROM stacks WHERE board = old.board); END")
+    ;; 7: the settings (JSON values), the agents added in toko and the
+    ;; model of a scheduled send (toko-agent.el).
+    ("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+     "CREATE TABLE agents (name TEXT PRIMARY KEY, kind TEXT NOT NULL, program TEXT,
+        directory TEXT, args TEXT NOT NULL DEFAULT '[]', models TEXT NOT NULL DEFAULT '[]',
+        created REAL NOT NULL)"
+     "ALTER TABLE scheduled ADD COLUMN model TEXT"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -204,6 +211,21 @@ Add a new step at the end; never change an old one.")
 (defun toko--exec (sql &optional values)
   "Run the statement SQL with the bound VALUES."
   (sqlite-execute (toko-db) sql values))
+
+(defun toko-setting (key)
+  "Return the value of the setting KEY, or nil.
+The value is the JSON of the table settings: an object is a plist, an
+array is a list, null and false are nil."
+  (when-let* ((json (caar (toko--select "SELECT value FROM settings WHERE key = ?" (list key)))))
+    (json-parse-string json :object-type 'plist :array-type 'list
+                       :null-object nil :false-object nil)))
+
+(defun toko-set-setting (key value)
+  "Set the setting KEY to VALUE, a value that `json-serialize' takes.
+An array is a vector, null is :null and false is :false."
+  (toko--exec "INSERT INTO settings (key, value) VALUES (?, ?)
+               ON CONFLICT (key) DO UPDATE SET value = excluded.value"
+              (list key (json-serialize value))))
 
 (defvar toko--in-transaction nil "Non-nil inside `toko--transaction'.")
 

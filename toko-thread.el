@@ -390,7 +390,7 @@ Read one also when that agent is not in `toko-agents'."
   (let ((agent (cl-loop for c in (reverse cards)
                         for row = (toko-thread-row c)
                         when (equal (plist-get row :role) "answer") return (plist-get row :agent))))
-    (if (assoc agent toko-agents) agent (toko-agent--read))))
+    (if (assoc agent (toko-agent-list)) agent (toko-agent--read))))
 
 (defun toko-thread--compose (node-card parent agent clear label)
   "Open the reply buffer below the selected window.
