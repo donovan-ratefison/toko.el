@@ -1,52 +1,122 @@
 # toko.el
 
-toko.el is Toko in Emacs: a card workspace. You write cards (Org or
-Markdown text with tags), you put them on boards, you find them again in a
-library with a full text search, and you send a card to a command line
-agent. The answer comes back as a new card, linked to the first one.
+Cards, boards and command line agents in Emacs: Toko in Emacs, on the
+rary canvas.
+
+![The core loop: a region of notes becomes a card, the card goes to claude and waits in the queue, the answer comes back as a linked card, a reply follows it, and two cards go to the archive with Undo in the toast](docs/toko.gif)
+
+[![CI](https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml/badge.svg)](https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+
+In the GIF: `C-c n` makes a card from a region of a notes file, `a`
+sends it to claude (the send waits in the queue while claude answers
+another card), the answer comes back as a linked card, Reply adds a
+follow-up, and `DEL` archives two cards with Undo in the toast.
+
+toko.el is a card workspace. You write cards (Org or Markdown text with
+tags), you put them on boards, you find them again in a library with a
+full text search, and you send a card to a command line agent (claude,
+pi or another program). The answer comes back as a new card, linked to
+the first one. The data is in one SQLite file.
 
 toko.el is a client of [rary](https://github.com/donovan-ratefison/rary),
 a node canvas for Emacs. The boards, the card editor, the images in
-cards and the live nodes come from rary. The package prefix is
-`toko-`.
+cards, the panels and the live nodes come from rary. The package prefix
+is `toko-`. Status: experimental. toko.el needs a development build of
+Emacs 32 with the canvas image type: the install script builds one.
 
-![The Inbox board of the demo](docs/board.png)
+## Contents
 
-## Requirements
+- [Install](#install)
+- [First steps](#first-steps)
+- [Help and the first run](#help-and-the-first-run)
+- [Boards](#boards)
+- [Archive](#archive)
+- [Board look](#board-look)
+- [Copy text and Copy image](#copy-text-and-copy-image)
+- [Library](#library)
+- [Tags](#tags)
+- [Capture](#capture)
+- [Agents](#agents)
+- [Threads](#threads)
+- [Stacks](#stacks)
+- [History](#history)
+- [Import from Toko](#import-from-toko)
+- [Where the data lives](#where-the-data-lives)
+- [Limits](#limits)
+- [Development](#development)
+- [License](#license)
 
-- Emacs 32 built with the canvas image type (see the rary README).
-- rary with its module `rary-core` built (`make build` in rary, or
-  `M-x rary-build-module`).
-- SQLite with FTS5 in Emacs (`sqlite-available-p`). The usual builds
-  have it.
-- For agents: `claude` or `pi` on the `PATH`, or any program that
-  reads a prompt on its standard input (see [Agents](#agents)).
+## Install
 
-## Quick start
+toko.el needs Emacs 32 with the canvas image type and
+[rary](https://github.com/donovan-ratefison/rary) with its Rust module.
+toko.el uses rary features that are newer than the last rary release, so
+it pins a rary commit: the file `RARY_REF` has its hash.
 
-From the checkout, with rary in `/home/donovan/dev/rary` (or set
-`RARY=/path/to/rary`):
+On Debian or Ubuntu, one command installs all of it:
 
-| Command | What it does |
+```sh
+git clone https://github.com/donovan-ratefison/toko.el.git
+cd toko.el
+scripts/install.sh --deps
+```
+
+The script:
+
+1. Clones rary at the commit of `RARY_REF` into `../rary`, next to
+   toko.el. When `../rary` exists, it uses it as it is and gives a
+   warning when it is not at that commit.
+2. Runs the install script of rary: it installs the missing packages
+   (`--deps`, with `sudo apt-get`), builds Emacs with canvas into
+   `~/.local/opt/emacs-canvas` (about 20 minutes, once), builds the rary
+   module and runs the rary self test.
+3. Writes `config.mk` with the paths of Emacs and rary. `make` reads it.
+4. Runs a self test: it makes the demo boards in batch, in a temporary
+   directory.
+
+| Option | What it does |
 |---|---|
-| `make demo` | Opens a clean Emacs with a demo database in a new temporary directory: two boards, cards with tags, a card on both boards, a group, an image in a card and an answer card. Your data does not change. Select a card and press `a` to send it to the demo agent (a small script). |
-| `make run` | Opens a clean Emacs (your init file does not load) on your own data in `~/.local/share/toko.el/`, with the agents of your `PATH`. `C-c n` captures, `C-c N` captures and sends. Use `THEME=modus-vivendi` for the dark theme. |
-| `make test` | Runs the ERT tests. Each test uses a new temporary database. |
-| `make check` | Compiles with warnings as errors, runs the tests and looks for the em dash character. |
-| `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. |
+| `--deps` | Installs the missing Debian or Ubuntu packages with apt. Without it, the script names the packages and stops. |
+| `--emacs PATH` | Uses this Emacs with canvas and does not build one. |
+| `--rary DIR` | Uses this rary checkout as it is. |
 
-The rules compile the Lisp files of rary in `out/elc`, through links to
-the sources. Nothing is written in the rary repository.
+You need Rust 1.92 or later (`cargo` on the `PATH` or in
+`~/.cargo/bin`). The rary script gives the `rustup` command when it
+finds no `cargo`.
 
-In your Emacs:
+For agents: `claude` or `pi` on the `PATH`, or any program that reads a
+prompt on its standard input (see [Agents](#agents)).
+
+In your own Emacs, after the install:
 
 ```elisp
 (add-to-list 'load-path "/path/to/rary")
-(add-to-list 'load-path "/path/to/toko")
+(add-to-list 'load-path "/path/to/toko.el")
 (require 'toko)
 ```
 
 Then `M-x toko`.
+
+## First steps
+
+1. `make run` opens a clean Emacs on your data, with the board Inbox
+   (`M-x toko` in your own Emacs). The first run shows the welcome
+   panel. `make demo` opens a demo database in a temporary directory
+   in place of your data.
+2. `n` (or a double click on the background) adds a card. `RET` opens
+   its editor. `C-c C-c` saves the card.
+3. In any buffer, select a region and press `C-c n` (`make run` binds
+   it, see [Capture](#capture)): the region becomes a card on the board
+   Inbox.
+4. Select a card and press `a`. The Send dialog shows the agents and
+   their options. `RET` sends. A live node shows the run, then the
+   answer comes as a new card with an arrow from the card.
+5. Reply in the action bar of the answer adds a follow-up card. `a` on
+   it continues the same conversation.
+6. `DEL` archives the selected cards. Undo in the toast (or `C-/`)
+   brings them back.
+7. `s` shows the library: type to search all cards. `?` shows the help.
 
 ## Help and the first run
 
@@ -65,6 +135,8 @@ A board without cards shows "This board is empty", with the keys `n`
 first card comes.
 
 ## Boards
+
+![The Inbox board of the demo: the board title with its number of cards, the toolbar, cards with tag styles, an answer of an agent and an image](docs/board.png)
 
 `M-x toko` opens the last board, or the board "Inbox" at the first
 run. A board is a rary board: all keys and mouse actions of rary work.
@@ -114,7 +186,7 @@ minibuffer.
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
 | `#` | `toko-tags` | Show the tag list: order, color, style and favorite (see [Tag styles](#tag-styles)). |
-| `a` | `toko-send-to-agent` | Show the Send dialog of the selected card (see [Send dialog](#send-dialog)). |
+| `a` | `toko-send-to-agent` | Show the Send dialog of the selected card, or of the selected cards (see [Send dialog](#send-dialog) and [Several cards](#several-cards)). |
 | `C-u a` | `toko-send-now` | Send the selected card at once with the last choices, without the dialog. |
 | `A` | `toko-send-later` | Send the selected card to an agent at a later time. |
 | `R` | `toko-runs` | Show the list of the running and the queued sends. |
@@ -356,11 +428,15 @@ a button in the header line.
 The legend of a board (the tags button at the top right of the board,
 or Legend... in the context menu of the background) is a panel. It
 lists the tags of the cards of this board that have a style or a color:
-the color name and the style, and the number of cards. A click on a
-tag (or the arrow keys) selects its cards on the board. Tag list...
-shows the tag list (`#`). With more than 8 tags, a filter field comes
-first, with the focus: type to show only the tags whose name contains
-the text (the case does not matter). `TAB` goes to the tags.
+a dot of the tag color (the light or the dark color of the board look),
+the style (or No style), and the number of cards. A tag without a
+color has no dot. A click on a tag (or the arrow keys) selects its
+cards on the board. Tag list... shows the tag list (`#`). With more
+than 8 tags, a filter field comes first, with the focus: type to show
+only the tags whose name contains the text (the case does not matter).
+`TAB` goes to the tags.
+
+![The legend of the demo board: a dot of the tag color, the style and the number of cards of each tag](docs/legend.png)
 
 ## Capture
 
@@ -465,14 +541,18 @@ in view. It starts with the last choices (see
 [Remembered choices](#remembered-choices)), so `a` then `RET` sends at
 once. `C-u a` sends at once with the same choices, without the dialog.
 
-![The Send dialog: the agents with their model, the permissions with Skip all, the options with extra arguments, the time, the context with the prompt and the command line](docs/send-options.png)
+![The Send dialog of one card: the agents, the models, the options with the permissions, the extra arguments and the time, the context with the prompt and the command line](docs/send-options.png)
 
 | Part | What it shows |
 |---|---|
 | Agent | One row per agent: the name, then the kind, the directory and the conversation that the send continues ("Continues conversation c3039ab9", "Forks conversation ...", or "New conversation"). A badge shows `running` or `2 queued`. An agent whose program is not on the `PATH` is gray, with "Not installed: PROGRAM is not on the PATH". The last row is "Add an agent...". Under the rows, the models: Default model, the models of the agent, the custom models that you used with it, and "Custom...". "Custom..." shows the field Custom model under the models. A `plain` agent has Default model only. The models change with the agent. |
-| Permissions | claude only: one row of choices, Ask (the default, no flag), Plan, Accept edits, Skip all (see [Agent options](#agent-options)). With Skip all, a line "Caution: The agent runs every tool without asking. Use it only in a folder you trust." shows under the row. |
-| Options | One switch per other preset of the agent kind (claude: High effort; pi: its 3 presets), without a detail. A `plain` agent has no presets. Then the switch Clear context first (the send starts a new conversation), the field Extra arguments, and the time (Send now, In 1 hour, Tomorrow 9:00, Pick a time...). "Pick a time..." shows the field Send at under the time. With another time than Send now, the button is Schedule (see [Send later](#send-later)). |
-| Context | The label gives the number of cards and the tokens of the prompt, for example "Context · 5 cards · ~1.2k tokens". The choices: This card, Last exchange, Whole chain. A card without a thread has This card only. Under them, the first 3 lines with text of the prompt, then the exact command line of the send, with the presets and the extra arguments at their place. |
+| Options | claude first has one row of choices for the permissions: Ask (the default, no flag), Plan, Accept edits, Skip all (see [Agent options](#agent-options)). With Skip all, a line "Caution: The agent runs every tool without asking. Use it only in a folder you trust." shows under the row. Then one switch per other preset of the agent kind (claude: High effort; pi: its 3 presets), without a detail. A `plain` agent has no presets. Then the switch Clear context first (the send starts a new conversation), the field Extra arguments, and the time (Send now, In 1 hour, Tomorrow 9:00, Pick a time...). "Pick a time..." shows the field Send at under the time. With another time than Send now, the button is Schedule (see [Send later](#send-later)), and the bottom left of the dialog shows the time of the send, for example "Sends Tue 1 Dec, 18:00". |
+| Context | The label gives the number of cards and the tokens of the prompt, for example "Context · 5 cards · ~1.2k tokens". The choices: This card, Last exchange, Whole chain. A card without a thread has This card only. Under them, the first 2 lines with text of the prompt, then the exact command line of the send, with the presets and the extra arguments at their place. With several selected cards, this part is Cards: see [Several cards](#several-cards). |
+
+The dialog fits in a 1920x1080 screen with all its rows open (Custom
+model, Send at and the row Cards). The fields Custom model and Send at
+have no label: the choice above them ("Custom...", "Pick a time...")
+names them.
 
 | Key or mouse | Action |
 |---|---|
@@ -506,8 +586,9 @@ on that field.
   [Agent options](#agent-options)), shows its message under the field.
 - Send at ("Pick a time..."): the edit starts at once. The text is an
   Org date with a time, for example `+1h`, `18:00`, `fri 9:00` or
-  `tomorrow 9:00`. The detail shows the time that Org reads, for
-  example "Tue 1 Dec, 18:00", or "Cannot read this time". A time in
+  `tomorrow 9:00`. The bottom left of the dialog shows the time that
+  Org reads, for example "Sends Tue 1 Dec, 18:00". A text that Org
+  cannot read shows "Cannot read this time" under the field. A time in
   the past is refused.
 
 "Add an agent..." shows the panel Add an agent in place of the dialog:
@@ -529,8 +610,38 @@ Add puts the agent in the table `agents` (see
 Send dialog with the new agent selected. Cancel goes back with no
 change.
 
-The dialog sends one card. A send of several selected cards is not
-possible: send them one by one.
+### Several cards
+
+![The Send dialog of 3 cards: the row Cards with Together and One per card, and the start of the prompt](docs/send-dialog.png)
+
+Select 2 or more cards, then press `a` or click Send in the action bar
+of one of the selected cards. The dialog title is "Send 3 cards". The
+selected groups and live nodes do not count: only the cards go. One
+selected card sends as before. The cards come in reading order: top to
+bottom, then left to right.
+
+The row Cards has two choices:
+
+- Together (the default): one send. The prompt has the cards in
+  reading order, each under the heading `## Question` (or
+  `## Answer (AGENT)` for an answer card), with an empty line between
+  them, as in the context Whole chain. The first card is the question
+  of the thread and of the conversation. The answer card gets an edge
+  from each selected card. There is no Context row: the cards are the
+  context. The label gives the size, for example
+  "Cards · 3 in one prompt · ~115 tokens", and the preview shows the
+  start of the prompt.
+- One per card: one send per card, with the same options, in reading
+  order, through the queue of the agent. The Context row shows. The
+  label gives the number of sends and the tokens of all the prompts,
+  for example "Cards · 3 sends · ~104 tokens". There is no preview:
+  each card has its own prompt.
+
+`C-u a` with several selected cards sends them Together, with the last
+choices. Send later works for both choices: Together is one scheduled
+send that keeps the list of its cards, One per card is one scheduled
+send per card. Run again of a send of several cards sends the same
+cards again.
 
 ### Agent definitions
 
@@ -751,6 +862,20 @@ goes to the queue of the agent.
   "Send now": the order is strict.
 - There is one queue for each agent name, for all boards. Two agents
   run at the same time.
+- The table `queued` keeps each queued send, so the queue survives a
+  restart of Emacs. When toko opens its database, the queued sends come
+  back in their order: each one opens the buffer of its board (no
+  window shows it) and gets its queued live node back, and the first
+  send of each agent starts. The message "toko: 2 queued sends resumed"
+  shows. You accepted these sends before: they do not ask again. A send
+  whose card is not on its board any more goes, with the message
+  "toko: the queued send to AGENT was dropped: The card is not on its
+  board". A card that a stack hides sends from the stack. A send that
+  runs when Emacs stops is not saved: start it again.
+- A queued send leaves the table when it starts, when you remove it
+  from the queue (context menu, Stop in `toko-runs`, a delete of its
+  live node), when you kill the buffer of its board, and when you
+  delete its card or its board.
 
 ### Send later
 
@@ -768,6 +893,8 @@ that Org reads as you type.
   is on another day) after its tags, in italic. The label is not a tag.
 - At the time, the send opens the buffer of its board (no window shows
   it) and goes through the queue of its agent.
+- Sends with the same time start in the order in which you scheduled
+  them (One per card: the reading order).
 - The table `scheduled` keeps the send until it starts, so it survives
   a restart of Emacs. When toko opens its database, the timers come
   back. A send whose time passed while Emacs was closed starts at once,
@@ -955,7 +1082,7 @@ A conversation with agents is a chain of cards with arrows: the
 question, the answer, a reply, the next answer. A stack folds the chain
 into one node, and the board gets its room back.
 
-![A stack of 7 cards with its shown card, and the list of its cards](docs/stack.png)
+![A stack of 2 cards with the answer as its shown card, and the panel with the list of its cards](docs/stack.png)
 
 ### Collapse a chain
 
@@ -979,6 +1106,12 @@ chain (N cards)" makes a stack. N is the number of cards.
   tags of the first card stays.
 - An edge between a hidden card and a card on the board comes from the
   stack, or goes to it. An edge between two hidden cards does not show.
+  A delete of an edge on the stack deletes the edge of the hidden card.
+- An arrow that you draw to the stack or from it goes to the last card
+  that the stack hides: the last card of the chain with Show: First or
+  None, the card before the shown card with Show: Last. The arrow shows
+  on the stack while it is collapsed, it stays after a reload, and it
+  goes to that card after an expand. Undo removes it.
 - Collapse is one undo step.
 
 ### Show: Last, First or None
@@ -996,7 +1129,7 @@ collapsed.
 
 | Action | Result |
 |---|---|
-| Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. One undo step. |
+| Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. When a card took that place after the collapse, the card goes to the nearest free place, and the board keeps that place. The cards do not cover each other. One undo step. |
 | Second click on the selected stack, List button | The list of the cards in a panel next to the stack, in chain order: title, then number, "You" or the agent and time, and "Shown" on the shown card. |
 | Drag, `S-<arrow>` | The shown card moves with the stack. |
 | Context menu > Show | Last, First or None. |
@@ -1018,6 +1151,12 @@ and becomes the shown card, at the same place: the answer of an agent,
 a Reply card, a follow-up of the thread buffer. The badge counts it.
 With First and None, the new card stays out of the stack; Collapse
 chain adds it later.
+
+A scheduled send (Send later) or a queued send of a card that a stack
+hides runs when it is due: the stack does not expand. Its live node
+shows with a flow edge from the stack. The answer joins the stack at
+the end of the chain, with the arrow from its question, whatever the
+Show choice: with Show: Last it becomes the shown card.
 
 ### Search
 
@@ -1160,8 +1299,12 @@ A second import of the same file makes no duplicates:
   follows, and for an answer the agent and the session of the run.
 - The table `scheduled` has one row per send at a later time: the card,
   the board, the agent, the model, the context, the clear choice, the
-  time and the extra arguments (presets included, a JSON list, or
-  NULL). A row goes when its send starts or when you cancel it.
+  time, the extra arguments (presets included, a JSON list, or NULL)
+  and the cards of a send of several cards (a JSON list, or NULL). A
+  row goes when its send starts or when you cancel it.
+- The table `queued` has one row per queued send, with the same values
+  as `scheduled` (no time) and the time when it went to the queue. A
+  row goes when its send starts or goes from the queue.
 - The table `settings` has one row per setting: a key and a JSON value.
   `last-agent` is the agent of the last send. `send:AGENT` has the last
   model, context and clear choice of AGENT. It also has `flags` (the
@@ -1188,8 +1331,11 @@ A second import of the same file makes no duplicates:
 
 ## Limits
 
-- The queue is in memory. A restart of Emacs loses the queued sends
-  (the live nodes are not saved either). The scheduled sends stay.
+- A restart of Emacs keeps the queued and the scheduled sends, not the
+  sends that run: their live nodes go, and nothing saves their output.
+- With 3 agents, Custom model, Send at and Skip all at the same time,
+  the Send dialog is 46 px taller than a 1920x1080 screen: its rows
+  scroll (the line of the Skip all caution).
 - The title of a live node is the name of its buffer, "AGENT: TITLE"
   (the card title cut at 40 characters). A second send of the same card
   to the same agent shows `AGENT: TITLE<2>`.
@@ -1222,21 +1368,47 @@ A second import of the same file makes no duplicates:
 - A tag style has one color on the board (rary takes one color per
   style): on a card with a ticket tag and an urgent tag, the urgent
   sticker has the color of the ticket tag.
-- The legend shows the color name of a tag, not a colored dot: rary
-  draws the icon of a panel row in the text color.
 - An expand restores the places, the sizes and the edges of the cards,
   but not their z-order: the cards come back on top.
-- The Send dialog sends one card. There is no send of several selected
-  cards.
 - rary takes the accent color of a board from the face `region`. When
   that color is a gray (for example in `modus-operandi`), a board of
   toko takes the blue of the Toko app: a gray primary button looks
   disabled.
-- An edge that you draw from or to a stack is not saved: expand the
-  stack first.
-- A scheduled send of a card that a stack hides does not start ("The
-  card is not on its board"): expand the stack first.
+- A Together send whose other cards (not the first) a stack hides is
+  refused ("A card of the send is not on the board"): expand the stack
+  first.
+- Run again of a send whose question card a stack hid after the send
+  fails ("The question card is not on the board"): expand the stack
+  first.
 - Only GNU/Linux was tested.
+
+## Development
+
+From the checkout, after `scripts/install.sh`:
+
+| Command | What it does |
+|---|---|
+| `make run` | Opens a clean Emacs (your init file does not load) on your own data in `~/.local/share/toko.el/`, with the agents of your `PATH`. `C-c n` captures, `C-c N` captures and sends. Use `THEME=modus-vivendi` for the dark theme. |
+| `make demo` | Opens a clean Emacs with a demo database in a new temporary directory: two boards, cards with tags, a card on both boards, a group, an image in a card and an answer card. Your data does not change. Select a card and press `a` to send it to the demo agent (a small script). |
+| `make check` | Compiles with warnings as errors, runs the ERT tests and looks for the em dash character. The tests run in batch: they need no display. Each test uses a new temporary database. |
+| `make test` | Runs the ERT tests only. |
+| `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. `SHOTS_EL=scripts/docs-shots.el make shots` writes the screenshots of this file in place (crop them before they go to `docs/`). |
+| `make gif` | Records the GIF of the core loop on a private X server and copies it to `docs/toko.gif`. The run uses a temporary home directory and the fake agent `scripts/fake-agent.sh` as claude and pi. It needs Xvfb, xdotool and ffmpeg. |
+
+`make` reads the paths of Emacs and rary in `config.mk` (written by
+`scripts/install.sh`, not in git). Without it, the defaults are
+`~/.local/opt/emacs-canvas/bin/emacs` and `../rary`. A value on the
+command line wins: `make check EMACS=/path/to/emacs RARY=/path/to/rary`.
+
+The rules compile the Lisp files of rary in `out/elc`, through links to
+the sources. Nothing is written in the rary repository.
+
+The GitHub CI (`.github/workflows/ci.yml`) runs `scripts/install.sh --deps`
+and `make check` on Ubuntu 24.04 at each push and pull request. It keeps
+the Emacs build and the Rust build in its cache.
+
+To move to a newer rary, put its commit in `RARY_REF`, run
+`git -C ../rary checkout <commit>` and `make check`.
 
 ## License
 
