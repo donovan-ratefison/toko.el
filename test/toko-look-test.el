@@ -206,13 +206,13 @@ a card of a thread and an answer; a row runs its action."
               (should (equal (toko-look-test--rows)
                              '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
                                "Duplicate" "Color..." "Tags..." "History" "View thread" "Reply"
-                               "Collapse chain" "Archive" "Delete...")))
+                               "Collapse chain" "Archive" "Remove from board...")))
               (rary-panel-cancel))
             (toko-card-more q)
             (should (equal (toko-look-test--rows)
                            '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
                              "Duplicate" "Color..." "Tags..." "History" "View thread"
-                             "Collapse chain" "Archive" "Delete...")))
+                             "Collapse chain" "Archive" "Remove from board...")))
             (let ((rows (plist-get (car (plist-get (car (plist-get (rary-panel) :sections)) :items))
                                    :rows)))
               (should (equal (plist-get (nth 3 rows) :badge) "w"))
@@ -227,7 +227,7 @@ a card of a thread and an answer; a row runs its action."
             (should (equal (toko-look-test--rows)
                            '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
                              "Duplicate" "Color..." "Tags..." "History" "Collapse chain" "Archive"
-                             "Delete...")))
+                             "Remove from board...")))
             (cl-letf (((symbol-function 'toko-read-tags) (lambda (_) '("todo"))))
               (let ((last-input-event ?j))
                 (rary-panel--set 'pick 'tags))

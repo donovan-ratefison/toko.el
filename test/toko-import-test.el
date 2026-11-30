@@ -91,11 +91,13 @@
       ;; Skipped parts.
       (should (= (alist-get 'labels counts) 1))
       ;; The boards show the cards.
+      ;; The archived card keeps its placement, off the board.
       (with-current-buffer (toko-board-buffer work)
-        (should (= (length (rary-nodes)) 4))
+        (should (= (length (rary-nodes)) 3))
         (should (rary-group-p "f-group"))
         (should (equal (rary-group-parent "p-notes") "f-group"))
-        (should (= (length (rary-edges)) 2))))))
+        ;; The link of the archived card shows with the card only.
+        (should (= (length (rary-edges)) 1))))))
 
 (ert-deftest toko-import-test-board-export ()
   "An export of one board is imported; a card without a height fits its text."

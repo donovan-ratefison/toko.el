@@ -21,6 +21,7 @@
 (require 'cl-lib)
 (require 'tabulated-list)
 (require 'toko)
+(require 'toko-stack)
 
 (defcustom toko-library-width 0.4
   "Width of the library side window, a fraction of the frame width."
@@ -192,10 +193,13 @@ at the start of the Match column."
   (or (tabulated-list-get-id) (user-error "No card on this line")))
 
 (defun toko-library-archive (card)
-  "Archive CARD, or bring it back when it is archived."
+  "Archive CARD, or bring it back when it is archived.
+The open boards hide or show its node, at its place."
   (interactive (list (toko-library--card)))
-  (let ((archived (not (plist-get (toko-card card) :archived))))
-    (toko-card-update card :archived archived)
+  (let ((archived (not (plist-get (toko-card card) :archived)))
+        ;; The boards show the change; it is not an undo step of a board.
+        (rary-inhibit-undo t))
+    (if archived (toko-stack--archive (list card)) (toko-stack--unarchive (list card)))
     (message (if archived "Archived. A shows the archived cards." "Back from the archive."))
     (unless (and archived toko-library--archived)
       (forward-line 1))

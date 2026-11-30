@@ -641,7 +641,8 @@ The tag line gets the tag colors again too."
           (let ((tags (toko-tags-list (plist-get (rary-node-data node) :tags))))
             ;; :text again lays out the tag line in its new colors.
             (rary-update-node (rary-node-id node)
-                              :style (toko-tag-style-resolve tags dark)
+                              :style (toko--card-style tags (plist-get (rary-node-data node) :archived)
+                                                       dark)
                               :text (rary-node-text node))))))))
 
 (defun toko-tag-completions ()
@@ -663,6 +664,8 @@ The tag line gets the tag colors again too."
 (defvar-local toko--dirty-edges nil "Hash table of the dirty edge IDs.")
 (defvar-local toko--dirty-board nil "Non-nil when the board settings changed.")
 (defvar-local toko--timer nil "Timer of the next `toko-flush', or nil.")
+(defvar-local toko--show-archived nil
+  "Non-nil when this board shows its archived cards (`toko-toggle-archived').")
 
 (defun toko--boards ()
   "Return the live board buffers of toko."
@@ -719,15 +722,28 @@ in italic."
 
 (defun toko--node-plist (card)
   "Return the node keys :title :text :format :color :style for the CARD plist.
-The style comes from the tags of the card (`toko-tag-style-resolve')."
+The style comes from the tags of the card and its archive state
+\(`toko--card-style')."
   (list :title (plist-get card :title) :text (plist-get card :body)
         :format (plist-get card :format) :color (plist-get card :color)
-        :style (toko-tag-style-resolve (toko-tags-list (plist-get card :tags)) (toko--dark-p))))
+        :style (toko--card-style (toko-tags-list (plist-get card :tags)) (plist-get card :archived)
+                                 (toko--dark-p))))
+
+(defun toko--card-style (tags archived dark)
+  "Return the rary style of a card with the list TAGS.
+It is `toko-tag-style-resolve' of TAGS and DARK.  An ARCHIVED card is
+faded and has the badge \"Archived\" in place of the mark of its tags."
+  (let ((style (toko-tag-style-resolve tags dark)))
+    (if (not archived)
+        style
+      (append (list :presence 'faded :mark 'badge :label "Archived")
+              (cl-loop for (k v) on style by #'cddr
+                       unless (memq k '(:presence :mark :icon :label :halo)) nconc (list k v))))))
 
 (defun toko--data-json (data)
   "Return the node or edge DATA as JSON without the keys of toko, or nil."
   (let ((plist (cl-loop for (k v) on data by #'cddr
-                        unless (or (memq k '(:card :tags)) (null v)) nconc (list k v))))
+                        unless (or (memq k '(:card :tags :archived)) (null v)) nconc (list k v))))
     (and plist (condition-case nil (json-serialize plist) (error nil)))))
 
 (defun toko--json-data (json)
@@ -741,32 +757,35 @@ The style comes from the tags of the card (`toko-tag-style-resolve')."
   "Return the node plists of the placements of BOARD.
 Without STACK, return the placements that no stack of BOARD hides.
 With STACK (an ID), return the placements that STACK hides.  DARK
-non-nil gives the dark tag colors."
+non-nil gives the dark tag colors.  The placements of archived cards
+come only when `toko--show-archived' is non-nil."
   (mapcar (lambda (row)
             (pcase-let ((`(,node ,card ,x ,y ,w ,h ,kind ,title ,color ,data ,title2
-                                 ,body ,format ,tags ,ccolor)
+                                 ,body ,format ,tags ,ccolor ,archived)
                          row))
               (append (list :id node :x x :y y :w w :h h :kind (intern kind))
                       (if card
                           (list :title title2 :text body :format (intern format)
                                 :color ccolor
-                                :style (toko-tag-style-resolve (toko-tags-list tags) dark)
+                                :style (toko--card-style (toko-tags-list tags) (eql archived 1) dark)
                                 :data (append (list :card card :tags tags)
+                                              (and (eql archived 1) (list :archived t))
                                               (toko--json-data data)))
                         (list :title title :color color :data (toko--json-data data))))))
           (toko--select
            (concat "SELECT p.node, p.card, p.x, p.y, p.w, p.h, p.kind, p.title, p.color, p.data,
-                              c.title, c.body, c.format, c.tags, c.color
+                              c.title, c.body, c.format, c.tags, c.color, c.archived
                        FROM placements p LEFT JOIN cards c ON c.id = p.card
-                       WHERE p.board = ? AND "
+                       WHERE p.board = ? AND (? OR coalesce(c.archived, 0) = 0) AND "
                    (if stack "json_extract(p.data, '$.stack') = ?"
                      "NOT EXISTS (SELECT 1 FROM stacks s WHERE s.board = p.board
                                        AND s.id = json_extract(p.data, '$.stack'))")
                    " ORDER BY p.z")
-           (if stack (list board stack) (list board)))))
+           (append (list board (if toko--show-archived 1 0)) (and stack (list stack))))))
 
 (defun toko--load (board)
   "Fill the current buffer with the nodes and the edges of BOARD."
+  (setq toko--show-archived (toko-setting (toko--show-archived-key board)))
   (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
                (rary-inhibit-change-hooks t)
                (rary-inhibit-undo t)
@@ -851,9 +870,13 @@ of the card.  Return the list of the changed card IDs."
                         :tags (and row (toko-tags-list (plist-get row :tags))) fields))
             (rary-inhibit-change-hooks t)
             (rary-inhibit-undo t))
-        (rary-update-node id :data (plist-put (plist-put (copy-sequence (rary-node-data node))
-                                                         :card new)
-                                              :tags (if row (plist-get row :tags) "")))
+        ;; A copy of an archived card is a new card, not archived.
+        (rary-update-node id :data (plist-put (plist-put (plist-put (copy-sequence (rary-node-data node))
+                                                                    :card new)
+                                                         :tags (if row (plist-get row :tags) ""))
+                                              :archived nil)
+                          :style (toko--card-style (and row (toko-tags-list (plist-get row :tags))) nil
+                                                   (toko--dark-p)))
         (puthash new id seen)
         nil))
      ((null row)
@@ -888,7 +911,11 @@ Then show the changed cards on the other boards."
                                             "SELECT card FROM placements WHERE board = ? AND node = ?"
                                             (list toko--board id)))))
                      (push card gone))
-                   (toko--exec "DELETE FROM placements WHERE board = ? AND node = ?"
+                   ;; An archived card keeps its place: the board shows it
+                   ;; again when the card comes back, or with H.
+                   (toko--exec "DELETE FROM placements WHERE board = ? AND node = ?
+                                  AND NOT EXISTS (SELECT 1 FROM cards c
+                                                  WHERE c.id = placements.card AND c.archived = 1)"
                                  (list toko--board id)))
                (let ((card (and (not (eq (rary-node-kind node) 'frame))
                                 (progn (setq changed (append (toko--save-card-node node seen)
@@ -919,8 +946,14 @@ Then show the changed cards on the other boards."
            (let ((edge (rary-edge id)))
              (if (not (and edge (toko--persistent-p (rary-node (rary-edge-from edge)))
                            (toko--persistent-p (rary-node (rary-edge-to edge)))))
-                 (toko--exec "DELETE FROM edges WHERE board = ? AND id = ?"
-                               (list toko--board id))
+                 ;; An edge that left with an archived card stays for its return.
+                 (unless (and (null edge)
+                              (cl-some (lambda (end) (and (not (rary-node end)) (toko--archived-placement-p end)))
+                                       (car (toko--select "SELECT src, dst FROM edges
+                                                             WHERE board = ? AND id = ?"
+                                                          (list toko--board id)))))
+                   (toko--exec "DELETE FROM edges WHERE board = ? AND id = ?"
+                               (list toko--board id)))
                (toko--exec
                 "INSERT OR REPLACE INTO edges (board, id, src, dst, label, kind, color, data)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
@@ -955,8 +988,9 @@ The library uses it to show the new state.")
             (let ((rary-inhibit-change-hooks t)
                   (rary-inhibit-undo t))
               (apply #'rary-update-node (rary-node-id node)
-                     :data (plist-put (copy-sequence (rary-node-data node))
-                                      :tags (plist-get row :tags))
+                     :data (plist-put (plist-put (copy-sequence (rary-node-data node))
+                                                 :tags (plist-get row :tags))
+                                      :archived (plist-get row :archived))
                      (toko--node-plist row)))))))))
 
 (defun toko--killed ()
@@ -992,7 +1026,13 @@ The library uses it to show the new state.")
   "K" #'toko-stack-collapse
   "B" #'toko-look
   "w" #'toko-copy-text
-  "W" #'toko-copy-image)
+  "W" #'toko-copy-image
+  "DEL" #'toko-archive
+  "<delete>" #'toko-archive
+  "<deletechar>" #'toko-archive
+  "S-<delete>" #'toko-remove-from-board
+  "H" #'toko-toggle-archived
+  "U" #'toko-restore)
 
 (define-derived-mode toko-board-mode rary-mode "Toko"
   "Major mode of a board of toko.
@@ -1034,6 +1074,8 @@ back to it.  Keys of rary boards work, and:
                                       :tip "Board look (B)")
                                 (list :key 'toko-legend :icon (expand-file-name "tags.svg" toko--icons)
                                       :tip "Tag legend")
+                                (list :key 'toko-archived :icon (expand-file-name "archive.svg" toko--icons)
+                                      :tip "Show archived cards (H)")
                                 (list :key 'toko-help :icon (expand-file-name "help.svg" toko--icons)
                                       :tip "Help (?)")))
         (add-hook 'rary-toolbar-functions #'toko--toolbar nil t)
@@ -1045,6 +1087,7 @@ back to it.  Keys of rary boards work, and:
   (pcase key
     ('toko-look (toko-look))
     ('toko-legend (toko-legend))
+    ('toko-archived (toko-toggle-archived))
     ('toko-help (toko-help))))
 
 (defun toko-open-board (board)
@@ -1192,6 +1235,10 @@ with EXPAND non-nil, expand the stack first and show the card."
             (progn (toko-stack-expand stack)
                    (toko-place-card card))
           (toko-stack-reveal stack card))
+      (if (plist-get (toko-card card) :archived)
+          ;; An archived card comes back first, at its place when it has one.
+          (progn (toko-restore-cards (list card))
+                 (toko-place-card card expand))
       (let* ((row (or (toko-card card) (error "Unknown card: %s" card)))
            (rary-new-node-function
             (lambda (x y)
@@ -1202,7 +1249,7 @@ with EXPAND non-nil, expand the stack first and show the card."
                 (let ((n (rary-node id)))
                   (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0))))
                 id))))
-        (rary-new-node)))))
+        (rary-new-node))))))
 
 (defun toko-set-tags (node tags)
   "Set the TAGS (a list of strings) of the card of NODE.
@@ -1232,6 +1279,12 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-agent-reply "toko-agent" (answer))
 (declare-function toko-stack-chain "toko-stack" (node-id))
 (declare-function toko-stack--archive "toko-stack" (cards))
+(declare-function toko-stack--unarchive "toko-stack" (cards))
+(declare-function toko-stack--record "toko-stack" (fn &rest args))
+(declare-function toko-stack--id "toko-stack" (node-id))
+(declare-function toko-stack-expand "toko-stack" (id))
+(declare-function toko-stack--draw-edges "toko-stack" ())
+(declare-function rary-show-toast "rary" (text &rest props))
 
 (defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
@@ -1244,7 +1297,12 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key menu [toko-look] '(menu-item "Board look..." toko-look :keys "B"))
     (define-key-after menu [toko-sep] '(menu-item "--"))
     (define-key-after menu [toko-tag-list] '(menu-item "Tags..." toko-tags :keys "#"))
-    (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend)))
+    (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend))
+    (define-key-after menu [toko-archive-sep] '(menu-item "--"))
+    (define-key-after menu [toko-toggle-archived]
+      `(menu-item ,(if toko--show-archived "Hide archived cards" "Show archived cards")
+                  toko-toggle-archived :keys "H"))
+    (define-key-after menu [toko-archive-done] '(menu-item "Archive done cards" toko-archive-done)))
   (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
               (node (rary-node id))
               ((toko--node-card node)))
@@ -1264,7 +1322,12 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key-after menu [toko-copy-text] '(menu-item "Copy text" toko-copy-text :keys "w"))
     (when (toko-card-images node)
       (define-key-after menu [toko-copy-image] '(menu-item "Copy image" toko-copy-image :keys "W")))
-    (define-key-after menu [toko-archive] '(menu-item "Archive" toko-archive)))
+    (if (toko--archived-node-p node)
+        (define-key-after menu [toko-restore] '(menu-item "Restore" toko-restore :keys "U"))
+      (define-key-after menu [toko-archive] '(menu-item "Archive" toko-archive :keys "DEL")))
+    ;; The Delete item of rary: the node leaves the board, the card stays.
+    (define-key menu [delete]
+      '(menu-item "Remove from board..." toko-remove-from-board :keys "S-<delete>")))
   menu)
 
 ;;; Action bar
@@ -1287,9 +1350,12 @@ This is in `rary-context-menu-functions' of a board of toko."
 
 (defun toko--context-button (node)
   "Return the contextual button of the card NODE, or nil.
-It is Reply on an answer, else View thread on a card of a thread, else
-Collapse chain on a card with an arrow."
-  (cond ((toko-agent-answer-p node)
+It is Restore on an archived card, else Reply on an answer, else View
+thread on a card of a thread, else Collapse chain on a card with an arrow."
+  (cond ((toko--archived-node-p node)
+         (list :key 'toko-restore :icon (toko--icon "restore") :tip "Restore (U)"
+               :run (toko--on-card #'toko-restore)))
+        ((toko-agent-answer-p node)
          (list :key 'toko-reply :icon (toko--icon "reply") :tip "Reply"
                :run (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
         ((toko-thread-row (toko--node-card node))
@@ -1373,8 +1439,11 @@ node ID, HINT the key of the action or nil."
                      (list 'reply "Reply" nil (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
                 (and (cdr (toko-stack-chain id))
                      (list 'collapse "Collapse chain" "K" #'toko-stack-collapse))
-                (list 'archive "Archive" nil (toko--on-card #'toko-archive))
-                (list 'delete "Delete..." "DEL" (toko--on-card #'rary-delete-selection))))))
+                (if (toko--archived-node-p node)
+                    (list 'restore "Restore" "U" (toko--on-card #'toko-restore))
+                  (list 'archive "Archive" "DEL" (toko--on-card #'toko-archive)))
+                (list 'remove "Remove from board..." "S-DEL"
+                      (toko--on-card #'toko-remove-from-board))))))
 
 (defun toko-card-more (id)
   "Show the More panel of the card node ID, next to the card.
@@ -1390,17 +1459,249 @@ It lists all the actions of the card; a click on a row or `RET' runs it."
                         actions)
                 (lambda (key) (funcall (nth 3 (assq key actions)) id)))))
 
-(defun toko-archive (node)
-  "Archive the card of NODE and remove it from the board, as one undo step.
-The library shows the card with the archived cards."
-  (interactive (list (toko--selected-card)))
-  (let ((title (rary-node-title node)))
+;;; Archive
+
+;; Archive is the delete of a board (DEL): the card leaves the board,
+;; and its placement stays.  `toko-toggle-archived' (H) shows the
+;; archived cards of a board, faded, and `toko-restore' (U) brings a
+;; card back at its place.  `toko-remove-from-board' (S-<delete>) is
+;; the old delete: the node and its placement go, the card stays in the
+;; library.
+
+(defun toko--show-archived-key (board)
+  "Return the key in the table settings of the Show archived choice of BOARD."
+  (format "show-archived:%d" board))
+
+(defun toko--archived-node-p (node)
+  "Return non-nil when NODE is the node of an archived card."
+  (plist-get (rary-node-data node) :archived))
+
+(defun toko--card-node-p (node)
+  "Return non-nil when NODE is a card node: not a frame, a stack or a run."
+  (and (toko--persistent-p node) (not (eq (rary-node-kind node) 'frame))))
+
+(defun toko--archived-placement-p (node)
+  "Return non-nil when the placement NODE of this board has an archived card."
+  (toko--select "SELECT 1 FROM placements p JOIN cards c ON c.id = p.card
+                  WHERE p.board = ? AND p.node = ? AND c.archived = 1"
+                (list toko--board node)))
+
+(defun toko-archived-cards ()
+  "Return the archived cards that have a placement on this board."
+  (mapcar #'car (toko--select "SELECT p.card FROM placements p JOIN cards c ON c.id = p.card
+                                 WHERE p.board = ? AND c.archived = 1"
+                              (list toko--board))))
+
+(defun toko--archive-apply (cards)
+  "Show the archive state of the database of CARDS on the current board.
+An archived card leaves the board, or fades when the board shows the
+archived cards.  A card back from the archive shows again at its
+placement.  These are model changes: bind `rary-inhibit-change-hooks'
+and `rary-inhibit-undo' for a change of the view only."
+  (let ((dark (toko--dark-p)) gone add)
+    (dolist (card cards)
+      (let ((node (toko--card-node card))
+            (archived (plist-get (toko-card card) :archived)))
+        (cond ((and node archived (not toko--show-archived))
+               (push (rary-node-id node) gone))
+              (node
+               (rary-update-node (rary-node-id node)
+                                 :style (toko--card-style
+                                         (toko-tags-list (plist-get (rary-node-data node) :tags))
+                                         archived dark)
+                                 :data (plist-put (copy-sequence (rary-node-data node))
+                                                  :archived archived)))
+              ((or toko--show-archived (not archived))
+               (push card add)))))
+    (when gone
+      (rary-delete-nodes gone))
+    (when add
+      (rary-add-nodes (cl-remove-if (lambda (p) (or (rary-node (plist-get p :id))
+                                                    (not (member (plist-get (plist-get p :data) :card)
+                                                                 add))))
+                                    (let ((toko--show-archived t))
+                                      (toko--placement-nodes toko--board dark))))
+      (toko-stack--draw-edges))))
+
+(defun toko--archive-sync (cards)
+  "Show the archive state of CARDS on all boards.
+On the boards but the current buffer it is a change of the view: no
+undo step and no save.  `toko-stack--archive' and
+`toko-stack--unarchive' call it, also in an undo and a redo."
+  (dolist (buf (toko--boards))
+    (unless (eq buf (current-buffer))
+      (with-current-buffer buf
+        (let ((rary-inhibit-change-hooks t)
+              (rary-inhibit-undo t))
+          (toko--archive-apply cards))
+        (toko-ui-update-title))))
+  (when toko--board
+    (toko-ui-update-title)))
+
+(defun toko--archive-toast (cards step)
+  "Show the toast of the archive of CARDS, the undo STEP, with Undo."
+  (let ((text (if (cdr cards) (format "%d cards archived" (length cards)) "Card archived"))
+        (key (substitute-command-keys "\\<toko-board-mode-map>\\[rary-undo]")))
+    (if (fboundp 'rary-show-toast)
+        (rary-show-toast text :action "Undo" :hint key
+                         :callback (lambda () (toko--undo-archive cards step)))
+      (message "%s. %s brings %s back." text key (if (cdr cards) "them" "it")))))
+
+(defun toko--undo-archive (cards step)
+  "Bring CARDS back from the archive of the undo STEP, at their place.
+When STEP is still the last undo step, undo it: a redo works then.
+Else restore CARDS as a new undo step.  This is the Undo of the toast."
+  ;; ponytail: `rary--undo' is private; rary has no public call for the
+  ;; last undo step.  Use it when rary gets one.
+  (if (eq (car rary--undo) step)
+      (rary-undo)
+    (toko-restore-cards cards)))
+
+(defun toko--archive (nodes edges)
+  "Archive the cards of NODES and delete EDGES, as one undo step.
+NODES and EDGES are IDs.  A stack node archives its cards, and the
+members of a group go with it.  Another node (a group, a frame, an
+image) goes as with `rary-delete-selection'.  The cards leave the board
+and keep their placements; on a board that shows the archived cards,
+they fade.  An archived card does not change.  Show a toast with Undo.
+Return the archived cards."
+  (toko-flush)
+  (let (cards others step)
     (rary-undo-group
-      (toko-stack--archive (list (toko--node-card node)))
-      (rary-delete-node (rary-node-id node)))
+      (dolist (id nodes)
+        (when-let* ((stack (toko-stack--id id)))
+          (dolist (c (plist-get (toko-stack-expand stack) :members))
+            (when-let* ((n (toko--card-node c)))
+              (push (rary-node-id n) nodes)))))
+      (rary-select (delete-dups (cl-remove-if-not #'rary-node nodes))
+                   (cl-remove-if-not #'rary-edge edges))
+      ;; A group adds its members to the selection.
+      (run-hook-with-args 'rary-delete-selection-functions nil)
+      (mapc #'rary-delete-edge (rary-selected-edges))
+      ;; The edges leave the database while their two ends are on the board.
+      (toko-flush)
+      (dolist (id (rary-selected-nodes))
+        (let ((n (rary-node id)))
+          (cond ((not (toko--card-node-p n)) (push id others))
+                ((not (toko--archived-node-p n)) (push (toko--node-card n) cards)))))
+      (setq cards (nreverse cards))
+      (when cards
+        (toko-stack--archive cards)
+        (toko--archive-apply cards))
+      (when others
+        (rary-select others)
+        ;; rary-live closes the buffer that it made for a live node only
+        ;; in this command.
+        (let ((this-command 'rary-delete-selection))
+          (rary-delete-selection))))
+    ;; ponytail: `rary--undo' is private; see `toko--undo-archive'.
+    (setq step (car rary--undo))
     (toko-flush)
     (run-hooks 'toko-cards-changed-hook)
-    (message "Archived \"%s\". %s brings it back." title (substitute-command-keys "\\[rary-undo]"))))
+    (when cards
+      (toko--archive-toast cards step))
+    cards))
+
+(defun toko-archive ()
+  "Archive the selected cards and delete the selected edges, as one undo step.
+The cards leave the board and keep their place: `toko-restore' or an
+undo brings them back there, and `toko-toggle-archived' shows them.
+A selected stack archives its cards.  Groups and frames go as with
+`rary-delete-selection'.  A toast offers Undo."
+  (interactive)
+  (toko--board-check)
+  (let* ((nodes (rary-selected-nodes))
+         (edges (rary-selected-edges))
+         (live (cl-remove-if (lambda (id) (toko--archived-node-p (rary-node id))) nodes)))
+    (if (and nodes (null live) (null edges))
+        (message "This card is archived. %s restores it."
+                 (substitute-command-keys "\\<toko-board-mode-map>\\[toko-restore]"))
+      (toko--archive live edges))))
+
+(defun toko-archive-done ()
+  "Archive the cards of this board that have the tag done, as one undo step."
+  (interactive)
+  (toko--board-check)
+  (toko-flush)
+  (let ((nodes (cl-loop for n in (rary-nodes)
+                        when (and (toko--card-node-p n) (not (toko--archived-node-p n))
+                                  (member "done" (toko-tags-list (plist-get (rary-node-data n) :tags))))
+                        collect (rary-node-id n))))
+    (if nodes
+        (toko--archive nodes nil)
+      (message "No card with the tag done on this board"))))
+
+(defun toko-restore-cards (cards)
+  "Bring CARDS back from the archive, at their place, as one undo step.
+Return the cards that were archived."
+  (let ((cards (cl-remove-if-not (lambda (c) (plist-get (toko-card c) :archived)) cards)))
+    (when cards
+      (rary-undo-group
+        (toko-stack--unarchive cards)
+        (toko--archive-apply cards))
+      (toko-flush)
+      (run-hooks 'toko-cards-changed-hook))
+    cards))
+
+(defun toko-restore ()
+  "Bring the selected archived cards back from the archive.
+The change is one undo step."
+  (interactive)
+  (toko--board-check)
+  (let ((cards (cl-loop for id in (rary-selected-nodes)
+                        for n = (rary-node id)
+                        when (and (toko--card-node-p n) (toko--archived-node-p n))
+                        collect (toko--node-card n))))
+    (unless cards
+      (user-error "Select an archived card (%s shows them)"
+                  (substitute-command-keys "\\<toko-board-mode-map>\\[toko-toggle-archived]")))
+    (toko-restore-cards cards)
+    (message (if (cdr cards) "%d cards restored" "Card restored") (length cards))))
+
+(defun toko-toggle-archived ()
+  "Show or hide the archived cards of this board.
+The board keeps the choice.  A shown archived card is faded.  This is
+a change of the view: the database keeps the cards and their places."
+  (interactive)
+  (toko--board-check)
+  (toko-flush)
+  (setq toko--show-archived (not toko--show-archived))
+  (toko-set-setting (toko--show-archived-key toko--board) (if toko--show-archived t :false))
+  (let ((rary-inhibit-change-hooks t)
+        (rary-inhibit-undo t))
+    (if toko--show-archived
+        (toko--archive-apply (toko-archived-cards))
+      (when-let* ((ids (cl-loop for n in (rary-nodes)
+                                when (toko--archived-node-p n) collect (rary-node-id n))))
+        (rary-delete-nodes ids))))
+  (toko-ui-update-title)
+  (message (if toko--show-archived "Archived cards shown" "Archived cards hidden")))
+
+(defun toko--drop-placements (nodes)
+  "Delete the placements of NODES of this board: the nodes of archived cards.
+Record the way back for an undo: the undo puts the nodes back, and
+the next save writes their placements again."
+  (dolist (node nodes)
+    (toko--exec "DELETE FROM placements WHERE board = ? AND node = ?" (list toko--board node)))
+  (toko-stack--record #'toko--keep-placements nodes))
+
+(defun toko--keep-placements (nodes)
+  "Record `toko--drop-placements' of NODES for a redo.  This is its undo."
+  (toko-stack--record #'toko--drop-placements nodes))
+
+(defun toko-remove-from-board ()
+  "Remove the selected nodes and edges from the board, after a question.
+The cards stay in the library; an archived card loses its place too.
+The change is one undo step."
+  (interactive)
+  (toko--board-check)
+  (let ((archived (cl-remove-if-not (lambda (id) (toko--archived-node-p (rary-node id)))
+                                    (rary-selected-nodes))))
+    (rary-undo-group
+      (rary-delete-selection t)
+      (when archived
+        (toko--drop-placements archived)))
+    (toko-flush)))
 
 ;;; Copy text and images
 

@@ -80,12 +80,15 @@ exits.
 - The same card can be on several boards. An edit shows on all boards.
 - A paste or a duplicate on the same board makes a copy of the card. A
   paste on another board puts the same card there.
-- A delete on the board removes the card from the board only. The card
-  stays in the library. An empty new card ("New card" with no text)
-  goes when it leaves its last board.
+- `DEL` archives the selected cards (see [Archive](#archive)): they
+  leave the board and keep their place. `S-<delete>` removes the
+  selection from the board, after a question: the card stays in the
+  library. An empty new card ("New card" with no text) goes when it
+  leaves its last board.
 
 The title of the board shows at its top left: the board name and its
-number of cards (the cards that a stack hides count too). A click on
+number of cards (the cards that a stack hides count too, the archived
+cards do not). A click on
 it, or `b`, shows the boards panel: one row per board with its number
 of cards, the open board selected, and a row "New board...". `RET` (or
 Open, or a double click on a row) opens the selected board.
@@ -113,9 +116,13 @@ board with completion in the minibuffer.
 | `B` | `toko-look` | Show the look panel of the board: appearance, background color and pattern (see [Board look](#board-look)). |
 | `w` | `toko-copy-text` | Put the text of the selected card (title, empty line, body) in the kill ring and on the clipboard. |
 | `W` | `toko-copy-image` | Put an image of the selected card on the clipboard, as image data (see [Copy text and Copy image](#copy-text-and-copy-image)). |
+| `DEL`, `<delete>` | `toko-archive` | Archive the selected cards and delete the selected edges, as one undo step (see [Archive](#archive)). |
+| `S-<delete>` | `toko-remove-from-board` | Remove the selection from the board, after a question. The cards stay in the library. |
+| `H` | `toko-toggle-archived` | Show or hide the archived cards of the board. |
+| `U` | `toko-restore` | Bring the selected archived cards back from the archive. |
 
-Other commands: `toko-archive` (archive the selected card and
-remove it from the board; undo brings it back), `toko-card-more`
+Other commands: `toko-archive-done` (archive the cards of the board
+with the tag done), `toko-card-more`
 (the More panel of the selected card), `toko-rename-board`,
 `toko-delete-board` (it asks
 first; the cards stay in the library), `toko-set-board-directory`
@@ -128,9 +135,10 @@ most, in this order:
 2. Send to agent.
 3. Copy text.
 4. Copy image, only when the card has an image.
-5. One button for the kind of the card: Reply on an answer, else View
-   thread on a card of a thread, else Collapse chain on a card with an
-   arrow to another card. A plain card has none.
+5. One button for the kind of the card: Restore on an archived card,
+   else Reply on an answer, else View thread on a card of a thread,
+   else Collapse chain on a card with an arrow to another card. A plain
+   card has none.
 6. More.
 
 | Card | Action bar |
@@ -140,22 +148,57 @@ most, in this order:
 | A card with an arrow (no thread) | Edit, Send, Copy text, Collapse chain, More |
 | A card of a thread (a question) | Edit, Send, Copy text, View thread, More |
 | An answer of an agent | Edit, Send, Copy text, Reply, More |
+| An archived card (shown with `H`) | Edit, Send, Copy text, Restore, More |
 
 More shows a panel next to the card with all the actions of the card
 and their keys: Edit, Send to agent..., Send later..., Copy text, Copy
 image (dim when the card has no image), Duplicate, Color..., Tags...,
 History, View thread (on a card of a thread), Reply (on an answer),
-Collapse chain (on a card with an arrow), Archive and Delete... (it
-asks first). A click on a row runs it. The arrow keys move in the list
+Collapse chain (on a card with an arrow), Archive (Restore on an
+archived card) and Remove from board... (it asks first). A click on a row runs it. The arrow keys move in the list
 and `RET` runs the selected row. `Esc` closes the panel.
 
 An image node has Copy image after View in its action bar.
 
 The context menu of a card adds Send to agent..., Send with the last
 choices, Tags..., History, Copy text, Copy image (when the card has an
-image) and Archive. A card of a thread also has View thread. The
+image) and Archive (Restore on an archived card). Its Delete item is
+Remove from board.... A card of a thread also has View thread. The
 context menu of the background starts with Board look..., and has
-Tags... and Legend... (the legend panel).
+Tags..., Legend... (the legend panel), Show (or Hide) archived cards
+and Archive done cards.
+
+## Archive
+
+A board does not fill up: archive the cards that you do not need now.
+
+- `DEL` (or Archive in the More panel and the context menu) archives
+  the selected cards as one undo step. The cards leave the board and
+  keep their placement: place, size and group. The selected edges go
+  too. The edges of an archived card stay for its return. A selected
+  stack archives its cards. Groups and frames go as with a delete of
+  rary.
+- A toast says "Card archived" (or "3 cards archived") with Undo.
+  Undo brings the cards back at their place. `C-/` works too.
+- `H` (or the archive box button of the toolbar) shows the archived
+  cards of the board, faded, with the badge "Archived". `H` again
+  hides them. Each board keeps this choice. The tip of the button
+  gives the number of archived cards.
+- On an archived card, `U` (or Restore in its action bar, the More
+  panel and the context menu) brings it back. `DEL` does nothing on
+  it.
+- `M-x toko-archive-done` (Archive done cards in the context menu of
+  the background) archives the cards of the board with the tag done,
+  as one undo step.
+- The title pill counts the cards that are not archived. A board with
+  only archived cards says "All cards are archived" with the key `H`.
+- `S-<delete>` (Remove from board...) removes the node and its
+  placement after a question. The card stays in the library.
+- The library (`a`) archives a card or brings it back: the open
+  boards hide or show its node at its place. A card that you place
+  from the library comes back from the archive.
+- An archived card without a placement on the board (an archive of an
+  older version) stays off the board.
 
 ## Board look
 
@@ -924,8 +967,8 @@ collapsed.
 | Drag, `S-<arrow>` | The shown card moves with the stack. |
 | Context menu > Show | Last, First or None. |
 | Context menu > Open thread | The thread of the last card (see [Threads](#threads)). |
-| Context menu > Archive all (N cards)... | It asks first. Archives all cards of the stack, removes them and the stack from the board. One undo step brings all back. |
-| Context menu > Delete, Delete button, `DEL` | Removes the stack and shows the cards again. No card is deleted. |
+| Context menu > Archive all (N cards)..., `DEL` | The menu item asks first. Archives all cards of the stack and removes the stack, as `DEL` on cards does (see [Archive](#archive)). One undo step brings all back. |
+| Context menu > Delete, Delete button | Removes the stack and shows the cards again. No card is deleted. |
 
 In the list, a click on a row (or the arrow keys, then `RET` or Open)
 opens the card in an editor: the stack stays collapsed. `C-c C-c` (or

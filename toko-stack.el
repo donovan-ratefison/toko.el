@@ -420,36 +420,33 @@ The change is one undo step."
         (toko-stack--make (plist-put (plist-put (plist-put snap :show show) :x nil) :y nil))))))
 
 (defun toko-stack--unarchive (cards)
-  "Bring CARDS back from the archive.  Record the archive for a redo."
-  (dolist (c cards)
-    (toko-card-update c :archived nil))
-  (toko-stack--record #'toko-stack--archive cards))
+  "Bring CARDS back from the archive.  Record the archive for a redo.
+The other open boards show the change (`toko--archive-sync')."
+  (toko--transaction
+    (dolist (c cards)
+      (toko-card-update c :archived nil)))
+  (toko-stack--record #'toko-stack--archive cards)
+  (toko--archive-sync cards))
 
 (defun toko-stack--archive (cards)
-  "Archive CARDS.  Record the way back for an undo."
-  (dolist (c cards)
-    (toko-card-update c :archived t))
-  (toko-stack--record #'toko-stack--unarchive cards))
+  "Archive CARDS.  Record the way back for an undo.
+The other open boards show the change (`toko--archive-sync')."
+  (toko--transaction
+    (dolist (c cards)
+      (toko-card-update c :archived t)))
+  (toko-stack--record #'toko-stack--unarchive cards)
+  (toko--archive-sync cards))
 
 (defun toko-stack-archive-all (id &optional confirm)
-  "Archive the cards of the stack ID, then remove them and the stack.
-The cards and the stack leave the current board.
-With CONFIRM non-nil (always for an interactive call), ask first.
-The change is one undo step."
+  "Archive the cards of the stack ID and remove the stack.
+The cards leave the current board and keep their places, as with
+`toko-archive'.  With CONFIRM non-nil (always for an interactive call),
+ask first.  The change is one undo step."
   (interactive (list (toko-stack--selected) t))
-  (let ((members (toko-stack-members id)))
-    (when (or (not confirm)
-              (yes-or-no-p (format "Archive the %d cards of this stack? " (length members))))
-      (rary-undo-group
-        (toko-stack-expand id)
-        (toko-stack--archive members)
-        (dolist (c members)
-          (when-let* ((n (toko--card-node c)))
-            (rary-delete-node (rary-node-id n)))))
-      (toko-flush)
-      (run-hooks 'toko-cards-changed-hook)
-      (message "%d cards archived. %s brings them back." (length members)
-               (substitute-command-keys "\\[rary-undo]")))))
+  (when (or (not confirm)
+            (yes-or-no-p (format "Archive the %d cards of this stack? "
+                                 (length (toko-stack-members id)))))
+    (toko--archive (list (car (toko-stack--row id))) nil)))
 
 (defun toko-stack-delete (id)
   "Remove the stack ID and show its cards again.  No card is deleted."

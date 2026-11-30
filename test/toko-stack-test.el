@@ -278,7 +278,8 @@ Return (BUFFER NODES BILLING): NODES are the node IDs in chain order."
           (should-not (toko-stack-test--face))
           (should-not (toko--select "SELECT * FROM stacks"))
           (should (rary-node billing))
-          (should (= (caar (toko--select "SELECT count(*) FROM placements")) 1))
+          ;; The archived cards keep their placements.
+          (should (= (caar (toko--select "SELECT count(*) FROM placements")) 8))
           ;; One undo: the cards, the stack and the placements come back.
           (rary-undo)
           (dolist (c cards)

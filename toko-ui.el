@@ -462,6 +462,7 @@ It starts with the last choices: `RET' sends at once."
                            ("#" . "Tags: colors and styles")
                            ("v" . "Thread of an answer")
                            ("K" . "Collapse a chain into a stack")
+                           ("DEL" . "Archive (H shows the archived cards)")
                            ("?" . "This help"))))))
         :buttons '((:key guide :label "Open the guide")
                    (:key import :label "Import from Toko")
@@ -492,24 +493,54 @@ Outside a board, show the last board first."
 
 ;;; Board title, boards panel and empty hint
 
-(defun toko-ui--card-count ()
+(defun toko-ui--card-count (archived)
   "Return the number of cards of this board, with the cards that a stack hides.
-A new card node has no card before the next save: its node ID counts."
-  (length (delete-dups
-           (cl-loop for n in (rary-nodes)
-                    for stack = (plist-get (rary-node-data n) :toko-stack)
-                    append (cond (stack (toko-stack-members stack))
-                                 ((and (toko--persistent-p n) (not (eq (rary-node-kind n) 'frame)))
-                                  (list (or (toko--node-card n) (rary-node-id n)))))))))
+A new card node has no card before the next save: its node ID counts.
+The cards of the list ARCHIVED do not count."
+  (length (cl-set-difference
+           (delete-dups
+            (cl-loop for n in (rary-nodes)
+                     for stack = (plist-get (rary-node-data n) :toko-stack)
+                     append (cond (stack (toko-stack-members stack))
+                                  ((and (toko--persistent-p n) (not (eq (rary-node-kind n) 'frame)))
+                                   (list (or (toko--node-card n) (rary-node-id n)))))))
+           archived :test #'equal)))
 
 (defun toko-ui--count-text (n)
   "Return \"1 card\" or \"N cards\"."
   (format "%d %s" n (if (= n 1) "card" "cards")))
 
+(defvar-local toko-ui--all-archived nil
+  "Non-nil when the empty hint of this board says that all cards are archived.")
+
 (defun toko-ui-update-title ()
-  "Show the board name and its card count in the title pill of this board."
-  (rary-set-board-title (toko-board-name toko--board) (toko-ui--count-text (toko-ui--card-count))
-                        toko-ui--board-icon))
+  "Show the board name and its card count in the title pill of this board.
+The count is the cards that are not archived.  The Show archived button
+and the empty hint show the archived cards too."
+  (let* ((archived (toko-archived-cards))
+         (n (length archived)))
+    (rary-set-board-title (toko-board-name toko--board)
+                          (toko-ui--count-text (toko-ui--card-count archived))
+                          toko-ui--board-icon)
+    (rary-update-toolbar-button
+     'toko-archived :state (if toko--show-archived 'on 'normal)
+     :tip (format "%s %s (H)" (if toko--show-archived "Hide" "Show")
+                  (if (zerop n) "archived cards" (format "%d archived %s" n (if (= n 1) "card" "cards")))))
+    (unless (eq toko-ui--all-archived (> n 0))
+      (setq toko-ui--all-archived (> n 0))
+      (toko-ui--empty-hint))))
+
+(defun toko-ui--empty-hint ()
+  "Show the hint of an empty board.
+When the board has archived cards, the hint says it, with the key H."
+  (if toko-ui--all-archived
+      (rary-set-empty-hint "All cards are archived"
+                           "The archived cards keep their place on this board."
+                           (list '("H" . "Show archived cards") '("n" . "New card")))
+    (rary-set-empty-hint "This board is empty"
+                         "Add a card, capture text from any buffer, or import your Toko library."
+                         (list '("n" . "New card") (cons (toko-ui--capture-key) "Capture")
+                               '("?" . "Help")))))
 
 (defun toko-ui--changed (op type _id)
   "Show the new card count after a node add or delete (OP and TYPE).
@@ -534,11 +565,8 @@ the blue of the Toko app."
   "Give the board of this buffer its accent, its title pill and its empty hint."
   (setq-local rary-theme-function #'toko-ui--theme)
   (rary-refresh-theme)
+  (toko-ui--empty-hint)
   (toko-ui-update-title)
-  (rary-set-empty-hint "This board is empty"
-                       "Add a card, capture text from any buffer, or import your Toko library."
-                       (list '("n" . "New card") (cons (toko-ui--capture-key) "Capture")
-                             '("?" . "Help")))
   (add-hook 'rary-change-functions #'toko-ui--changed nil t)
   (add-hook 'rary-board-title-functions #'toko-ui--title-click nil t))
 
