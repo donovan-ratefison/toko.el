@@ -364,6 +364,7 @@ list of (ID NAME) of the imported boards."
     (toko--flush-all)
     (condition-case err
         (toko--transaction
+          (toko-import--tags (alist-get 'tags data))
           (dolist (b (alist-get 'boards data))
             (let ((local (toko-import--board b)))
               (puthash (alist-get 'id b) local boards)
@@ -464,6 +465,23 @@ list of (ID NAME) of the imported boards."
       (run-hooks 'toko-cards-changed-hook)
       (list :counts toko-import--counts
             :boards (mapcar (lambda (id) (list id (toko-board-name id))) ids)))))
+
+;;; Tags
+
+(defun toko-import--tags (tags)
+  "Add the Toko TAGS (alists) to the table tags, in their Toko order.
+A tag that exists keeps its color and its style when they are set;
+else it gets the Toko values.  A Toko favorite becomes a favorite."
+  (dolist (tag (sort (copy-sequence tags)
+                     (lambda (a b) (< (or (alist-get 'position a) 0) (or (alist-get 'position b) 0)))))
+    (let* ((name (toko-import--tag (alist-get 'name tag)))
+           (color (car (assoc (alist-get 'color tag) toko-tag-palette)))
+           (style (toko--style-json (toko-style-from-alist (alist-get 'style tag)))))
+      (toko--tag-ensure (list name))
+      (toko--exec "UPDATE tags SET color = coalesce(color, ?), style = coalesce(style, ?),
+                     favorite = max(favorite, ?) WHERE name = ?"
+                  (list color style (if (alist-get 'favorite tag) 1 0) name))))
+  (toko--tags-changed))
 
 ;;; Command
 

@@ -659,7 +659,8 @@ run.  A new session becomes the current session of the agent."
          (question (plist-get run :question))
          (qcard (toko-card (plist-get run :card)))
          (card (toko-card-create :title (format "Answer: %s" (plist-get qcard :title))
-                                 :body text :format toko-agent-answer-format))
+                                 :body text :format toko-agent-answer-format
+                                 :tags '("answer")))
          (rary-inhibit-undo t)
          id)
     (toko-thread-add card (plist-get run :card) "answer" agent session)
@@ -669,7 +670,8 @@ run.  A new session becomes the current session of the agent."
     (setq id (rary-add-node :x (rary-node-x lnode) :y (rary-node-y lnode) :w 360
                             :title (format "Answer: %s" (plist-get qcard :title))
                             :text text :format toko-agent-answer-format
-                            :data (list :card card :tags "")))
+                            :style (toko-tag-style-resolve '("answer") (toko--dark-p))
+                            :data (list :card card :tags ":answer:")))
     (rary-node-fit-height id)
     (when (> (rary-node-h (rary-node id)) toko-agent-answer-max-height)
       (rary-update-node id :h toko-agent-answer-max-height))

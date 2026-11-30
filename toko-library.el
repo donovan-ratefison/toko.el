@@ -162,7 +162,7 @@
 
 (defun toko-library-filter-tag (tag)
   "Show only the cards with TAG.  An empty TAG shows all cards."
-  (interactive (list (completing-read "Tag (empty for all): " (toko-all-tags) nil t)))
+  (interactive (list (completing-read "Tag (empty for all): " (toko-tag-completions) nil t)))
   (setq toko-library--tag (and (not (string-empty-p tag)) tag))
   (toko-library-refresh))
 

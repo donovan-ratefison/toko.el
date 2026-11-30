@@ -58,7 +58,7 @@ Kill the board buffers and delete the directory at the end."
     (let ((db (toko-db)))
       (should (= (caar (sqlite-select db "PRAGMA user_version")) (length toko--migrations)))
       (dolist (table '("cards" "cards_fts" "history" "boards" "placements" "edges"
-                       "agent_sessions" "threads" "scheduled" "imports"))
+                       "agent_sessions" "threads" "scheduled" "imports" "tags"))
         (should (sqlite-select db "SELECT name FROM sqlite_master WHERE name = ?" (list table))))
       ;; A second open runs no step again.
       (toko-card-create :title "Kept")
@@ -346,6 +346,9 @@ An empty new card goes with its last placement."
               (should (string-match-p "Plan for \"Refactor the parser\""
                                       (rary-node-text answer)))
               (should (eq (rary-node-format answer) 'markdown))
+              ;; The tag answer gives the bot answer style.
+              (should (equal (plist-get (toko-card (toko--node-card answer)) :tags) ":answer:"))
+              (should (equal (rary-node-style answer) '(:silhouette bubble-left :mark badge :icon bot)))
               (should (equal (rary-edge-label edge) "fake"))
               (should (equal (rary-edge-from edge) q))
               (should (= (caar (toko--select "SELECT count(*) FROM placements")) 2))

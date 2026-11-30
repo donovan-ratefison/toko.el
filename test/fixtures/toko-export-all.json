@@ -64,11 +64,14 @@
   ],
   "tags": [
     {"id": "t-prompt", "name": "Prompt", "color": "blue", "createdAt": "2026-11-01T08:00:00.000Z",
-     "style": null, "favorite": false, "position": 0},
+     "style": {"silhouette": "note", "outline": null, "halo": false, "mark": null, "icon": "check",
+               "surface": "lined", "presence": null}, "favorite": true, "position": 0},
     {"id": "t-review", "name": "Code Review", "color": "teal", "createdAt": "2026-11-01T08:00:00.000Z",
-     "style": null, "favorite": false, "position": 1},
+     "style": {"silhouette": null, "outline": "rail", "halo": true, "mark": "sticker", "icon": "mail",
+               "surface": null, "presence": null}, "favorite": false, "position": 1},
     {"id": "t-reply", "name": "agent-reply", "color": "zinc", "createdAt": "2026-11-01T08:00:00.000Z",
-     "style": null, "favorite": false, "position": 2}
+     "style": {"silhouette": "bubble-left", "outline": null, "halo": false, "mark": "badge", "icon": "bot",
+               "surface": null, "presence": null}, "favorite": false, "position": 2}
   ],
   "cardTags": [
     {"cardId": "c-plan", "tagId": "t-prompt"},

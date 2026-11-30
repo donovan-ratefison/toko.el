@@ -55,8 +55,14 @@ The images go in its subdirectory assets/."
 
 (defcustom toko-tag-colors nil
   "Alist (TAG . COLOR) of the tag colors on the cards.
-COLOR is a color name or #RRGGBB.  A tag without a color is dim."
+COLOR is a color name or #RRGGBB.  A tag without a color is dim.
+Obsolete: the first open of a database copies these colors to its
+table tags."
   :type '(alist :key-type string :value-type color))
+
+(make-obsolete-variable 'toko-tag-colors
+                        "tag colors live in the table tags of the database: use `toko-tags'."
+                        "0.2.0")
 
 (defcustom toko-save-delay 0.4
   "Seconds without a board change before the changes go to the database."
@@ -74,6 +80,8 @@ A link to rary.el (for example in a build directory) leads to its target."
 
 (defvar toko--db nil "The open database, or nil.")
 (defvar toko--db-file nil "File name of `toko--db'.")
+(defvar toko--tags)
+(defvar toko--icons)
 
 (defconst toko--migrations
   '(("CREATE TABLE cards (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
@@ -122,7 +130,19 @@ A link to rary.el (for example in a build directory) leads to its target."
         agent TEXT NOT NULL, context TEXT NOT NULL, clear INTEGER NOT NULL, at REAL NOT NULL)")
     ;; 4: the Toko IDs of the imported boards and cards (toko-import.el).
     ("CREATE TABLE imports (source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL,
-        local TEXT NOT NULL, PRIMARY KEY (source, kind, id))"))
+        local TEXT NOT NULL, PRIMARY KEY (source, kind, id))")
+    ;; 5: the tags, with their color, style, order and favorite (toko-tags.el).
+    ;; The tags of the cards get a row each, in alphabetical order.
+    ("CREATE TABLE tags (name TEXT PRIMARY KEY, color TEXT, style TEXT,
+        position INTEGER NOT NULL, favorite INTEGER NOT NULL DEFAULT 0)"
+     "WITH RECURSIVE split(rest, tag) AS (
+        SELECT substr(tags, 2), NULL FROM cards WHERE tags != ''
+        UNION ALL
+        SELECT substr(rest, instr(rest, ':') + 1), substr(rest, 1, instr(rest, ':') - 1)
+          FROM split WHERE rest != '')
+      INSERT INTO tags (name, position)
+        SELECT tag, row_number() OVER (ORDER BY tag) - 1
+          FROM (SELECT DISTINCT tag FROM split WHERE tag != '')"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -138,7 +158,9 @@ Add a new step at the end; never change an old one.")
                   (dolist (sql steps)
                     (sqlite-execute db sql))
                   ;; A pragma takes no parameter; N is an integer of this file.
-                  (sqlite-execute db (format "PRAGMA user_version = %d" n))))))
+                  (sqlite-execute db (format "PRAGMA user_version = %d" n))))
+    (when (< version 5)
+      (toko--tags-upgrade db))))
 
 (defun toko-db ()
   "Return the database of `toko-directory'.  Open it when necessary."
@@ -160,6 +182,7 @@ Add a new step at the end; never change an old one.")
   "Close the database."
   (when toko--db
     (sqlite-close toko--db))
+  (setq toko--tags nil)
   (setq toko--db nil
         toko--db-file nil))
 
@@ -215,6 +238,7 @@ nested transactions."
 Keys: :id :title :body :format :tags (a list of strings) :color."
   (let ((id (or (plist-get plist :id) (toko--new-id "c")))
         (now (float-time)))
+    (toko--tag-ensure (plist-get plist :tags))
     (toko--exec
      "INSERT INTO cards (id, title, body, format, tags, color, created, updated)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
@@ -258,6 +282,7 @@ keeps the old one in the history (the last 50)."
              do (push (concat col " = ?") sets) (push db-val values))
     (when sets
       (toko--transaction
+        (toko--tag-ensure (plist-get plist :tags))
         (when (and (plist-member plist :body)
                    (not (equal (plist-get plist :body) (plist-get old :body))))
           (toko--exec "INSERT INTO history (card, body, saved) VALUES (?, ?, ?)"
@@ -339,6 +364,254 @@ a part of the body with the matches between the characters 1 and 2."
   "Return the IDs of the boards that have a placement of CARD."
   (mapcar #'car (toko--select "SELECT board FROM placements WHERE card = ?" (list card))))
 
+;;; Tags
+
+(defconst toko-tag-palette
+  '(("orange" "#ea580c" "#fb923c") ("violet" "#7c3aed" "#a78bfa")
+    ("amber" "#d97706" "#fbbf24") ("teal" "#0d9488" "#2dd4bf")
+    ("blue" "#2563eb" "#60a5fa") ("rose" "#e11d48" "#fb7185")
+    ("emerald" "#059669" "#34d399") ("zinc" "#52525b" "#a1a1aa"))
+  "The 8 tag colors of Toko: (NAME LIGHT DARK).
+LIGHT is the color on a light board, DARK the color on a dark board.")
+
+(defconst toko-tag-slots
+  '((:silhouette note bubble-left bubble-right letter ticket tab)
+    (:outline rail dashed double)
+    (:halo t)
+    (:mark stamp sticker badge watermark)
+    (:icon check lock hourglass exclamation question bot lightbulb star flag pin)
+    (:surface tint lined grid hatched striped)
+    (:presence faded struck raised flat))
+  "The slots of a tag style and their values: the keys of a rary node style.
+:icon is the icon of the mark.")
+
+(defconst toko-tag-presets
+  '(("note" "Note, Lined" (:silhouette note :surface lined))
+    ("reply" "Bubble, left" (:silhouette bubble-left))
+    ("mail" "Letter" (:silhouette letter))
+    ("todo" "Ticket" (:silhouette ticket))
+    ("ref" "Tab, Double" (:silhouette tab :outline double))
+    ("done" "Stamp check, Faded" (:mark stamp :icon check :presence faded))
+    ("blocked" "Sticker lock, Hatched" (:mark sticker :icon lock :surface hatched))
+    ("waiting" "Dashed, Sticker hourglass" (:outline dashed :mark sticker :icon hourglass))
+    ("urgent" "Left rail, Halo, Sticker !" (:outline rail :halo t :mark sticker :icon exclamation))
+    ("idea" "Dashed, Watermark light bulb" (:outline dashed :mark watermark :icon lightbulb)))
+  "The 10 tag style presets of Toko: (NAME SUMMARY STYLE).")
+
+(defconst toko--tag-default-styles
+  '(("answer" :silhouette bubble-left :mark badge :icon bot)
+    ("agent-reply" :silhouette bubble-left :mark badge :icon bot)
+    ("bot-answer" :silhouette bubble-left :mark badge :icon bot)
+    ("reply" :silhouette bubble-left))
+  "Alist (TAG . STYLE): the style that a new row of TAG gets.")
+
+(defvar toko--tags nil
+  "Cache of the table tags: a hash table from a name to a plist, or nil.
+The plist has :color (a name of `toko-tag-palette' or nil), :style (a
+plist or nil), :position and :favorite.")
+
+(defvar-local toko--dark nil "Non-nil when the styles of this board use the dark colors.")
+
+(defun toko--dark-p ()
+  "Return non-nil when the current buffer is a rary board with a dark look."
+  ;; ponytail: `rary--dark-p' is private; rary has no public call for the look.
+  (and (derived-mode-p 'rary-mode) (rary--dark-p)))
+
+(defun toko--style-json (style)
+  "Return the tag STYLE plist as a JSON object string, or nil for no style."
+  (and style
+       (json-serialize (cl-loop for (k v) on style by #'cddr
+                                when v nconc (list k (if (eq v t) t (symbol-name v)))))))
+
+(defun toko--json-style (json)
+  "Return the tag style plist of the JSON object string, or nil."
+  (toko-style-from-alist (and json (condition-case nil
+                                       (json-parse-string json :object-type 'alist :null-object nil
+                                                          :false-object nil)
+                                     (error nil)))))
+
+(defun toko-style-from-alist (data)
+  "Return the tag style plist of the alist DATA of a JSON object, or nil.
+The keys are the slot names without the colon, for example silhouette.
+Unknown slots and values are dropped.  The icon goes without a mark."
+  (let (style)
+    (pcase-dolist (`(,key . ,values) toko-tag-slots)
+      (let* ((raw (and (consp data) (alist-get (intern (substring (symbol-name key) 1)) data)))
+             (val (cond ((eq key :halo) (and raw t))
+                        ((stringp raw) (car (memq (intern raw) values))))))
+        (when val
+          (setq style (plist-put style key val)))))
+    (unless (plist-get style :mark)
+      (cl-remf style :icon))
+    style))
+
+(defun toko--tag-table ()
+  "Return the cache `toko--tags'.  Read the table tags when necessary."
+  (or toko--tags
+      (let ((table (make-hash-table :test #'equal)))
+        (pcase-dolist (`(,name ,color ,style ,position ,favorite)
+                       (toko--select "SELECT name, color, style, position, favorite FROM tags"))
+          (puthash name (list :color color :style (toko--json-style style)
+                              :position position :favorite (eql favorite 1))
+                   table))
+        (setq toko--tags table))))
+
+(defun toko-tag (name)
+  "Return the row of the tag NAME as a plist, or nil.
+Keys: :color :style :position :favorite."
+  (gethash name (toko--tag-table)))
+
+(defun toko-tag-names ()
+  "Return the names of all tags in position order."
+  (let (names)
+    (maphash (lambda (k _) (push k names)) (toko--tag-table))
+    (sort names (lambda (a b) (< (plist-get (toko-tag a) :position)
+                                 (plist-get (toko-tag b) :position))))))
+
+(defun toko--tag-ensure (tags)
+  "Give each tag of the list TAGS a row when it has none.
+A new row is at the last position, with no color.  Its style comes
+from `toko--tag-default-styles'."
+  (dolist (tag tags)
+    (unless (toko-tag tag)
+      (toko--exec "INSERT INTO tags (name, style, position)
+                     VALUES (?, ?, (SELECT coalesce(max(position) + 1, 0) FROM tags))"
+                  (list tag (toko--style-json (alist-get tag toko--tag-default-styles
+                                                         nil nil #'equal))))
+      (setq toko--tags nil))))
+
+(defun toko--tags-upgrade (db)
+  "Fill the new table tags of DB with the values of Lisp.
+The tags of `toko--tag-default-styles' get their style, and the colors
+of `toko-tag-colors' go to the table, as the nearest color of
+`toko-tag-palette'."
+  (pcase-dolist (`(,tag . ,style) toko--tag-default-styles)
+    (sqlite-execute db "UPDATE tags SET style = ? WHERE name = ? AND style IS NULL"
+                    (list (toko--style-json style) tag)))
+  (cl-flet ((rgb (color)
+              ;; `color-values' of a #RRGGBB color is wrong without a graphic display.
+              (if (string-match "\\`#\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\'" color)
+                  (mapcar (lambda (i) (string-to-number (match-string i color) 16)) '(1 2 3))
+                (mapcar (lambda (c) (/ c 257)) (color-values color)))))
+    (pcase-dolist (`(,tag . ,color) (with-no-warnings toko-tag-colors))
+      (when-let* ((own (rgb color))
+                  (name (caar (cl-sort (copy-sequence toko-tag-palette) #'<
+                                       :key (lambda (e)
+                                              (cl-loop for a in own for b in (rgb (nth 1 e))
+                                                       sum (expt (- a b) 2)))))))
+        (sqlite-execute db "INSERT INTO tags (name, color, position)
+                              VALUES (?, ?, (SELECT coalesce(max(position) + 1, 0) FROM tags))
+                            ON CONFLICT (name) DO UPDATE SET color = excluded.color"
+                        (list tag name))))))
+
+(defun toko-tag-hex (tag &optional dark)
+  "Return the #RRGGBB color of TAG, the DARK one when DARK is non-nil, or nil."
+  (when-let* ((color (plist-get (toko-tag tag) :color))
+              (entry (assoc color toko-tag-palette)))
+    (nth (if dark 2 1) entry)))
+
+(defun toko-tag-style-resolve (tags &optional dark)
+  "Return the rary node style of a card with the list TAGS, or nil.
+This is the rule of Toko.  Each slot comes from the first tag that
+fills it, in position order (then name order).  The mark and its icon
+come from one tag.  A faded card has no halo.  A tab gets the name of
+its tag as :label.  rary takes one color for a style: it is the color
+of the tag of the silhouette, else of the outline, else of the mark,
+else of the first tag that fills a slot.  DARK non-nil takes the dark
+colors of `toko-tag-palette'."
+  (let* ((styled (sort (cl-remove-if-not (lambda (tag) (plist-get (toko-tag tag) :style))
+                                         (copy-sequence tags))
+                       (lambda (a b)
+                         (let ((pa (plist-get (toko-tag a) :position))
+                               (pb (plist-get (toko-tag b) :position)))
+                           (or (< pa pb) (and (= pa pb) (string< a b)))))))
+         style owners)
+    (pcase-dolist (`(,key . ,_) toko-tag-slots)
+      (unless (eq key :icon)
+        (when-let* ((tag (cl-find-if (lambda (tag) (plist-get (plist-get (toko-tag tag) :style) key))
+                                     styled)))
+          (let ((own (plist-get (toko-tag tag) :style)))
+            (setq style (plist-put style key (plist-get own key)))
+            (when (eq key :mark)
+              (setq style (plist-put style :icon (or (plist-get own :icon) 'check))))
+            (push (cons key tag) owners)))))
+    (when (eq (plist-get style :presence) 'faded)
+      (cl-remf style :halo))
+    (when (eq (plist-get style :silhouette) 'tab)
+      (setq style (plist-put style :label (alist-get :silhouette owners))))
+    (when style
+      (let* ((owner (or (cl-some (lambda (k) (alist-get k owners)) '(:silhouette :outline :mark))
+                        (cdar (last owners))))
+             (hex (toko-tag-hex owner dark)))
+        (if hex (plist-put style :color hex) style)))))
+
+(defun toko-tag-set (name &rest plist)
+  "Change the tag NAME from PLIST: the keys :color, :style and :favorite.
+Make the row when NAME has none.  Then show the new looks on all boards."
+  (toko--tag-ensure (list name))
+  (cl-loop for (key val) on plist by #'cddr
+           do (toko--exec (pcase key
+                            (:color "UPDATE tags SET color = ? WHERE name = ?")
+                            (:style "UPDATE tags SET style = ? WHERE name = ?")
+                            (:favorite "UPDATE tags SET favorite = ? WHERE name = ?")
+                            (_ (error "Unknown tag key: %S" key)))
+                          (list (pcase key
+                                  (:style (toko--style-json val))
+                                  (:favorite (if val 1 0))
+                                  (_ val))
+                                name)))
+  (toko--tags-changed))
+
+(defun toko-tag-move (name delta)
+  "Move the tag NAME DELTA places in the order: -1 is up, 1 is down."
+  (let* ((names (toko-tag-names))
+         (i (cl-position name names :test #'equal))
+         (j (and i (+ i delta))))
+    (when (and j (<= 0 j) (< j (length names)))
+      (cl-rotatef (nth i names) (nth j names))
+      ;; All positions again, 0 to N-1: an import can leave gaps.
+      (toko--transaction
+        (cl-loop for n in names for k from 0
+                 do (toko--exec "UPDATE tags SET position = ? WHERE name = ?" (list k n))))
+      (toko--tags-changed))))
+
+(defun toko--tags-changed ()
+  "Read the table tags again and show the new looks on all boards."
+  (setq toko--tags nil)
+  (mapc #'toko--restyle (toko--boards))
+  (run-hooks 'toko-tags-changed-hook))
+
+(defvar toko-tags-changed-hook nil
+  "Normal hook run after a change of the table tags.")
+
+(defun toko--restyle (buf)
+  "Give each card node of the board buffer BUF the style of its tags.
+The tag line gets the tag colors again too."
+  (with-current-buffer buf
+    (let ((rary-inhibit-change-hooks t)
+          (rary-inhibit-undo t)
+          (dark (toko--dark-p)))
+      (setq toko--dark dark)
+      (dolist (node (rary-nodes))
+        (when (toko--node-card node)
+          (let ((tags (toko-tags-list (plist-get (rary-node-data node) :tags))))
+            ;; :text again lays out the tag line in its new colors.
+            (rary-update-node (rary-node-id node)
+                              :style (toko-tag-style-resolve tags dark)
+                              :text (rary-node-text node))))))))
+
+(defun toko-tag-completions ()
+  "Return a completion table of the tags: favorites first, then name order."
+  (let ((names (sort (toko-tag-names)
+                     (lambda (a b)
+                       (let ((fa (plist-get (toko-tag a) :favorite))
+                             (fb (plist-get (toko-tag b) :favorite)))
+                         (if (eq fa fb) (string< (downcase a) (downcase b)) fa))))))
+    (lambda (string pred action)
+      (if (eq action 'metadata)
+          '(metadata (display-sort-function . identity) (cycle-sort-function . identity))
+        (complete-with-action action names string pred)))))
+
 ;;; Board buffers
 
 (defvar-local toko--board nil "ID of the board of this buffer.")
@@ -381,14 +654,11 @@ in italic."
   (when-let* ((list (append (toko-tags-list tags) labels)))
     (concat "\n<span size=\"small\">"
             (mapconcat (lambda (tag)
-                         (let ((color (cdr (assoc tag toko-tag-colors))))
+                         (let ((color (and (not (member tag labels))
+                                           (toko-tag-hex tag (toko--dark-p)))))
                            (if color
                                (format "<span foreground=\"%s\"><b>#%s</b></span>"
-                                       (xml-escape-string (if (string-prefix-p "#" color) color
-                                                            (apply #'format "#%02x%02x%02x"
-                                                                   (mapcar (lambda (c) (/ c 257))
-                                                                           (color-values color)))))
-                                       (xml-escape-string tag))
+                                       color (xml-escape-string tag))
                              (format (if (member tag labels) "<span alpha=\"62%%\"><i>%s</i></span>"
                                        "<span alpha=\"62%%\">#%s</span>")
                                      (xml-escape-string tag)))))
@@ -402,9 +672,11 @@ in italic."
                             (gethash (toko--node-card node) toko--card-labels))))
 
 (defun toko--node-plist (card)
-  "Return the node keys :title :text :format :color for the CARD plist."
+  "Return the node keys :title :text :format :color :style for the CARD plist.
+The style comes from the tags of the card (`toko-tag-style-resolve')."
   (list :title (plist-get card :title) :text (plist-get card :body)
-        :format (plist-get card :format) :color (plist-get card :color)))
+        :format (plist-get card :format) :color (plist-get card :color)
+        :style (toko-tag-style-resolve (toko-tags-list (plist-get card :tags)) (toko--dark-p))))
 
 (defun toko--data-json (data)
   "Return the node or edge DATA as JSON without the keys of toko, or nil."
@@ -423,7 +695,9 @@ in italic."
   "Fill the current buffer with the nodes and the edges of BOARD."
   (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
                (rary-inhibit-change-hooks t)
-               (rary-inhibit-undo t))
+               (rary-inhibit-undo t)
+               (dark (progn (when appearance (rary-set-appearance (intern appearance)))
+                            (toko--dark-p))))
     (rary-add-nodes
      (mapcar (lambda (row)
                (pcase-let ((`(,node ,card ,x ,y ,w ,h ,kind ,title ,color ,data ,title2
@@ -433,6 +707,7 @@ in italic."
                          (if card
                              (list :title title2 :text body :format (intern format)
                                    :color ccolor
+                                   :style (toko-tag-style-resolve (toko-tags-list tags) dark)
                                    :data (append (list :card card :tags tags)
                                                  (toko--json-data data)))
                            (list :title title :color color :data (toko--json-data data))))))
@@ -447,8 +722,7 @@ in italic."
       (when (and (rary-node src) (rary-node dst))
         (rary-add-edge src dst :id id :label label :kind (intern kind) :color color
                        :data (toko--json-data data))))
-    (when appearance
-      (rary-set-appearance (intern appearance)))
+    (setq toko--dark dark)
     (rary-set-background :color background :pattern (and pattern (intern pattern)))
     (pcase (and view (toko--json-data view))
       (`(,x ,y ,zoom) (rary-set-view x y zoom)))))
@@ -470,7 +744,10 @@ TYPE is `node' or `edge'.  ID can be a list of IDs."
   (toko--schedule))
 
 (defun toko--board-changed ()
-  "Mark the board settings dirty.  This is in `rary-board-changed-hook'."
+  "Mark the board settings dirty.  This is in `rary-board-changed-hook'.
+A change from a light to a dark look gives the tags their other color."
+  (unless (eq toko--dark (toko--dark-p))
+    (toko--restyle (current-buffer)))
   (setq toko--dirty-board t)
   (toko--schedule))
 
@@ -642,6 +919,7 @@ The library uses it to show the new state.")
 (defvar-keymap toko-board-mode-map
   :parent rary-mode-map
   "t" #'toko-set-tags
+  "#" #'toko-tags
   "a" #'toko-send-to-agent
   "A" #'toko-send-later
   "R" #'toko-runs
@@ -685,7 +963,16 @@ back to it.  Keys of rary boards work, and:
         (toko--load board)
         (add-hook 'rary-change-functions #'toko--changed nil t)
         (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
+        (rary-set-toolbar 'top-right
+                          (list (list :key 'toko-legend :icon (expand-file-name "tags.svg" toko--icons)
+                                      :tip "Tag legend")))
+        (add-hook 'rary-toolbar-functions #'toko--toolbar nil t)
         (current-buffer))))
+
+(defun toko--toolbar (key)
+  "Run the toolbar button KEY of a board.  This is in `rary-toolbar-functions'."
+  (when (eq key 'toko-legend)
+    (toko-legend)))
 
 (defun toko-open-board (board)
   "Show board BOARD (an ID) in the selected window and return its buffer."
@@ -844,7 +1131,7 @@ Interactively, read them with completion of the existing tags."
 (defun toko-read-tags (old)
   "Read a list of tags with completion; OLD is the initial list."
   (let* ((crm-separator "[ \t]*[,:][ \t]*")
-         (tags (completing-read-multiple "Tags (comma between tags): " (toko-all-tags)
+         (tags (completing-read-multiple "Tags (comma between tags): " (toko-tag-completions)
                                          nil nil (and old (string-join old ",")))))
     (delete-dups
      (mapcar (lambda (tag)
@@ -858,7 +1145,13 @@ Interactively, read them with completion of the existing tags."
 
 (defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
+On the background, add the tag list and the legend.
 This is in `rary-context-menu-functions' of a board of toko."
+  (unless hit
+    (require 'toko-tags)
+    (define-key-after menu [toko-sep] '(menu-item "--"))
+    (define-key-after menu [toko-tag-list] '(menu-item "Tags..." toko-tags :keys "#"))
+    (define-key-after menu [toko-legend] `(menu-item "Legend" ,(toko-legend-menu))))
   (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
               (node (rary-node id))
               ((toko--node-card node)))
@@ -945,6 +1238,9 @@ This is in `rary-node-actions-filter-functions'."
 (autoload 'toko-scheduled "toko-queue" "Show the list of the scheduled sends." t)
 (autoload 'toko-runs "toko-queue" "Show the list of the running and the queued sends." t)
 (autoload 'toko-scheduled-restore "toko-queue" "Start the timers of the scheduled sends.")
+(autoload 'toko-tags "toko-tags" "Show the list of the tags: order, color, style and favorite." t)
+(autoload 'toko-legend "toko-tags" "Show the legend of the board: its tags with a style or a color." t)
+(declare-function toko-legend-menu "toko-tags" ())
 (autoload 'toko-import "toko-import" "Import a JSON export of the Toko app." t)
 
 (provide 'toko)

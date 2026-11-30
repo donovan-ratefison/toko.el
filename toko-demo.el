@@ -35,7 +35,7 @@
 - one for the tables.
 
 Keep the public API.  Add a test for each function.")
-    (release "Release checklist" org ("todo")
+    (release "Release checklist" org ("todo" "urgent")
              "- [X] Changelog
 - [X] Version number
 - [ ] Tag the commit
@@ -50,7 +50,7 @@ Look at the *undo* of a delete too.")
 - A paste on the same board makes a copy of the card.
 - A paste on another board places the same card.
 - An undo of a delete brings the placement back.")
-    (logo "The mark of rary" org ("design")
+    (logo "The mark of rary" org ("design" "done")
           "[[file:assets/logo.svg][The rary mark]]")
     (ideas "Ideas" markdown ("idea")
            "- A tag cloud in the library
@@ -61,12 +61,21 @@ Look at the *undo* of a delete too.")
            "Prefix queries: =\"word\"*=.  The =snippet()= function marks the matches."))
   "Cards of the demo: (KEY TITLE FORMAT TAGS BODY).")
 
+(defconst toko-demo--tag-styles
+  '(("todo" "teal" "todo") ("urgent" "rose" "urgent") ("done" "emerald" "done")
+    ("idea" "violet" "idea") ("answer" "violet" nil) ("reply" "violet" "reply"))
+  "Tag styles of the demo: (TAG COLOR PRESET).  PRESET nil keeps the default style.")
+
 (defun toko-demo--fill ()
   "Fill the database of `toko-directory' with the demo boards and cards."
   (let ((ids (mapcar (pcase-lambda (`(,key ,title ,format ,tags ,body))
                        (cons key (toko-card-create :title title :format format
                                                      :tags tags :body body)))
                      toko-demo--cards))
+        (_styles (pcase-dolist (`(,tag ,color ,preset) toko-demo--tag-styles)
+                  (toko-tag-set tag :color color
+                                :style (or (nth 2 (assoc preset toko-tag-presets))
+                                           (plist-get (toko-tag tag) :style)))))
         (inbox (toko-board-create "Inbox"))
         (research (toko-board-create "Research")))
     (cl-flet ((put (key x y w h &optional color)

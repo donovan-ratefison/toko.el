@@ -74,6 +74,7 @@ exits.
 | `s`, `/` | `toko-library` | Show the library. |
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
+| `#` | `toko-tags` | Show the tag list: order, color, style and favorite (see [Tag styles](#tag-styles)). |
 | `a` | `toko-send-to-agent` | Send the selected card to an agent. |
 | `A` | `toko-send-later` | Send the selected card to an agent at a later time. |
 | `R` | `toko-runs` | Show the list of the running and the queued sends. |
@@ -89,7 +90,8 @@ first; the cards stay in the library), `toko-set-board-directory`
 The action bar of a card (rest the pointer on a card) has Edit, Send to
 agent, Tags, Insert image, Color and Delete. The context menu of a card
 adds Send to agent..., Tags... and History. A card of a thread also has
-View thread, in its action bar and in its context menu.
+View thread, in its action bar and in its context menu. The context
+menu of the background has Tags... and Legend.
 
 ## Library
 
@@ -117,12 +119,72 @@ that are not archived, the last updated first.
 A card has tags like an Org heading: `:prompt:code:`. `t` reads them
 with completion of the existing tags (a comma between two tags). A tag
 has letters, digits and `_@#%-`. The card shows its tags on its last
-line, dim, as `#prompt  #code`. The option `toko-tag-colors` gives a
-color to a tag:
+line, as `#prompt  #code`: a tag with a color shows in its color, the
+other tags are dim. The completion shows the favorite tags first.
 
-```elisp
-(setq toko-tag-colors '(("todo" . "#d9480f") ("prompt" . "#2f6fed")))
-```
+Each tag has a row in the table `tags` of the database, with its color,
+its style, its place in the order and its favorite mark. A new tag
+gets a row at the end of the order, with no color and no style. The
+tags `answer`, `agent-reply` and `bot-answer` get the style of the
+agent answers of Toko (a bubble with a bot badge), and `reply` the
+preset reply, when their row is made. An answer card of an agent gets
+the tag `answer`, as a Reply card gets `reply`.
+
+The option `toko-tag-colors` is obsolete. At the first start of this
+version, its colors go to the table, as the nearest of the 8 tag
+colors. Then set the colors in the tag list (`#`).
+
+### Tag styles
+
+A tag can change how its cards look on the boards, as in Toko: its
+shape, its outline, a glow, a mark, a texture and its presence. All
+open boards show a change at once.
+
+![The tag list with the style preview under it, and a board with styled cards](docs/tag-styles.png)
+
+| Slot | Values |
+|---|---|
+| silhouette | `note`, `bubble-left`, `bubble-right`, `letter`, `ticket`, `tab` (the tab shows the tag name) |
+| outline | `rail`, `dashed`, `double` |
+| halo | on or off |
+| mark | `stamp`, `sticker`, `badge`, `watermark`, with an icon: `check`, `lock`, `hourglass`, `exclamation`, `question`, `bot`, `lightbulb`, `star`, `flag`, `pin` |
+| surface | `tint`, `lined`, `grid`, `hatched`, `striped` |
+| presence | `faded`, `struck`, `raised`, `flat` |
+
+The 10 presets of Toko: note, reply, mail, todo, ref, done, blocked,
+waiting, urgent, idea. The 8 colors: orange, violet, amber, teal,
+blue, rose, emerald, zinc, each with a tone for light boards and a
+tone for dark boards.
+
+When two tags of a card fill the same slot, the tag that is higher in
+the order wins. The other slots stay with their own tags. The mark and
+its icon come from one tag. A faded card has no halo. A style has one
+color on the board: the color of the tag of the silhouette, else of the
+outline, else of the mark, else of the first tag that fills a slot.
+
+The tag list (`#` on a board, `M-x toko-tags`, or Tags... in the
+context menu of the board background) has one row per tag: the
+favorite mark `*`, the name, the color, the style (a preset name, the
+slots, or None) and the number of cards. A small board under the list
+shows the style of the tag at point on a sample card. Each key also has
+a button in the header line.
+
+| Key | Action |
+|---|---|
+| `M-<up>`, `M-<down>` | Move the tag up or down in the order. |
+| `p` | Apply a preset, or None. |
+| `s` | Change one slot of the style. |
+| `c` | Set the color. |
+| `f` | Favorite on or off. Favorites come first in the tag completion. |
+| `RET` | Show the cards of the tag in the library. |
+| `r` | Rename the tag on all cards. A name that exists is refused. |
+| `D` | Remove the tag from all cards (it asks first, with the number of cards). |
+| `g`, `q` | Refresh, close. |
+
+The legend of a board (the tags button at the top right of the board,
+or Legend in the context menu of the background) lists the tags of the
+cards of this board that have a style or a color, with the color and
+the style. A click on a tag selects its cards.
 
 ## Capture
 
@@ -576,6 +638,7 @@ imports in less than one second.
 | Card | A Markdown card: title, text, tags, color, creation and update times, archived. A card on two Toko boards is one card on two boards. |
 | Card text | The Markdown of Toko as you typed it (no `&amp;`, no `\_`; a code block does not change). The automatic title line of Toko leaves the text when it is the same as the title. |
 | Tags | Lower case. A space or another character that a tag cannot have becomes `-`: "Code Review" becomes `code-review`. |
+| Tag color, style, order, favorite | A new tag gets its Toko color, style and favorite mark, after the tags that you have, in the Toko order. A tag that you have keeps its color and its style when they are set. A Toko icon that rary does not have (mail, bookmark, bug, eye, x) becomes the check icon. |
 | Color | The nearest color of `rary-colors` (teal becomes Green). |
 | Revisions | The old texts in the history (`h`), the newest first, 50 at most. |
 | Placement | The place and the size on the board. A card that has no height in Toko gets the height of its text, 200 at most (Toko shows such a card short). |
@@ -625,6 +688,9 @@ A second import of the same file makes no duplicates:
 - The table `scheduled` has one row per send at a later time: the card,
   the board, the agent, the context, the clear choice and the time. A
   row goes when its send starts or when you cancel it.
+- The table `tags` has one row per tag: its color (a name of
+  `toko-tag-palette`), its style (a JSON object of the slots, or NULL),
+  its position in the order (0 first) and its favorite mark.
 - The table `imports` has the Toko ID of each imported board, card
   and board image, and its ID in toko.el (see
   [Import from Toko](#import-from-toko)).
@@ -665,6 +731,11 @@ A second import of the same file makes no duplicates:
 - A fork continues a copy of the whole session of the answer. When the
   older follow-up was sent first, the copy also has its turns: claude
   and pi cannot fork a session at an earlier turn.
+- A tag style has one color on the board (rary takes one color per
+  style): on a card with a ticket tag and an urgent tag, the urgent
+  sticker has the color of the ticket tag.
+- The legend is a menu: it shows the color name of a tag, not a colored
+  dot. The popover of rary has one title and icon buttons, not a list.
 - Only GNU/Linux was tested.
 
 ## License
