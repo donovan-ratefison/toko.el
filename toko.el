@@ -640,17 +640,20 @@ back to it.  Keys of rary boards work, and:
   (add-hook 'kill-buffer-hook #'toko--killed nil t)
   (add-hook 'rary-context-menu-functions #'toko--context-menu 95 t))
 
+(defun toko-board-buffer (board)
+  "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
+  (or (toko--board-buffer board)
+      (with-current-buffer (generate-new-buffer (format "*toko: %s*" (toko-board-name board)))
+        (toko-board-mode)
+        (setq toko--board board)
+        (toko--load board)
+        (add-hook 'rary-change-functions #'toko--changed nil t)
+        (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
+        (current-buffer))))
+
 (defun toko-open-board (board)
   "Show board BOARD (an ID) in the selected window and return its buffer."
-  (let ((buf (or (toko--board-buffer board)
-                 (let ((buf (generate-new-buffer (format "*toko: %s*" (toko-board-name board)))))
-                   (with-current-buffer buf
-                     (toko-board-mode)
-                     (setq toko--board board)
-                     (toko--load board)
-                     (add-hook 'rary-change-functions #'toko--changed nil t)
-                     (add-hook 'rary-board-changed-hook #'toko--board-changed nil t))
-                   buf))))
+  (let ((buf (toko-board-buffer board)))
     (toko--exec "UPDATE boards SET opened = ? WHERE id = ?" (list (float-time) board))
     (pop-to-buffer-same-window buf)
     (unless (nth 1 (toko--board-row board))
@@ -902,6 +905,9 @@ This is in `rary-node-actions-filter-functions'."
 
 (autoload 'toko-library "toko-library" "Show the library of the cards." t)
 (autoload 'toko-send-to-agent "toko-agent" "Send the selected card to an agent." t)
+(autoload 'toko-capture "toko-capture" "Make a card from the region or a capture buffer." t)
+(autoload 'toko-send-region "toko-capture" "Make a card from the region and send it to an agent." t)
+(autoload 'toko-capture-org-target "toko-capture" "Go to a new buffer for an org-capture of a card.")
 
 (provide 'toko)
 ;;; toko.el ends here
