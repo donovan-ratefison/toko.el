@@ -34,10 +34,13 @@
 (require 'rary-text)
 (require 'rary-group)
 (require 'rary-actions)
+(require 'rary-panel)
 (require 'xml)
 (require 'crm)
 
 (defvar rary-image-assets-directory)
+(defvar image-convert-to-format)
+(declare-function image-convert "image-converter" (image &optional image-format))
 
 (defgroup toko nil
   "Card workspace on rary boards."
@@ -376,8 +379,14 @@ a part of the body with the matches between the characters 1 and 2."
 ;;; Boards in the database
 
 (defun toko-board-create (name)
-  "Add a board named NAME to the database and return its ID."
-  (toko--exec "INSERT INTO boards (name, opened) VALUES (?, ?)" (list name (float-time)))
+  "Add a board named NAME to the database and return its ID.
+The board gets the look of the setting `default-look' when it exists:
+its appearance, background color and pattern (see `toko-look')."
+  (let ((look (toko-setting "default-look")))
+    (toko--exec "INSERT INTO boards (name, opened, appearance, background, pattern)
+                   VALUES (?, ?, ?, ?, ?)"
+                (list name (float-time) (plist-get look :appearance) (plist-get look :background)
+                      (plist-get look :pattern))))
   (caar (toko--select "SELECT id FROM boards WHERE name = ?" (list name))))
 
 (defun toko-boards ()
@@ -978,7 +987,10 @@ The library uses it to show the new state.")
   "h" #'toko-history
   "v" #'toko-thread
   "V" #'toko-threads
-  "K" #'toko-stack-collapse)
+  "K" #'toko-stack-collapse
+  "B" #'toko-look
+  "w" #'toko-copy-text
+  "W" #'toko-copy-image)
 
 (define-derived-mode toko-board-mode rary-mode "Toko"
   "Major mode of a board of toko.
@@ -1016,7 +1028,9 @@ back to it.  Keys of rary boards work, and:
         (add-hook 'rary-change-functions #'toko--changed nil t)
         (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
         (rary-set-toolbar 'top-right
-                          (list (list :key 'toko-legend :icon (expand-file-name "tags.svg" toko--icons)
+                          (list (list :key 'toko-look :icon (expand-file-name "palette.svg" toko--icons)
+                                      :tip "Board look (B)")
+                                (list :key 'toko-legend :icon (expand-file-name "tags.svg" toko--icons)
                                       :tip "Tag legend")
                                 (list :key 'toko-help :icon (expand-file-name "help.svg" toko--icons)
                                       :tip "Help (?)")))
@@ -1027,6 +1041,7 @@ back to it.  Keys of rary boards work, and:
 (defun toko--toolbar (key)
   "Run the toolbar button KEY of a board.  This is in `rary-toolbar-functions'."
   (pcase key
+    ('toko-look (toko-look))
     ('toko-legend (toko-legend))
     ('toko-help (toko-help))))
 
@@ -1212,6 +1227,9 @@ Interactively, read them with completion of the existing tags."
 
 (declare-function toko-agent-answer-p "toko-agent" (node))
 (declare-function toko-thread-row "toko-agent" (card))
+(declare-function toko-agent-reply "toko-agent" (answer))
+(declare-function toko-stack-chain "toko-stack" (node-id))
+(declare-function toko-stack--archive "toko-stack" (cards))
 
 (defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
@@ -1219,6 +1237,9 @@ On the background, add the tag list and the legend.
 This is in `rary-context-menu-functions' of a board of toko."
   (unless hit
     (require 'toko-tags)
+    ;; `define-key' puts a new item first: the look leads the background menu.
+    (define-key menu [toko-look-sep] '(menu-item "--"))
+    (define-key menu [toko-look] '(menu-item "Board look..." toko-look :keys "B"))
     (define-key-after menu [toko-sep] '(menu-item "--"))
     (define-key-after menu [toko-tag-list] '(menu-item "Tags..." toko-tags :keys "#"))
     (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend)))
@@ -1237,7 +1258,11 @@ This is in `rary-context-menu-functions' of a board of toko."
     (when (toko-thread-row (toko--node-card node))
       (define-key-after menu [toko-thread] '(menu-item "View thread" toko-thread :keys "v")))
     (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
-    (define-key-after menu [toko-history] '(menu-item "History" toko-history :keys "h")))
+    (define-key-after menu [toko-history] '(menu-item "History" toko-history :keys "h"))
+    (define-key-after menu [toko-copy-text] '(menu-item "Copy text" toko-copy-text :keys "w"))
+    (when (toko-card-images node)
+      (define-key-after menu [toko-copy-image] '(menu-item "Copy image" toko-copy-image :keys "W")))
+    (define-key-after menu [toko-archive] '(menu-item "Archive" toko-archive)))
   menu)
 
 ;;; Action bar
@@ -1246,30 +1271,255 @@ This is in `rary-context-menu-functions' of a board of toko."
   (expand-file-name "icons" (file-name-directory (or load-file-name buffer-file-name "")))
   "Directory of the icons of toko.")
 
-(defun toko--card-buttons (node)
-  "Return the Send and Tags buttons of the action bar of the card NODE."
-  (when (and toko--board (toko--node-card node))
-    (list (list :key 'toko-send :icon (expand-file-name "send.svg" toko--icons)
-                :tip "Send to agent (a)"
-                :run (lambda (id) (rary-select (list id))
-                       (call-interactively #'toko-send-to-agent)))
-          (list :key 'toko-tags :icon (expand-file-name "tag.svg" toko--icons)
-                :tip "Tags (t)"
-                :run (lambda (id) (rary-select (list id))
-                       (call-interactively #'toko-set-tags))))))
+(defun toko--icon (name)
+  "Return the file name of the icon NAME.svg of toko, else of rary."
+  (let ((own (expand-file-name (concat name ".svg") toko--icons)))
+    (if (file-exists-p own) own
+      (expand-file-name (concat "icons/" name ".svg") (toko-rary-directory)))))
+
+(defun toko--on-card (command)
+  "Return a function of a node ID that selects the node and runs COMMAND."
+  (lambda (id)
+    (rary-select (list id))
+    (call-interactively command)))
+
+(defun toko--context-button (node)
+  "Return the contextual button of the card NODE, or nil.
+It is Reply on an answer, else View thread on a card of a thread, else
+Collapse chain on a card with an arrow."
+  (cond ((toko-agent-answer-p node)
+         (list :key 'toko-reply :icon (toko--icon "reply") :tip "Reply"
+               :run (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
+        ((toko-thread-row (toko--node-card node))
+         (list :key 'toko-thread :icon (toko--icon "thread") :tip "View thread (v)"
+               :run (lambda (id) (toko-thread (toko--node-card (rary-node id))))))
+        ((cdr (toko-stack-chain (rary-node-id node)))
+         (list :key 'toko-stack-collapse :icon (toko--icon "layers") :tip "Collapse chain (K)"
+               :run #'toko-stack-collapse))))
 
 (defun toko--bar-buttons (node buttons)
   "Return the action bar BUTTONS of NODE for a board of toko.
-On a card, put Send and Tags after Edit, in place of Copy and
-Duplicate: a bar has 6 buttons at most, and rary gives 6 to a card.
-This is in `rary-node-actions-filter-functions'."
-  (if (not (and toko--board (toko--node-card node)))
-      buttons
-    (let ((own (cl-remove-if (lambda (b) (memq (plist-get b :key) '(copy duplicate)))
-                             buttons)))
-      (cons (car own) (append (toko--card-buttons node) (cdr own))))))
+A card gets Edit, Send, Copy text, Copy image (when it has an image),
+the button of `toko--context-button', and More.  More shows all the
+actions of the card (`toko-card-more').  An image node gets Copy image
+after View.  This is in `rary-node-actions-filter-functions'."
+  (cond
+   ((not toko--board) buttons)
+   ((toko--node-card node)
+    (delq nil
+          (list (cl-find 'edit buttons :key (lambda (b) (plist-get b :key)))
+                (list :key 'toko-send :icon (toko--icon "send") :tip "Send to agent (a)"
+                      :run (toko--on-card #'toko-send-to-agent))
+                (list :key 'toko-copy-text :icon (toko--icon "copy") :tip "Copy text (w)"
+                      :run (toko--on-card #'toko-copy-text))
+                (and (toko-card-images node)
+                     (list :key 'toko-copy-image :icon (toko--icon "image") :tip "Copy image (W)"
+                           :run (toko--on-card #'toko-copy-image)))
+                (toko--context-button node)
+                (list :key 'toko-more :icon (toko--icon "ellipsis") :tip "More actions"
+                      :run #'toko-card-more))))
+   ((eq (rary-node-kind node) 'image)
+    (append (take 1 buttons)
+            (list (list :key 'toko-copy-image :icon (toko--icon "image") :tip "Copy image (W)"
+                        :run (toko--on-card #'toko-copy-image)))
+            (cdr buttons)))
+   (t buttons)))
 
 (add-hook 'rary-node-actions-filter-functions #'toko--bar-buttons)
+
+(defun toko--pick (spec rows fn)
+  "Show the panel SPEC with a choice list of ROWS, and call FN on a choice.
+ROWS are rows of a choice item of `rary-show-panel'.  A click on a row,
+or `RET' on the selected row, closes the panel and calls FN with the
+value of the row.  SPEC has no :sections and no :buttons."
+  (rary-actions-hide t)
+  (rary-show-panel
+   (append spec `(:sections ((:items ((:type choice :key pick :value nil :rows ,rows))))
+                  :buttons ((:key run :label "Run" :hint "RET" :primary t))))
+   (lambda (action values)
+     (let ((value (alist-get 'pick values)))
+       (pcase action
+         ;; A key that moves in the list changes the value too: only a
+         ;; click runs at once.
+         ('change (when (and value (mouse-event-p last-input-event))
+                    (rary-hide-panel)
+                    (funcall fn value)))
+         ('run (when value (funcall fn value))))))))
+
+(defun toko--card-actions (node)
+  "Return the actions of the card NODE for its More panel.
+Each action is (KEY TITLE HINT RUN DISABLED): RUN is a function of the
+node ID, HINT the key of the action or nil."
+  (let ((card (toko--node-card node))
+        (id (rary-node-id node)))
+    (delq nil
+          (list (list 'edit "Edit" "RET"
+                      ;; ponytail: `rary-actions--edit' is private; it is the Edit button of rary.
+                      #'rary-actions--edit)
+                (list 'send "Send to agent..." "a" (toko--on-card #'toko-send-to-agent))
+                (list 'later "Send later..." "A" (toko--on-card #'toko-send-later))
+                (list 'copy-text "Copy text" "w" (toko--on-card #'toko-copy-text))
+                (list 'copy-image "Copy image" "W" (toko--on-card #'toko-copy-image)
+                      (not (toko-card-images node)))
+                (list 'duplicate "Duplicate" "d" (toko--on-card #'rary-duplicate))
+                (list 'color "Color..." "c" (toko--on-card #'rary-set-color))
+                (list 'tags "Tags..." "t" (toko--on-card #'toko-set-tags))
+                (list 'history "History" "h" (toko--on-card #'toko-history))
+                (and (toko-thread-row card)
+                     (list 'thread "View thread" "v" (toko--on-card #'toko-thread)))
+                (and (toko-agent-answer-p node)
+                     (list 'reply "Reply" nil (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
+                (and (cdr (toko-stack-chain id))
+                     (list 'collapse "Collapse chain" "K" #'toko-stack-collapse))
+                (list 'archive "Archive" nil (toko--on-card #'toko-archive))
+                (list 'delete "Delete..." "DEL" (toko--on-card #'rary-delete-selection))))))
+
+(defun toko-card-more (id)
+  "Show the More panel of the card node ID, next to the card.
+It lists all the actions of the card; a click on a row or `RET' runs it."
+  (interactive (list (rary-node-id (toko--selected-card))))
+  (let* ((node (rary-node id))
+         (actions (toko--card-actions node)))
+    (rary-select (list id))
+    (toko--pick (list :title (truncate-string-to-width (or (rary-node-title node) "") 36 nil nil "...")
+                      :icon (toko--icon "ellipsis") :anchor id :width 300)
+                (mapcar (lambda (a)
+                          (list :value (car a) :title (nth 1 a) :badge (nth 2 a) :disabled (nth 4 a)))
+                        actions)
+                (lambda (key) (funcall (nth 3 (assq key actions)) id)))))
+
+(defun toko-archive (node)
+  "Archive the card of NODE and remove it from the board, as one undo step.
+The library shows the card with the archived cards."
+  (interactive (list (toko--selected-card)))
+  (let ((title (rary-node-title node)))
+    (rary-undo-group
+      (toko-stack--archive (list (toko--node-card node)))
+      (rary-delete-node (rary-node-id node)))
+    (toko-flush)
+    (run-hooks 'toko-cards-changed-hook)
+    (message "Archived \"%s\". %s brings it back." title (substitute-command-keys "\\[rary-undo]"))))
+
+;;; Copy text and images
+
+(defun toko-copy-text (node)
+  "Put the text of the card NODE in the kill ring and on the clipboard.
+The text is the title, an empty line and the body."
+  (interactive (list (toko--selected-card)))
+  (kill-new (string-join (seq-remove #'string-empty-p
+                                     (list (or (rary-node-title node) "") (or (rary-node-text node) "")))
+                         "\n\n"))
+  (message "Copied the text of \"%s\"" (rary-node-title node)))
+
+(defun toko-card-images (node)
+  "Return the image files of NODE that exist.
+For an image node, it is its image.  For a card, it is the local images
+of the Org and Markdown image links of its text, in text order."
+  (if (eq (rary-node-kind node) 'image)
+      (and (rary-node-image node) (list (expand-file-name (rary-node-image node))))
+    (when (memq (rary-node-format node) '(org markdown))
+      (let (files)
+        ;; ponytail: `rary-image--relink' and `rary-text--base-dir' are
+        ;; private; rary has no public call for the image files of a
+        ;; text.  Use it when rary gets one.
+        (rary-image--relink (or (rary-node-text node) "") (rary-node-format node)
+                            (rary-text--base-dir node) default-directory
+                            (lambda (file) (push file files) nil))
+        (seq-filter #'file-readable-p (delete-dups (nreverse files)))))))
+
+(defun toko--image-target-p (_selection type value)
+  "Return non-nil when the clipboard VALUE has image data of TYPE.
+This is in `selection-converter-alist'."
+  (and (stringp value) (get-text-property 0 type value) t))
+
+(defun toko--image-convert (_selection type value)
+  "Return (TYPE . DATA) for the image VALUE (toko-image . DATA), else nil.
+Emacs gives the property TYPE of the clipboard string as VALUE.  This
+is in `selection-converter-alist'."
+  (and (eq (car-safe value) 'toko-image) (cons type (cdr value))))
+
+(dolist (type '(image/png image/svg+xml))
+  (add-to-list 'selection-converter-alist (cons type '(toko--image-target-p . toko--image-convert))))
+
+(defun toko--file-bytes (file)
+  "Return the bytes of FILE as a unibyte string."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (buffer-string)))
+
+(defun toko--image-data (file)
+  "Return the clipboard data of the image FILE: a list of (TYPE . BYTES).
+A PNG file gives image/png.  An SVG file gives image/svg+xml, and also
+image/png when `image-convert' can make it.  Another image gives
+image/png from `image-convert', or nil when that fails."
+  (require 'image-converter)
+  (cl-flet ((png () (ignore-errors
+                      (let ((image-convert-to-format "png"))
+                        (cons 'image/png (encode-coding-string (image-convert file) 'binary))))))
+    (pcase (downcase (or (file-name-extension file) ""))
+      ("png" (list (cons 'image/png (toko--file-bytes file))))
+      ("svg" (delq nil (list (cons 'image/svg+xml (toko--file-bytes file)) (png))))
+      (_ (delq nil (list (png)))))))
+
+(defun toko--copy-with-program (file data)
+  "Put the image DATA of FILE on the clipboard with wl-copy or xclip.
+DATA is a list of (TYPE . BYTES); the first one goes.  Return non-nil
+when a program ran."
+  (pcase-let* ((`(,type . ,bytes) (car data))
+               (own (and (eq type 'image/png) (string-suffix-p ".png" file t)))
+               (input (if own file (make-temp-file "toko-image-" nil ".bin")))
+               (args (cond ((and (getenv "WAYLAND_DISPLAY") (executable-find "wl-copy"))
+                            (list "wl-copy" "--type" (symbol-name type)))
+                           ((and (getenv "DISPLAY") (executable-find "xclip"))
+                            (list "xclip" "-selection" "clipboard" "-t" (symbol-name type))))))
+    (unwind-protect
+        (when args
+          (unless own
+            (let ((coding-system-for-write 'binary))
+              (write-region bytes nil input nil 'silent)))
+          ;; The program reads its standard input and stays to serve the
+          ;; clipboard: do not wait for it.
+          (apply #'call-process (car args) input 0 nil (cdr args))
+          t)
+      (unless own
+        (delete-file input)))))
+
+(defun toko--copy-image-file (file)
+  "Put the image data of FILE on the clipboard.
+Under X and pgtk, Emacs owns the clipboard: the string FILE carries the
+data of each type as a text property (see `toko--image-convert').
+Else, wl-copy or xclip take the data."
+  (let ((data (or (toko--image-data file)
+                  (user-error "Cannot read the image %s as PNG" (file-name-nondirectory file)))))
+    (unless (if (memq window-system '(x pgtk))
+                (progn (gui-set-selection
+                        'CLIPBOARD
+                        (apply #'propertize file
+                               (mapcan (lambda (d) (list (car d) (cons 'toko-image (cdr d)))) data)))
+                       t)
+              (toko--copy-with-program file data))
+      (user-error "No clipboard for images: install wl-copy or xclip"))
+    (message "Copied the image %s" (file-name-nondirectory file))))
+
+(defun toko-copy-image (node)
+  "Put an image of the card NODE on the clipboard, as image data.
+NODE can be an image node too.  A card with several images shows a
+panel of its images next to it: the chosen one goes."
+  (interactive (progn (toko--board-check)
+                      (list (rary-node (car (or (rary-selected-nodes) (user-error "Select a card")))))))
+  (let ((files (toko-card-images node)))
+    (cond
+     ((null files) (user-error "This card has no image"))
+     ((null (cdr files)) (toko--copy-image-file (car files)))
+     (t (toko--pick (list :title "Copy image" :icon (toko--icon "image") :anchor (rary-node-id node)
+                          :width 360)
+                    (mapcar (lambda (f)
+                              (list :value f :title (file-name-nondirectory f)
+                                    :detail (file-size-human-readable
+                                             (file-attribute-size (file-attributes f)))))
+                            files)
+                    #'toko--copy-image-file)))))
 
 ;;; Find
 
@@ -1316,6 +1566,7 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-send-dialog "toko-ui" "Show the Send dialog of a card." t)
 (autoload 'toko-help "toko-ui" "Show the welcome panel." t)
 (autoload 'toko-boards-panel "toko-ui" "Show the boards panel." t)
+(autoload 'toko-look "toko-ui" "Show the look panel of the board." t)
 (autoload 'toko-send-now "toko-agent" "Send the selected card with the last choices." t)
 (declare-function toko-ui-setup "toko-ui" ())
 (declare-function toko-ui-welcome "toko-ui" ())

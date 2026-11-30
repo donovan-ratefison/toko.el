@@ -558,8 +558,7 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
             (should (equal (toko-agent-session "fake") "fake-session-2"))
             (should (equal (mapcar (lambda (b) (plist-get b :key))
                                    (rary-actions--buttons (rary-node a1-node)))
-                           ;; Collapse chain takes the place of Tags: a bar has 6 buttons.
-                           '(edit toko-send toko-reply toko-thread toko-stack-collapse delete)))
+                           '(edit toko-send toko-copy-text toko-reply toko-more)))
             (should (lookup-key (rary-context-menu (list 'node a1-node) 0 0) [toko-reply]))
             (let* ((reply (cl-letf (((symbol-function 'rary-text-edit) #'ignore))
                             (toko-agent-reply a1-node)))
@@ -653,12 +652,12 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
                                   (rary-nodes))))))))))
 
 (ert-deftest toko-test-action-bar-and-assets ()
-  "Send and Tags replace Copy and Duplicate on a card; images go to assets/."
+  "A plain card has Edit, Send, Copy text and More; images go to assets/."
   (toko-test--with-db
     (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
       (with-current-buffer buf
         (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node q)))
-                       '(edit toko-send toko-tags image color delete)))
+                       '(edit toko-send toko-copy-text toko-more)))
         (should (equal (rary-image-directory)
                        (file-name-as-directory (expand-file-name "assets" toko-directory))))))))
 

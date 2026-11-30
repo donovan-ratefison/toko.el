@@ -755,35 +755,18 @@ and Delete.  On a card with a chain, add Collapse chain.  This is in
 (add-hook 'rary-context-menu-functions #'toko-stack--context-menu 97)
 
 (defun toko-stack--bar-buttons (node buttons)
-  "Return the action bar BUTTONS of NODE with the stack buttons.
-A stack node has Expand, List and Delete.  A card with a chain gets
-Collapse chain before Color, else before Delete.  A bar has 6 buttons
-at most: Collapse chain takes the place of the image button, else of
-the Tags button.  This is in `rary-node-actions-filter-functions'."
-  (let ((keys (mapcar (lambda (b) (plist-get b :key)) buttons)))
-    (cond
-     ((not toko--board) buttons)
-     ((toko-stack--id (rary-node-id node))
+  "Return the action bar BUTTONS of NODE: a stack node has Expand, List and Delete.
+The Collapse chain button of a card comes from toko.el.  This is in
+`rary-node-actions-filter-functions'."
+  (if (and toko--board (toko-stack--id (rary-node-id node)))
       (list (list :key 'toko-stack-expand :icon toko-stack--expand-icon :tip "Expand (RET)"
                   :run (lambda (id) (toko-stack-expand (toko-stack--id id))))
             (list :key 'toko-stack-list :icon toko-stack--list-icon :tip "List the cards"
                   :run (lambda (id) (toko-stack-list (toko-stack--id id))))
             (list :key 'toko-stack-delete :icon toko-stack--delete-icon
                   :tip "Delete the stack, keep the cards"
-                  :run (lambda (id) (toko-stack-delete (toko-stack--id id))))))
-     ((and (toko--node-card node) (cdr (toko-stack-chain (rary-node-id node))))
-      (let* ((own (if (< (length buttons) 6) buttons
-                    (cl-remove (if (memq 'image keys) 'image 'toko-tags) buttons
-                               :key (lambda (b) (plist-get b :key)))))
-             (at (or (cl-position 'color own :key (lambda (b) (plist-get b :key)))
-                     (cl-position 'delete own :key (lambda (b) (plist-get b :key)))
-                     (length own))))
-        (append (take at own)
-                (list (list :key 'toko-stack-collapse :icon toko-stack--layers-icon
-                            :tip "Collapse chain (K)"
-                            :run (lambda (id) (toko-stack-collapse id))))
-                (nthcdr at own))))
-     (t buttons))))
+                  :run (lambda (id) (toko-stack-delete (toko-stack--id id)))))
+    buttons))
 
 (add-hook 'rary-node-actions-filter-functions #'toko-stack--bar-buttons 99)
 

@@ -19,6 +19,9 @@
 ;; - `toko-help' (`?', the help button of the toolbar): the welcome
 ;;   panel.  It opens once by itself on a new database.
 ;; - `toko-boards-panel' (`b', a click on the board title): the boards.
+;; - `toko-look' (`B', the palette button of the toolbar, the background
+;;   menu, Look... of the boards panel): the appearance, background
+;;   color and pattern of the board, and the look of the new boards.
 ;;
 ;; A board also gets its title pill ("NAME  N cards") and its empty
 ;; hint.  rary has no text field: a free text (a custom model, a time,
@@ -454,7 +457,8 @@ the blue of the Toko app."
                                                    :badge (and (eql id toko--board) "Open")))
                             (list (list :value 'custom :title "New board..."
                                         :icon toko-ui--plus-icon)))))))
-        :buttons '((:key rename :label "Rename...")
+        :buttons '((:key look :label "Look...")
+                   (:key rename :label "Rename...")
                    (:key open :label "Open" :hint "RET" :primary t))))
 
 (defun toko-ui--boards-callback (action values)
@@ -469,6 +473,7 @@ the blue of the Toko app."
                (toko-switch-board new))
            (quit (rary-panel-update (toko-ui--boards-spec))))))
       ('open (when (integerp board) (toko-switch-board board)))
+      ('look (toko-look))
       ('rename
        (when (integerp board)
          (let ((name (string-trim (read-string "New name of the board: " (toko-board-name board)))))
@@ -484,6 +489,110 @@ the blue of the Toko app."
   (toko--board-check)
   (toko-flush)
   (rary-show-panel (toko-ui--boards-spec) #'toko-ui--boards-callback))
+
+;;; Board look
+
+(defconst toko-ui--palette-icon (expand-file-name "palette.svg" toko--icons)
+  "Icon of the board look.")
+
+(defvar-local toko-ui--look nil
+  "In a board buffer, the look of the board when the look panel opened.
+A plist (:appearance A :color C :pattern P), or nil.")
+
+(defun toko-ui--look-now ()
+  "Return the look of the board of this buffer, a plist of `toko-ui--look'."
+  (list :appearance (rary-appearance) :color (plist-get (rary-background) :color)
+        :pattern (plist-get (rary-background) :pattern)))
+
+(defun toko-ui--look-spec ()
+  "Return the panel spec of the board look, with the look of the board."
+  (let* ((color (plist-get (rary-background) :color))
+         (tint (car (cl-find-if (lambda (e) (memql color (cdr e))) rary-background-colors))))
+    (list :title "Board look"
+          :subtitle (format "The look of %s. It changes at once." (toko-board-name toko--board))
+          :icon toko-ui--palette-icon
+          :width 560
+          :sections
+          `((:label "Appearance"
+             :items ((:type chips :key appearance :value ,(rary-appearance)
+                      :options ((:value auto :label "Auto") (:value light :label "Light")
+                                (:value dark :label "Dark")))))
+            (:label "Background"
+             :items ((:type chips :key color :value ,(cond ((null color) 'default) (tint) (t color))
+                      :options ,(append '((:value default :label "Default"))
+                                        (mapcar (lambda (e) (list :value (car e) :label (car e)))
+                                                rary-background-colors)
+                                        (and color (not tint)
+                                             (list (list :value color :label (format "#%06x" color))))
+                                        '((:value custom :label "Custom..."))))))
+            (:label "Pattern"
+             :items ((:type chips :key pattern :value ,(plist-get (rary-background) :pattern)
+                      :options ,(mapcar (lambda (p) (list :value p :label (capitalize (symbol-name p))))
+                                        '(none dots grid cross lines))))))
+          :buttons '((:key default :label "Use for new boards")
+                     (:key cancel-button :label "Cancel" :hint "Esc")
+                     (:key done :label "Done" :hint "RET" :primary t)))))
+
+(defun toko-ui--read-color ()
+  "Read a color in the minibuffer and return it as an integer #xRRGGBB."
+  (let ((name (read-color "Background color: ")))
+    (if (string-match "\\`#\\([[:xdigit:]]\\{6\\}\\)\\'" name)
+        (string-to-number (match-string 1 name) 16)
+      (pcase (color-values name)
+        (`(,r ,g ,b) (logior (ash (/ r 257) 16) (ash (/ g 257) 8) (/ b 257)))
+        (_ (user-error "Unknown color: %s" name))))))
+
+(defun toko-ui--look-apply (look)
+  "Give the board of this buffer the LOOK, a plist of `toko-ui--look'."
+  (rary-set-appearance (plist-get look :appearance))
+  (rary-set-background :color (plist-get look :color) :pattern (plist-get look :pattern)))
+
+(defun toko-ui--look-change (values)
+  "Show the VALUES of the look panel on the board at once.
+Custom... reads a color in the minibuffer; \\`C-g' there keeps the old color."
+  (let* ((choice (alist-get 'color values))
+         (color (condition-case err
+                    (pcase choice
+                      ('default nil)
+                      ('custom (toko-ui--read-color))
+                      ((pred stringp) (let ((e (assoc choice rary-background-colors)))
+                                        (if (toko--dark-p) (nth 2 e) (nth 1 e))))
+                      (_ choice))
+                  ((quit user-error)
+                   (when (eq (car err) 'user-error)
+                     (message "%s" (error-message-string err)))
+                   (plist-get (rary-background) :color)))))
+    (toko-ui--look-apply (list :appearance (alist-get 'appearance values) :color color
+                               :pattern (alist-get 'pattern values)))
+    (rary-panel-update (toko-ui--look-spec))))
+
+(defun toko-ui--look-callback (action values)
+  "Answer the ACTION of the look panel with its VALUES."
+  (pcase action
+    ('change (toko-ui--look-change values))
+    ('default
+     (let ((look (toko-ui--look-now)))
+       (toko-set-setting "default-look"
+                         (list :appearance (symbol-name (plist-get look :appearance))
+                               :background (or (plist-get look :color) :null)
+                               :pattern (symbol-name (plist-get look :pattern))))
+       (rary-show-panel (toko-ui--look-spec) #'toko-ui--look-callback)
+       (message "New boards get this look")))
+    ('done (setq toko-ui--look nil))
+    (_ (when toko-ui--look
+         (toko-ui--look-apply toko-ui--look))
+       (setq toko-ui--look nil))))
+
+;;;###autoload
+(defun toko-look ()
+  "Show the look panel of the current board: appearance, background and pattern.
+Each change shows at once and is saved with the board.  Esc gives the
+board its look of before.  \"Use for new boards\" saves the look in the
+setting `default-look': the new boards get it."
+  (interactive)
+  (toko--board-check)
+  (setq toko-ui--look (toko-ui--look-now))
+  (rary-show-panel (toko-ui--look-spec) #'toko-ui--look-callback))
 
 (provide 'toko-ui)
 ;;; toko-ui.el ends here

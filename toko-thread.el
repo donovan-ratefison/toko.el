@@ -664,32 +664,5 @@ a new buffer."
     (pop-to-buffer buf)
     buf))
 
-;;; Action bar
-
-(defconst toko-thread--icon (expand-file-name "thread.svg" toko--icons)
-  "Icon of the View thread button.")
-
-(defun toko-thread--bar-buttons (node buttons)
-  "Return the action bar BUTTONS of NODE with View thread on a thread card.
-The button comes after Reply or Send.  A bar has 6 buttons at most:
-it takes the place of the image button, else of the color button.
-This is in `rary-node-actions-filter-functions', after toko-agent.el."
-  (if-let* ((toko--board)
-            (card (toko--node-card node))
-            ((toko-thread-row card)))
-      (let* ((keys (mapcar (lambda (b) (plist-get b :key)) buttons))
-             (own (cl-remove (if (memq 'image keys) 'image 'color) buttons
-                             :key (lambda (b) (plist-get b :key))))
-             (at (1+ (or (cl-position 'toko-reply own :key (lambda (b) (plist-get b :key)))
-                         (cl-position 'toko-send own :key (lambda (b) (plist-get b :key)))
-                         0))))
-        (append (take at own)
-                (list (list :key 'toko-thread :icon toko-thread--icon :tip "View thread (v)"
-                            :run (lambda (id) (toko-thread (toko--node-card (rary-node id))))))
-                (nthcdr at own)))
-    buttons))
-
-(add-hook 'rary-node-actions-filter-functions #'toko-thread--bar-buttons 92)
-
 (provide 'toko-thread)
 ;;; toko-thread.el ends here

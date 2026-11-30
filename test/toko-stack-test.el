@@ -98,7 +98,7 @@ Return (BUFFER NODES BILLING): NODES are the node IDs in chain order."
                                            'toko-stack-collapse)))
           (should (equal (nth 1 item) "Collapse chain (7 cards)")))
         (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node (car nodes))))
-                       '(edit toko-send toko-tags toko-stack-collapse color delete)))
+                       '(edit toko-send toko-copy-text toko-stack-collapse toko-more)))
         (should-not (memq 'toko-stack-collapse
                           (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node billing)))))
         (should (eq (lookup-key toko-board-mode-map "K") #'toko-stack-collapse))))))

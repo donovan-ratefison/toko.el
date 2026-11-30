@@ -1,0 +1,332 @@
+;;; toko-look-test.el --- Tests of the board look, the card bar and the copies  -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; Run in batch with `make test'.  The look panel of a board and the
+;; look of the new boards, the looks after a reload, the action bar of
+;; each kind of card, the More panel, Copy text and Copy image.  The
+;; clipboard of a batch Emacs is a stub: the tests catch what goes to
+;; it.
+
+;;; Code:
+
+(require 'ert)
+(require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
+(require 'toko-ui)
+(require 'toko-capture)
+(require 'toko-stack)
+(require 'toko-ui-test (expand-file-name "toko-ui-test" (file-name-directory (macroexp-file-name))))
+
+(defconst toko-look-test--png
+  (expand-file-name "../docs/board.png" (file-name-directory (macroexp-file-name)))
+  "A PNG file of the repository.")
+
+(defun toko-look-test--keys (id)
+  "Return the keys of the action bar of the node ID."
+  (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node id))))
+
+(defun toko-look-test--rows ()
+  "Return the titles of the rows of the panel that shows."
+  (mapcar (lambda (r) (plist-get r :title))
+          (plist-get (car (plist-get (car (plist-get (rary-panel) :sections)) :items)) :rows)))
+
+(defun toko-look-test--click (value)
+  "Click the row VALUE of the choice list of the panel that shows."
+  (let ((last-input-event '(mouse-1 (nil))))
+    (rary-panel--set 'pick value)))
+
+(defun toko-look-test--message ()
+  "Return the last line of the buffer *Messages*."
+  (with-current-buffer "*Messages*"
+    (string-trim-right (buffer-substring (line-beginning-position 0) (point-max)))))
+
+(defun toko-look-test--asset (name)
+  "Copy the test PNG to NAME in the assets directory and return its name."
+  (let ((file (expand-file-name name (expand-file-name "assets" toko-directory))))
+    (make-directory (file-name-directory file) t)
+    (copy-file toko-look-test--png file t)
+    file))
+
+(defmacro toko-look-test--with-clipboard (&rest body)
+  "Run BODY as on an X display; `clip' is the last value of `gui-set-selection'."
+  (declare (indent 0) (debug t))
+  `(let ((clip nil)
+         (window-system 'x))
+     (cl-letf (((symbol-function 'gui-set-selection) (lambda (_type data) (setq clip data))))
+       ,@body)))
+
+(defun toko-look-test--png-of (clip)
+  "Return the image/png bytes that the clipboard string CLIP gives to a program."
+  (should (toko--image-target-p 'CLIPBOARD 'image/png clip))
+  (cdr (toko--image-convert 'CLIPBOARD 'image/png (get-text-property 0 'image/png clip))))
+
+;;; Board look
+
+(ert-deftest toko-look-test-panel ()
+  "The look panel changes the board at once, Esc restores, new boards get the default."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (buf (toko-test--open "Main")))
+      (with-current-buffer buf
+        (should (eq (lookup-key toko-board-mode-map "B") #'toko-look))
+        ;; The palette button of the toolbar.
+        (run-hook-with-args 'rary-toolbar-functions 'toko-look)
+        (should (equal (plist-get (rary-panel) :title) "Board look"))
+        (should (equal (toko-ui-test--labels 'appearance) '("Auto" "Light" "Dark")))
+        (should (equal (toko-ui-test--labels 'color)
+                       '("Default" "Paper" "Slate" "Sage" "Lavender" "Rose" "Custom...")))
+        (should (equal (toko-ui-test--labels 'pattern) '("None" "Dots" "Grid" "Cross" "Lines")))
+        (should (equal (rary-panel-values) '((appearance . auto) (color . default) (pattern . dots))))
+        ;; Each chip shows on the board at once.
+        (rary-panel--set 'pattern 'grid)
+        (should (eq (plist-get (rary-background) :pattern) 'grid))
+        (rary-panel--set 'appearance 'light)
+        (should (eq (rary-appearance) 'light))
+        (rary-panel--set 'color "Sage")
+        (should (eql (plist-get (rary-background) :color) #xf0f4f0))
+        ;; Custom... reads a color; C-g keeps the color of before.
+        (cl-letf (((symbol-function 'read-color) (lambda (&rest _) "#123456")))
+          (rary-panel--set 'color 'custom))
+        (should (eql (plist-get (rary-background) :color) #x123456))
+        (should (equal (toko-ui-test--value 'color) #x123456))
+        (should (member "#123456" (toko-ui-test--labels 'color)))
+        (cl-letf (((symbol-function 'read-color) (lambda (&rest _) (signal 'quit nil))))
+          (rary-panel--set 'color 'custom))
+        (should (eql (plist-get (rary-background) :color) #x123456))
+        (should (equal (toko-ui-test--value 'color) #x123456))
+        ;; Esc gives back the look of the open.
+        (rary-panel-cancel)
+        (should-not (rary-panel))
+        (should (eq (rary-appearance) 'auto))
+        (should (equal (rary-background) '(:color nil :pattern dots)))
+        ;; Use for new boards, then Done.
+        (toko-look)
+        (rary-panel--set 'appearance 'dark)
+        (rary-panel--set 'color "Slate")
+        (rary-panel--set 'pattern 'cross)
+        (should-not (toko-setting "default-look"))
+        (rary-panel--press 'default)
+        (should (equal (toko-setting "default-look")
+                       '(:appearance "dark" :background #x181b21 :pattern "cross")))
+        (should (equal (plist-get (rary-panel) :title) "Board look"))
+        (rary-panel-accept)
+        (should-not (rary-panel))
+        (should (eq (rary-appearance) 'dark))
+        (should (equal (rary-background) '(:color #x181b21 :pattern cross)))
+        ;; A new board of the boards panel gets the default look.
+        (execute-kbd-macro "b")
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "Fresh")))
+          (rary-panel--set 'board 'custom)))
+      (with-current-buffer (window-buffer)
+        (should (equal (toko-board-name toko--board) "Fresh"))
+        (should (eq (rary-appearance) 'dark))
+        (should (equal (rary-background) '(:color #x181b21 :pattern cross))))
+      ;; A new board of the capture too.
+      (with-temp-buffer
+        (let ((transient-mark-mode t)
+              (toko-capture-board "Ideas"))
+          (insert "Captured")
+          (push-mark (point-min) t t)
+          (toko-capture)))
+      (should (equal (toko--select "SELECT appearance, background, pattern FROM boards
+                                      WHERE name = 'Ideas'")
+                     '(("dark" #x181b21 "cross")))))))
+
+(ert-deftest toko-look-test-open-points ()
+  "The background menu starts with Board look; the boards panel has Look..."
+  (toko-test--with-db
+    (let ((rary-animate nil))
+      (with-current-buffer (toko-test--open "Main")
+        (let ((menu (rary-context-menu nil 0 0)))
+          (should (eq (car (cl-find-if #'consp (cdr menu))) 'toko-look))
+          (should (eq (lookup-key menu [toko-look]) 'toko-look)))
+        (toko-boards-panel)
+        (should (equal (toko-ui-test--button 'look) "Look..."))
+        (rary-panel--press 'look)
+        (should (equal (plist-get (rary-panel) :title) "Board look"))))))
+
+(ert-deftest toko-look-test-two-boards-reload ()
+  "Two boards keep two looks after the save delay and a reload."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (a (toko-test--open "A"))
+           (b (toko-test--open "B")))
+      (with-current-buffer a
+        (rary-set-appearance 'dark)
+        (rary-set-background :color #x1f1a1b :pattern 'grid))
+      (with-current-buffer b
+        (rary-set-appearance 'light)
+        (rary-set-background :pattern 'lines))
+      (should (toko-test--wait
+               (lambda () (equal (mapcar #'cddr (toko--select "SELECT name, view, appearance, background,
+                                                                 pattern FROM boards ORDER BY name"))
+                                 '(("dark" #x1f1a1b "grid") ("light" nil "lines"))))))
+      (let ((ids (mapcar (lambda (buf) (buffer-local-value 'toko--board buf)) (list a b))))
+        (let ((kill-buffer-query-functions nil))
+          (mapc #'kill-buffer (list a b)))
+        (toko-close)
+        (with-current-buffer (toko-board-buffer (car ids))
+          (should (eq (rary-appearance) 'dark))
+          (should (equal (rary-background) '(:color #x1f1a1b :pattern grid))))
+        (with-current-buffer (toko-board-buffer (cadr ids))
+          (should (eq (rary-appearance) 'light))
+          (should (equal (rary-background) '(:color nil :pattern lines))))))))
+
+;;; Action bar and More
+
+(ert-deftest toko-look-test-bars-and-more ()
+  "The bar and the More rows of a plain card, a card with an image, a linked card,
+a card of a thread and an answer; a row runs its action."
+  (toko-test--with-db
+    (toko-look-test--asset "one.png")
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (let* ((rary-animate nil)
+                 (img (toko-place-card (toko-card-create :title "Diagram" :body "[[file:assets/one.png]]")))
+                 (l1 (toko-place-card (toko-card-create :title "Step 1")))
+                 (l2 (toko-place-card (toko-card-create :title "Step 2"))))
+            (rary-add-edge l1 l2 :kind 'arrow)
+            (should (equal (toko-look-test--keys q) '(edit toko-send toko-copy-text toko-more)))
+            (should (equal (toko-look-test--keys img)
+                           '(edit toko-send toko-copy-text toko-copy-image toko-more)))
+            (should (equal (toko-look-test--keys l1)
+                           '(edit toko-send toko-copy-text toko-stack-collapse toko-more)))
+            (let* ((a1 (rary-node-id (toko--card-node (toko-test--send q)))))
+              ;; A card of a thread shows View thread, an answer Reply.
+              (should (equal (toko-look-test--keys q)
+                             '(edit toko-send toko-copy-text toko-thread toko-more)))
+              (should (equal (toko-look-test--keys a1)
+                             '(edit toko-send toko-copy-text toko-reply toko-more)))
+              ;; The More panel lists all the actions, next to the card.
+              (toko-card-more a1)
+              (should (equal (plist-get (rary-panel) :anchor) a1))
+              (should (equal (toko-look-test--rows)
+                             '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
+                               "Duplicate" "Color..." "Tags..." "History" "View thread" "Reply"
+                               "Collapse chain" "Archive" "Delete...")))
+              (rary-panel-cancel))
+            (toko-card-more q)
+            (should (equal (toko-look-test--rows)
+                           '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
+                             "Duplicate" "Color..." "Tags..." "History" "View thread"
+                             "Collapse chain" "Archive" "Delete...")))
+            (let ((rows (plist-get (car (plist-get (car (plist-get (rary-panel) :sections)) :items))
+                                   :rows)))
+              (should (equal (plist-get (nth 3 rows) :badge) "w"))
+              ;; No image: Copy image is there, but disabled.
+              (should (plist-get (nth 4 rows) :disabled)))
+            ;; A click on a row runs it and closes the panel.
+            (toko-look-test--click 'copy-text)
+            (should-not (rary-panel))
+            (should (equal (car kill-ring) "Refactor the parser\n\nSplit it."))
+            ;; A key that moves in the list does not run; RET does.
+            (toko-card-more l2)
+            (should (equal (toko-look-test--rows)
+                           '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
+                             "Duplicate" "Color..." "Tags..." "History" "Collapse chain" "Archive"
+                             "Delete...")))
+            (cl-letf (((symbol-function 'toko-read-tags) (lambda (_) '("todo"))))
+              (let ((last-input-event ?j))
+                (rary-panel--set 'pick 'tags))
+              (should (rary-panel))
+              (should (equal (plist-get (toko-card (toko--node-card (rary-node l2))) :tags) ""))
+              (rary-panel-accept))
+            (should (equal (plist-get (toko-card (toko--node-card (rary-node l2))) :tags) ":todo:"))
+            ;; Archive: the card leaves the board; undo brings it back.
+            (let ((card (toko--node-card (rary-node l2))))
+              (toko-card-more l2)
+              (toko-look-test--click 'archive)
+              (should-not (rary-node l2))
+              (should (plist-get (toko-card card) :archived))
+              (rary-undo)
+              (should (rary-node l2))
+              (should-not (plist-get (toko-card card) :archived)))))))))
+
+;;; Copy text and Copy image
+
+(ert-deftest toko-look-test-copy-text ()
+  "Copy text puts the title, an empty line and the body in the kill ring and the clipboard."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (with-current-buffer buf
+        (let* ((cut nil)
+               (interprogram-cut-function (lambda (text) (setq cut text))))
+          (should (eq (lookup-key toko-board-mode-map "w") #'toko-copy-text))
+          (rary-select (list q))
+          (execute-kbd-macro "w")
+          (should (equal (car kill-ring) "Refactor the parser\n\nSplit it."))
+          (should (equal cut "Refactor the parser\n\nSplit it."))
+          (should (equal (toko-look-test--message) "Copied the text of \"Refactor the parser\""))
+          ;; The button of the bar.
+          (rary-update-node q :text "")
+          (funcall (plist-get (cl-find 'toko-copy-text (rary-actions--buttons (rary-node q))
+                                       :key (lambda (b) (plist-get b :key)))
+                              :run)
+                   q)
+          (should (equal cut "Refactor the parser")))))))
+
+(ert-deftest toko-look-test-copy-image ()
+  "Copy image: one image, several images (a panel), no image, an image node."
+  (toko-test--with-db
+    (let* ((one (toko-look-test--asset "one.png"))
+           (two (toko-look-test--asset "two.png"))
+           (bytes (toko--file-bytes toko-look-test--png)))
+      (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+        (with-current-buffer buf
+          (let* ((rary-animate nil)
+                 (single (toko-place-card (toko-card-create :title "One" :body "See [[file:assets/one.png]]")))
+                 (double (toko-place-card (toko-card-create :title "Two" :format 'markdown
+                                                            :body "![a](assets/one.png)\n![b](assets/two.png)\n![c](assets/gone.png)"))))
+            (should (equal (toko-card-images (rary-node double)) (list one two)))
+            (toko-look-test--with-clipboard
+              ;; One image: it goes at once, as PNG data.
+              (rary-select (list single))
+              (execute-kbd-macro "W")
+              (should (equal (substring-no-properties clip) one))
+              (should (equal (toko-look-test--png-of clip) bytes))
+              (should (string-prefix-p "\211PNG" (toko-look-test--png-of clip)))
+              (should (equal (toko-look-test--message) "Copied the image one.png"))
+              ;; A text has no image data.
+              (should-not (toko--image-target-p 'CLIPBOARD 'image/png "text"))
+              (should-not (toko--image-convert 'CLIPBOARD 'image/png "text"))
+              ;; Several images: a panel lists them, the click copies one.
+              (setq clip nil)
+              (toko-copy-image (rary-node double))
+              (should (equal (plist-get (rary-panel) :title) "Copy image"))
+              (should (equal (plist-get (rary-panel) :anchor) double))
+              (should (equal (toko-look-test--rows) '("one.png" "two.png")))
+              (should-not clip)
+              (toko-look-test--click two)
+              (should (equal (substring-no-properties clip) two))
+              (should (equal (toko-look-test--png-of clip) bytes))
+              ;; No image: no button, and the command says so.
+              (should-not (memq 'toko-copy-image (toko-look-test--keys q)))
+              (should (equal (cadr (should-error (toko-copy-image (rary-node q)) :type 'user-error))
+                             "This card has no image"))
+              ;; An image node.
+              (setq clip nil)
+              (let ((node (rary-insert-image one 0 0)))
+                (should (equal (toko-look-test--keys node)
+                               '(view toko-copy-image copy replace delete)))
+                (toko-copy-image (rary-node node))
+                (should (equal (toko-look-test--png-of clip) bytes))))))))))
+
+(ert-deftest toko-look-test-copy-without-display ()
+  "Without X or pgtk, xclip takes the image on its standard input."
+  (toko-test--with-db
+    (let ((one (toko-look-test--asset "one.png"))
+          (calls nil))
+      (cl-letf (((symbol-function 'executable-find) (lambda (p) (and (equal p "xclip") "/usr/bin/xclip")))
+                ((symbol-function 'call-process)
+                 (lambda (program infile dest _display &rest args)
+                   (push (list program infile dest args) calls))))
+        (let ((window-system nil)
+              (process-environment (append '("WAYLAND_DISPLAY" "DISPLAY=:99") process-environment)))
+          (toko--copy-image-file one)))
+      (should (equal calls `(("xclip" ,one 0 ("-selection" "clipboard" "-t" "image/png"))))))))
+
+(provide 'toko-look-test)
+;;; toko-look-test.el ends here

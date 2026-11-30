@@ -1094,24 +1094,5 @@ This is in `rary-node-actions-functions'."
 
 (add-hook 'rary-node-actions-functions #'toko-agent--buttons)
 
-(defconst toko-agent--reply-icon (expand-file-name "reply.svg" toko--icons)
-  "Icon of the Reply button.")
-
-(defun toko-agent--bar-buttons (node buttons)
-  "Return the action bar BUTTONS of NODE with Reply on an answer card.
-Reply comes after Send, in place of the image button: a bar has 6
-buttons at most.  This is in `rary-node-actions-filter-functions',
-after the function of toko.el."
-  (if (not (and toko--board (toko-agent-answer-p node)))
-      buttons
-    (let ((reply (list :key 'toko-reply :icon toko-agent--reply-icon :tip "Reply"
-                       :run (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
-          (own (cl-remove 'image buttons :key (lambda (b) (plist-get b :key)))))
-      (if-let* ((send (cl-position 'toko-send own :key (lambda (b) (plist-get b :key)))))
-          (append (take (1+ send) own) (list reply) (nthcdr (1+ send) own))
-        (cons reply own)))))
-
-(add-hook 'rary-node-actions-filter-functions #'toko-agent--bar-buttons 90)
-
 (provide 'toko-agent)
 ;;; toko-agent.el ends here

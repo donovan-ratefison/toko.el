@@ -334,16 +334,16 @@ A fork from the first question starts a new thread with a clear context."
       (toko-test--with-fake-claude
         (with-current-buffer buf
           (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node q)))
-                         '(edit toko-send toko-tags image color delete)))
+                         '(edit toko-send toko-copy-text toko-more)))
           (should-not (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-thread]))
           (let* ((a1 (toko-test--send q))
                  (a1-node (rary-node-id (toko--card-node a1))))
             (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node q)))
-                           ;; Collapse chain takes the place of Tags: a bar has 6 buttons.
-                           '(edit toko-send toko-thread toko-stack-collapse color delete)))
+                           ;; View thread comes before Collapse chain: one contextual button.
+                           '(edit toko-send toko-copy-text toko-thread toko-more)))
             (should (equal (mapcar (lambda (b) (plist-get b :key))
                                    (rary-actions--buttons (rary-node a1-node)))
-                           '(edit toko-send toko-reply toko-thread toko-stack-collapse delete)))
+                           '(edit toko-send toko-copy-text toko-reply toko-more)))
             (should (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-thread]))
             (should (eq (lookup-key toko-board-mode-map "v") #'toko-thread))
             (rary-select (list a1-node))
