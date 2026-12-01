@@ -367,6 +367,26 @@ A fork from the first question starts a new thread with a clear context."
         (let ((buf (toko-threads-open)))
           (should (equal (buffer-local-value 'toko-thread--root buf) q3)))))))
 
+(ert-deftest toko-thread-test-list-header-click ()
+  "A header button of the list runs its command on mouse-2 too.
+The list binds `follow-link', so a mouse-1 click on a button becomes mouse-2."
+  (toko-thread-test--with-db
+    (let ((q1 (car (toko-thread-test--chain))))
+      (with-current-buffer (toko-threads)
+        (should (key-binding [follow-link]))
+        (should-not mode-line-format)
+        (let* ((header header-line-format)
+               (pos (string-search "Open" header))
+               (map (get-text-property pos 'keymap header))
+               (event `(mouse-2 (,(selected-window) header-line (0 . 0) 0))))
+          (should (eq (keymap-lookup map "<header-line> <mouse-1>")
+                      (keymap-lookup map "<header-line> <mouse-2>")))
+          (goto-char (point-min))
+          (while (and (not (equal (tabulated-list-get-id) q1)) (not (eobp))) (forward-line 1))
+          (funcall (keymap-lookup map "<header-line> <mouse-2>") event)
+          (should (equal toko-thread--root q1))
+          (should (derived-mode-p 'toko-thread-mode)))))))
+
 (ert-deftest toko-thread-test-failed ()
   "A failed run shows its error line in the thread buffer."
   (toko-thread-test--with-db

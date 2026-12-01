@@ -348,24 +348,20 @@ text ends with a newline only after a code block."
   "Return LABEL as a flat header line action that runs COMMAND on a click.
 HELP is the tooltip.  FACE is the face of LABEL, by default
 `toko-thread-action'."
-  (let ((map (make-sparse-keymap)))
-    (keymap-set map "<header-line> <mouse-1>"
-                (lambda (event)
-                  (interactive "e")
-                  (select-window (posn-window (event-start event)))
-                  (call-interactively command)))
-    (propertize label 'face (list (or face 'toko-thread-action) 'toko-thread)
-                'mouse-face 'highlight 'help-echo help 'keymap map 'pointer 'hand)))
+  (propertize label 'face (list (or face 'toko-thread-action) 'toko-thread)
+              'mouse-face 'highlight 'help-echo help 'keymap (toko-capture--click-map command)
+              'pointer 'hand))
 
 (defun toko-thread--space (pixels &optional face)
   "Return a space of PIXELS pixels with FACE."
   (propertize " " 'display `(space :width (,pixels)) 'face face))
 
-(defun toko-thread--header-line (title agent)
+(defun toko-thread--header-line (title agent &optional actions)
   "Return the header line of a thread: TITLE, AGENT, then the text actions.
-The actions are at the right side of the window."
+The actions are at the right side of the window.  ACTIONS is a list as
+`toko-thread--actions', the default."
   (let ((actions (concat (mapconcat (lambda (a) (apply #'toko-thread--action a))
-                                    toko-thread--actions (toko-thread--space 18))
+                                    (or actions toko-thread--actions) (toko-thread--space 18))
                          (toko-thread--space 20))))
     (concat (propertize " " 'display '(space :align-to (+ left (21))))
             (propertize title 'face '(toko-thread-title toko-thread))
@@ -399,6 +395,14 @@ functions of a thread buffer."
     (unless (equal (window-margins win) (cons margin margin))
       (set-window-margins win margin margin))))
 
+(defun toko-thread--flat-header ()
+  "Give the header line of this buffer the flat look of a thread.
+No box line, no underline, the paper of the thread."
+  (dolist (face '(header-line header-line-inactive))
+    (when (facep face)
+      (face-remap-add-relative face '(:box (:line-width (1 . 10) :style flat-button)
+                                      :underline nil :overline nil :inherit toko-thread)))))
+
 (define-derived-mode toko-thread-mode special-mode "Thread"
   "Major mode of the thread of an agent: the cards as a chat.
 Each card is one message.  The answers have a tint and a rule in the
@@ -419,10 +423,7 @@ has no mode line.
   ;; A newer Emacs draws the window margins in the face `margin'.
   (when (facep 'margin)
     (face-remap-add-relative 'margin 'toko-thread))
-  (dolist (face '(header-line header-line-inactive))
-    (when (facep face)
-      (face-remap-add-relative face '(:box (:line-width (1 . 10) :style flat-button)
-                                      :underline nil :overline nil :inherit toko-thread))))
+  (toko-thread--flat-header)
   (add-hook 'window-size-change-functions #'toko-thread--fit nil t)
   (add-hook 'window-buffer-change-functions #'toko-thread--fit nil t)
   (visual-line-mode 1))
@@ -954,13 +955,19 @@ a new buffer."
 \\{toko-threads-mode-map}"
   (setq tabulated-list-format [("Title" 44 nil) ("Agent" 12 nil)
                                ("Messages" 8 nil :right-align t :pad-right 2) ("Last" 16 nil)]
-        tabulated-list-padding 1
+        tabulated-list-padding 2
         tabulated-list-use-header-line nil
         header-line-format
-        (concat " " (propertize "Threads" 'face 'bold) "  "
-                (toko-capture--button "Open" #'toko-threads-open "Open the thread at point (RET)")
-                " " (toko-capture--button "Refresh" #'toko-threads-refresh "Read the threads again (g)")
-                " " (toko-capture--button "Quit" #'quit-window "Quit the window (q)")))
+        (toko-thread--header-line "Threads" nil
+                                  '(("Open" toko-threads-open "Open the thread at point (RET)")
+                                    ("Refresh" toko-threads-refresh "Read the threads again (g)")
+                                    ("Close" quit-window "Close the window (q)"))))
+  (setq-local mode-line-format nil)
+  (face-remap-add-relative 'default 'toko-thread)
+  (toko-thread--flat-header)
+  ;; The column names: dim, without the lines of a fake header line.
+  (when (facep 'tabulated-list-fake-header)
+    (face-remap-set-base 'tabulated-list-fake-header 'toko-thread-meta))
   (tabulated-list-init-header))
 
 (defun toko-threads--entries ()
@@ -974,6 +981,7 @@ a new buffer."
                         (last (apply #'max (mapcar (lambda (r) (plist-get r :created)) rows))))
                    (list last root
                          (vector (list (plist-get (toko-card root) :title)
+                                       'face 'toko-thread-title
                                        'action (lambda (_) (toko-thread root))
                                        'follow-link t 'help-echo "Open the thread")
                                  (or (plist-get answer :agent) "")

@@ -70,6 +70,16 @@ For example \"tag col\" matches \"Tags: colors and styles\"."
     (cl-every (lambda (q) (cl-some (lambda (w) (string-prefix-p q w)) words))
               (split-string (downcase query) "[^[:alnum:]]+" t))))
 
+(defun toko-palette--key-label (keys)
+  "Return the key sequence KEYS as a badge text: \"Shift Del\" for S-<delete>.
+A simple key such as \"n\" or \"#\" stays as it is."
+  (let ((case-fold-search nil)
+        (s (key-description keys)))
+    (dolist (re '(("\\_<C-" . "Ctrl ") ("\\_<M-" . "Alt ") ("\\_<S-" . "Shift ") ("\\_<s-" . "Super ")
+                  ("<delete>" . "Del") ("<backspace>" . "Backspace") ("<return>" . "Return")))
+      (setq s (replace-regexp-in-string (car re) (cdr re) s t)))
+    (replace-regexp-in-string "<\\([^>]+\\)>" (lambda (m) (capitalize (match-string 1 m))) s t)))
+
 (defun toko-palette--rows (query)
   "Return the rows of the palette for the text QUERY.
 The groups come in this order: actions, agents, boards, cards.  A row
@@ -81,7 +91,7 @@ value is (KIND . X): (action . COMMAND), (agent . NAME),
               when (toko-palette--match query title)
               collect (list :value (cons 'action command) :title title :detail "Action"
                             :badge (when-let* ((keys (where-is-internal command toko-board-mode-map t)))
-                                     (key-description keys))))
+                                     (toko-palette--key-label keys))))
      (cl-loop for (name) in (toko-agent-list)
               for title = (concat "Send to " name)
               when (toko-palette--match query title)
@@ -101,14 +111,12 @@ value is (KIND . X): (action . COMMAND), (agent . NAME),
                             :badge (and (eql id toko--board) "Open")))
      (unless (string-blank-p query)
        (mapcar (lambda (c)
-                 (let ((snippet (plist-get c :snippet))
+                 (let ((excerpt (toko-excerpt c))
                        (tags (toko-tags-list (plist-get c :tags))))
                    (list :value (cons 'card (plist-get c :id))
                          :title (if (string-empty-p (plist-get c :title)) "(no title)" (plist-get c :title))
                          :detail (concat "Card"
-                                         (cond (snippet (concat " · " (replace-regexp-in-string
-                                                                       "[\1\2]" "" (replace-regexp-in-string
-                                                                                    "[ \t\n]+" " " snippet))))
+                                         (cond ((not (string-empty-p excerpt)) (concat " · " excerpt))
                                                (tags (concat " · " (mapconcat (lambda (tag) (concat "#" tag))
                                                                               tags " ")))))
                          :badge (and (toko--card-node (plist-get c :id)) "On this board"))))

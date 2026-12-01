@@ -44,17 +44,6 @@
 (defvar-local toko-library--shown nil
   "In a board buffer, non-nil while the library panel shows.")
 
-(defun toko-library--excerpt (card)
-  "Return the excerpt of the plist CARD of `toko-search', on one line.
-It is the snippet of the search, else the start of the body, without
-the match marks, the list and heading marks and the link targets."
-  (let ((s (or (plist-get card :snippet) (plist-get card :body) "")))
-    (dolist (re '(("[\1\2]" . "") ("^[ \t]*\\(?:[-+*#]+\\|[0-9]+[.)]\\)[ \t]+" . "")
-                  ("\\[\\[[^]]*\\]\\[\\([^]]*\\)\\]\\]" . "\\1") ("\\[\\[\\([^]]*\\)\\]\\]" . "\\1")
-                  ("[ \t\n]+" . " ")))
-      (setq s (replace-regexp-in-string (car re) (cdr re) s)))
-    (truncate-string-to-width (string-trim s) 90 nil nil "...")))
-
 (defun toko-library--date (time)
   "Return TIME in short: the hour today, else the day, else the date."
   (let ((system-time-locale "C"))
@@ -80,7 +69,7 @@ an icon."
                                (cl-remove-if #'string-empty-p
                                              (list (if board (concat "In stack " board) "")
                                                    (if (plist-get c :archived) "Archived" "")
-                                                   tags (toko-library--excerpt c)))
+                                                   tags (toko-excerpt c)))
                                " · ")
                       :badge (toko-library--date (plist-get c :updated)))))
             (toko-search toko-library--query :tag toko-library--tag :archived toko-library--archived))))
@@ -118,7 +107,7 @@ the first row."
                             (format "%d %s · Last updated first" n (if (= n 1) "card" "cards")))
                            (t (format "%d %s" n (if (= n 1) "match" "matches"))))
              :items (,(if rows
-                          `(:type choice :key card :value ,card :rows ,rows)
+                          `(:type choice :key card :radio nil :value ,card :rows ,rows)
                         `(:type text :face dim
                           :text ,(if (string-empty-p toko-library--query) "No card yet."
                                    "No card matches. Try other words, or show the archived cards."))))))

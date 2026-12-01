@@ -190,20 +190,27 @@ argument are as in `toko-capture'."
 (defvar-local toko-capture--target nil
   "In the capture buffer: (BOARD AGENT) of `toko-capture'.")
 
+(defun toko-capture--click-map (command)
+  "Return a keymap that runs COMMAND on a click in the header line.
+It binds mouse-2 too: in a buffer that binds `follow-link' (a tabulated
+list), a mouse-1 click on text with a `mouse-face' becomes mouse-2."
+  (let ((map (make-sparse-keymap))
+        (run (lambda (event)
+               (interactive "e")
+               (select-window (posn-window (event-start event)))
+               (call-interactively command))))
+    (keymap-set map "<header-line> <mouse-1>" run)
+    (keymap-set map "<header-line> <mouse-2>" run)
+    map))
+
 (defun toko-capture--button (label command help)
   "Return LABEL as a header line button that runs COMMAND on a click.
 HELP is the tooltip.  The style is the one of the rary editor."
-  (let ((map (make-sparse-keymap)))
-    (keymap-set map "<header-line> <mouse-1>"
-                (lambda (event)
-                  (interactive "e")
-                  (select-window (posn-window (event-start event)))
-                  (call-interactively command)))
-    (propertize (concat " " label " ")
-                'face '(:box (:line-width (1 . -1) :style released-button))
-                'mouse-face 'header-line-highlight
-                'help-echo help
-                'keymap map)))
+  (propertize (concat " " label " ")
+              'face '(:box (:line-width (1 . -1) :style released-button))
+              'mouse-face 'header-line-highlight
+              'help-echo help
+              'keymap (toko-capture--click-map command)))
 
 (defvar-keymap toko-capture-mode-map
   "C-c C-c" #'toko-capture-finish

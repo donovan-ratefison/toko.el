@@ -394,6 +394,24 @@ a part of the body with the matches between the characters 1 and 2."
               (append (toko--card-plist row) (list :snippet (car (last row)))))
             (toko--select sql values))))
 
+(defun toko-excerpt (card &optional width)
+  "Return the excerpt of the plist CARD of `toko-search' as plain text on one line.
+It is the snippet of the search, else the start of the body.  The
+match marks, the list, check box and heading marks, the emphasis marks
+of Markdown and Org and the link targets go.  WIDTH is the maximum
+width, 90 by default."
+  (let ((s (or (plist-get card :snippet) (plist-get card :body) "")))
+    (dolist (re '(("[\1\2]" . "")
+                  ("^[ \t]*\\(?:[-+*#]+\\|[0-9]+[.)]\\)[ \t]+\\(?:\\[[ xX-]\\][ \t]+\\)?" . "")
+                  ("\\[\\[[^]]*\\]\\[\\([^]]*\\)\\]\\]" . "\\1") ("\\[\\[\\([^]]*\\)\\]\\]" . "\\1")
+                  ("!?\\[\\([^]]*\\)\\]([^)]*)" . "\\1")
+                  ;; An emphasis mark at the end, then at the start of a word.
+                  ("\\([^*=~`_[:space:]]\\)[*=~`_]+\\($\\|[[:space:].,;:!?)]\\)" . "\\1\\2")
+                  ("\\(^\\|[[:space:](]\\)[*=~`_]+\\([^*=~`_[:space:]]\\)" . "\\1\\2")
+                  ("[ \t\n]+" . " ")))
+      (setq s (replace-regexp-in-string (car re) (cdr re) s)))
+    (truncate-string-to-width (string-trim s) (or width 90) nil nil "...")))
+
 ;;; Boards in the database
 
 (defun toko-board-create (name)

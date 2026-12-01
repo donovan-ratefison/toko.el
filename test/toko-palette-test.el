@@ -85,6 +85,8 @@ agent program runs: `toko-agents' has one agent and the table none."
       (should (equal (plist-get row :title) "Tags: colors and styles"))
       (should (equal (plist-get row :detail) "Action"))
       (should (equal (plist-get row :badge) "#")))
+    (should (equal (plist-get (toko-palette-test--row '(action . toko-remove-from-board)) :badge)
+                   "Shift Del"))
     (should-not (plist-get (toko-palette-test--row '(action . toko-import)) :badge))
     ;; An agent: disabled without a selected card.
     (let ((row (toko-palette-test--row '(agent . "fake"))))
@@ -158,6 +160,19 @@ agent program runs: `toko-agents' has one agent and the table none."
         (should (eq (keymap-lookup toko-board-mode-map "C-k") 'toko-palette))
         (let ((menu (toko--context-menu (make-sparse-keymap) nil 0 0)))
           (should (eq (lookup-key menu [toko-palette]) 'toko-palette)))))))
+
+(ert-deftest toko-palette-test-plain-text ()
+  "The excerpts and the key badges are plain text, without markup."
+  (should (equal (toko-excerpt (list :snippet "...the =parse-line= function and **two boar"))
+                 "...the parse-line function and two boar"))
+  (should (equal (toko-excerpt (list :snippet "## Findings\n- [X] done\n- [ ] open\n1. one"))
+                 "Findings done open one"))
+  (should (equal (toko-excerpt (list :body "Run `make`, *bold* ~x~ [[https://a.b][link]] [md](http://x)"))
+                 "Run make, bold x link md"))
+  (should (equal (toko-excerpt (list :body "a = b, foo_bar, /home/x, 3*4")) "a = b, foo_bar, /home/x, 3*4"))
+  (should (equal (toko-palette--key-label [S-delete]) "Shift Del"))
+  (should (equal (toko-palette--key-label "n") "n"))
+  (should (equal (toko-palette--key-label (kbd "C-k")) "Ctrl k")))
 
 (provide 'toko-palette-test)
 ;;; toko-palette-test.el ends here
