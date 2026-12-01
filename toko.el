@@ -1033,12 +1033,6 @@ The library uses it to show the new state.")
 
 (defvar-keymap toko-board-mode-map
   :parent rary-mode-map
-  ;; `rary-mouse-down' reads the release of its press.  When another
-  ;; event ends its loop first, the release comes later: it must not
-  ;; run the global region commands, which say "Mark set" or yank.
-  "<drag-mouse-1>" #'ignore
-  "<drag-mouse-2>" #'ignore
-  "<mouse-2>" #'ignore
   "t" #'toko-set-tags
   "#" #'toko-tags
   "a" #'toko-send-to-agent
