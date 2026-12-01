@@ -95,11 +95,12 @@ Return (BUFFER NODES BILLING): NODES are the node IDs in chain order."
         (should-not (member billing (toko-stack-chain (car nodes))))
         (should (equal (toko-stack-chain billing) (list billing)))
         ;; The menu item and the action bar button.
-        (let ((item (toko-stack-test--item (rary-context-menu (list 'node (nth 5 nodes)) 0 0)
-                                           'toko-stack-collapse)))
+        (let ((item (toko-stack-test--item
+                     (lookup-key (rary-context-menu (list 'node (nth 5 nodes)) 0 0) [toko-menu-arrange])
+                     'toko-stack-collapse)))
           (should (equal (nth 1 item) "Collapse chain (7 cards)")))
         (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node (car nodes))))
-                       '(edit toko-send toko-copy-text toko-stack-collapse toko-more)))
+                       '(edit toko-send toko-copy-text toko-stack-collapse toko-format toko-more)))
         (should-not (memq 'toko-stack-collapse
                           (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node billing)))))
         (should (eq (lookup-key toko-board-mode-map "K") #'toko-stack-collapse))))))

@@ -54,9 +54,9 @@
 
 (defun toko-library--rows ()
   "Return the choice rows of the library panel for its search and its filters.
-The detail of a row is its tags, then its excerpt.  A card that a stack
-hides has \"In stack BOARD\" first, an archived card \"Archived\" and
-an icon."
+The detail of a row is its format (MD or Org), its tags, then its
+excerpt.  A card that a stack hides has \"In stack BOARD\" first, an
+archived card \"Archived\" and an icon."
   (let ((hidden (toko-stack-hidden-cards)))
     (mapcar (lambda (c)
               (let* ((id (plist-get c :id))
@@ -69,6 +69,7 @@ an icon."
                                (cl-remove-if #'string-empty-p
                                              (list (if board (concat "In stack " board) "")
                                                    (if (plist-get c :archived) "Archived" "")
+                                                   (if (eq (plist-get c :format) 'markdown) "MD" "Org")
                                                    tags (toko-excerpt c)))
                                " · ")
                       :badge (toko-library--date (plist-get c :updated)))))

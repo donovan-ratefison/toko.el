@@ -128,7 +128,7 @@
             (rary-panel--set 'group:Permissions "Ask")
             (should (string-suffix-p "--include-partial-messages" (toko-ui-test--command)))
             (should (equal (toko-ui-test--value 'extra) ""))
-            (should (equal (plist-get (toko-ui-test--item 'extra) :placeholder) "--flag value"))
+            (should (equal (plist-get (toko-ui-test--item 'extra) :placeholder) "Extra arguments: --flag value"))
             ;; pi: its presets; plain: no preset, but Extra arguments.
             (rary-panel--set 'agent "fake-pi")
             (should (toko-ui-test--item 'flag:Read-only\ tools))

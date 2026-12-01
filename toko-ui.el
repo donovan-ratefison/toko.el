@@ -226,8 +226,10 @@ sections Options (the presets, the extra arguments, the time) and
 Context (the context, its preview and the command line).  The hidden
 items keep their values: see `toko-ui--send-values'.  The long dialog
 fits in a 1080p frame with all its rows open: the fields Custom model
-and Send at have no label (the chip above them names them), the time
-of a later send shows in the footer, and the preview has 2 lines."
+and Send at have no label (the chip above them names them), the field
+Extra arguments has its name in its placeholder, the time of a later
+send shows in the footer, and the preview has 2 lines.  A red dot
+marks a dangerous preset."
   (let* ((opts (plist-get toko-ui--send :options))
          (values (plist-get toko-ui--send :values))
          (card (plist-get (plist-get opts :card) :id))
@@ -298,9 +300,11 @@ of a later send shows in the footer, and the preview has 2 lines."
                           for key = (toko-ui--group-key group)
                           for selected = (assoc (alist-get key values) presets)
                           collect `(:type chips :key ,key :value ,(car selected)
-                                    :options ,(cl-loop for (label _args _detail _danger g) in presets
+                                    ;; A red dot marks a dangerous choice.
+                                    :options ,(cl-loop for (label _args _detail danger g) in presets
                                                        when (equal g group)
-                                                       collect (list :value label :label label)))
+                                                       collect (list :value label :label label
+                                                                     :color (and danger "#dc2626"))))
                           when (nth 3 selected)
                           collect `(:type text :face dim :text ,(concat "Caution: " (nth 2 selected))))
                  (cl-loop for (label _args detail danger group) in presets
@@ -309,8 +313,9 @@ of a later send shows in the footer, and the preview has 2 lines."
                                         :detail (and danger (concat "Caution: " detail))
                                         :value (and (alist-get (toko-ui--flag-key label) values) t)))
                  `((:type toggle :key clear :label "Clear context first" :value ,clear)
-                   (:type field :key extra :label "Extra arguments" :value ,(alist-get 'extra values)
-                    :placeholder "--flag value" :history toko-ui--extra-history
+                   ;; No label: the placeholder names the field, one line less.
+                   (:type field :key extra :prompt "Extra arguments" :value ,(alist-get 'extra values)
+                    :placeholder "Extra arguments: --flag value" :history toko-ui--extra-history
                     :error ,(and (stringp agent) (toko-ui--error #'toko-ui--extra agent values)))
                    (:type chips :key when :value ,when
                     :options ((:value now :label "Send now") (:value hour :label "In 1 hour")
@@ -587,8 +592,7 @@ Signal a `user-error' when DIR does not exist."
                       :error ,(and (assoc name (toko-agent-list)) (format "The agent %s exists" name)))
                      ,@(unless (eq kind 'plain)
                          `((:type field :key models :label "Models" :value ,models
-                            :placeholder "Empty for the default model"
-                            :detail "A space between two models"
+                            :placeholder "opus sonnet (empty: the default model)"
                             :error ,(toko-ui--error (lambda () (mapc #'toko-agent--check-model
                                                                      (split-string models)))))))
                      (:type field :key directory :label "Directory" :value ,dir
@@ -648,13 +652,13 @@ selected there.  A bad value shows the panel again."
         :width 520
         :sections
         `((:items ((:type text
-                    :text ,(concat "toko.el keeps your cards (Org or Markdown text with tags) "
-                                   "and shows them on boards. Send a card to a command line agent: "
-                                   "its answer comes back as a linked card."))))
+                    :text ,(concat "Cards of Org or Markdown text, with tags, on boards. "
+                                   "Send a card to an agent: its answer comes back as a linked card."))))
           (:label "First steps"
            :items ((:type keys
                     :rows (("n" . "New card (or a double click on the board)")
                            ("RET" . "Edit the selected card")
+                           ("F" . "Card format: Org or Markdown")
                            ("a" . "Send the card to an agent")
                            (,(toko-ui--capture-key) . "Capture text from any buffer")
                            ("b" . "Boards")
@@ -896,13 +900,15 @@ does nothing.  Cancel shows the boards panel again."
 
 (defvar-local toko-ui--look nil
   "In a board buffer, the look of the board when the look panel opened.
-A plist (:appearance A :color C :pattern P), or nil.")
+A plist (:appearance A :color C :pattern P :format F), or nil.  F is
+the format of new cards, `toko-default-format'.")
 
 (defun toko-ui--look-now ()
   "Return the look of the board of this buffer, a plist of `toko-ui--look'."
   (list :appearance (if (and toko--emacs-colors (eq (rary-appearance) 'auto)) 'emacs (rary-appearance))
         :color (plist-get (rary-background) :color)
-        :pattern (plist-get (rary-background) :pattern)))
+        :pattern (plist-get (rary-background) :pattern)
+        :format toko-default-format))
 
 (defun toko-ui--hex (text)
   "Return the color of TEXT, \"#rrggbb\", as an integer #xRRGGBB, or nil."
@@ -913,35 +919,52 @@ A plist (:appearance A :color C :pattern P), or nil.")
 (defun toko-ui--look-spec (&optional values)
   "Return the panel spec of the board look, with the look of the board.
 VALUES are the values of the panel that shows, or nil: then the color
-choice and the field Custom color come from the board."
+choice and the field Custom color come from the board.  Each choice
+shows its look: a dot of the colors of an appearance and of each
+background color, and a line of example markup for the format of new
+cards."
   (let* ((color (plist-get (rary-background) :color))
+         (dark (toko--dark-p))
          (tint (car (cl-find-if (lambda (e) (memql color (cdr e))) rary-background-colors)))
          (choice (or (alist-get 'color values) (cond ((null color) 'default) (tint) (t 'custom))))
          (text (or (alist-get 'custom-color values) (if color (format "#%06x" color) ""))))
     (list :title "Board look"
-          :subtitle (format "The look of %s. It changes at once." (toko-board-name toko--board))
           :icon toko-ui--palette-icon
-          :width 560
+          :width 720
           :sections
           `((:label "Appearance"
              :items ((:type chips :key appearance :value ,(plist-get (toko-ui--look-now) :appearance)
-                      :options ((:value auto :label "Toko") (:value emacs :label "Emacs theme")
-                                (:value light :label "Light") (:value dark :label "Dark")))))
+                      :options ((:value auto :label "Toko" :color ,(toko-look-color :accent dark))
+                                (:value emacs :label "Emacs theme"
+                                 :color ,(or (face-background 'cursor nil t) "#2563eb"))
+                                (:value light :label "Light" :color "#e4e4e7")
+                                (:value dark :label "Dark" :color "#27272a")))))
             (:label "Background"
              :items ((:type chips :key color :value ,choice
-                      :options ,(append '((:value default :label "Default"))
-                                        (mapcar (lambda (e) (list :value (car e) :label (car e)))
+                      :options ,(append `((:value default :label "Default"
+                                           :color ,(toko-look-color :paper dark)))
+                                        ;; A dot of each tint, in the color of this appearance.
+                                        (mapcar (lambda (e) (list :value (car e) :label (car e)
+                                                                  :color (format "#%06x" (if dark (nth 2 e) (nth 1 e)))))
                                                 rary-background-colors)
-                                        '((:value custom :label "Custom..."))))
+                                        `((:value custom :label "Custom..."
+                                           ,@(and (eq choice 'custom) (toko-ui--hex text)
+                                                  (list :color (string-trim text)))))))
                      ,@(and (eq choice 'custom)
-                            `((:type field :key custom-color :label "Custom color" :value ,text
+                            `((:type field :key custom-color :prompt "Custom color" :value ,text
                                :placeholder "#rrggbb"
                                :error ,(and (not (string-blank-p text)) (not (toko-ui--hex text))
-                                            "Use #rrggbb"))))))
-            (:label "Pattern"
-             :items ((:type chips :key pattern :value ,(plist-get (rary-background) :pattern)
+                                            "Use #rrggbb"))))
+                     (:type chips :key pattern :value ,(plist-get (rary-background) :pattern)
                       :options ,(mapcar (lambda (p) (list :value p :label (capitalize (symbol-name p))))
-                                        '(none dots grid cross lines))))))
+                                        '(none dots grid cross lines)))))
+            (:label "New cards"
+             :items ((:type chips :key format :value ,toko-default-format
+                      :options ((:value org :label "Org") (:value markdown :label "Markdown")))
+                     (:type text :face code
+                      :text ,(if (eq toko-default-format 'markdown)
+                                 "## Heading   **bold**   `code`   - [ ] task"
+                               "* Heading   *bold*   =code=   - [ ] task")))))
           :buttons '((:key default :label "Use for new boards")
                      (:key cancel-button :label "Cancel" :hint "Esc")
                      (:key done :label "Done" :hint "RET" :primary t)))))
@@ -962,7 +985,11 @@ The appearance `emacs' is the appearance `auto' of rary with
       (rary-refresh-theme)
       (run-hooks 'rary-board-changed-hook))
     (rary-set-appearance (if emacs 'auto appearance)))
-  (rary-set-background :color (plist-get look :color) :pattern (plist-get look :pattern)))
+  (rary-set-background :color (plist-get look :color) :pattern (plist-get look :pattern))
+  (when-let* ((format (plist-get look :format))
+              ((not (eq format toko-default-format))))
+    (setq toko-default-format format)
+    (toko-set-setting "default-format" (symbol-name format))))
 
 (defun toko-ui--look-change (values)
   "Show the VALUES of the look panel on the board at once.
@@ -977,7 +1004,8 @@ of the field that is not \"#rrggbb\" keeps the color of the board."
                                  (plist-get (rary-background) :color)))
                     (_ (let ((e (assoc choice rary-background-colors)))
                          (if (toko--dark-p) (nth 2 e) (nth 1 e)))))
-           :pattern (alist-get 'pattern values)))
+           :pattern (alist-get 'pattern values)
+           :format (alist-get 'format values)))
     (rary-panel-update (toko-ui--look-spec values))
     (when (and (eq choice 'custom) (not (assq 'custom-color values)))
       (rary-panel-edit 'custom-color))))
@@ -1002,7 +1030,8 @@ of the field that is not \"#rrggbb\" keeps the color of the board."
 ;;;###autoload
 (defun toko-look ()
   "Show the look panel of the current board: appearance, background and pattern.
-Each change shows at once and is saved with the board.  Esc gives the
+It also has the format of new cards (`toko-default-format').  Each
+change shows at once and is saved with the board.  Esc gives the
 board its look of before.  \"Use for new boards\" saves the look in the
 setting `default-look': the new boards get it."
   (interactive)

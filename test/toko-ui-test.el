@@ -212,10 +212,10 @@ The Send dialog shows all options (More options).
             (should (equal (plist-get (toko-ui-test--item 'name) :placeholder) "toko-no-such-program"))
             (rary-panel--set 'kind 'claude)
             (rary-panel--set 'models "opus-4 my-model")
-            (should (equal (plist-get (toko-ui-test--item 'models) :detail) "A space between two models"))
+            (should (string-prefix-p "opus sonnet" (plist-get (toko-ui-test--item 'models) :placeholder)))
             (rary-panel--set 'models "opus-4 -x")
             (should (equal (plist-get (toko-ui-test--item 'models) :error) "Not a valid model name: \"-x\""))
-            (should (equal (plist-get (toko-ui-test--item 'models) :detail) "A space between two models"))
+            (should (string-prefix-p "opus sonnet" (plist-get (toko-ui-test--item 'models) :placeholder)))
             (rary-panel--set 'models "opus-4 my-model")
             ;; A missing directory shows its error, and Add refuses it.
             (rary-panel--set 'directory "/toko-no-such-directory")

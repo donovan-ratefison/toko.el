@@ -236,7 +236,7 @@ In BODY, `one' and `two' are the nodes of the cards \"One\" and \"Two\"."
     (should (equal (car toko-archive-test--toast) "No card with the tag done on this board"))
     (let ((d1 (toko-place-card (toko-card-create :title "D1" :tags '("done"))))
           (d2 (toko-place-card (toko-card-create :title "D2" :tags '("x" "done")))))
-      (should (lookup-key (rary-context-menu nil 0 0) [toko-archive-done]))
+      (should (lookup-key (rary-context-menu nil 0 0) [toko-menu-more toko-archive-done]))
       (toko-archive-done)
       (should-not (rary-node d1))
       (should-not (rary-node d2))

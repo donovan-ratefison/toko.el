@@ -26,7 +26,8 @@ Kill the board buffers and delete the directory at the end."
   `(let* ((dir (make-temp-file "toko-test-" t))
           (toko-directory (file-name-as-directory dir))
           (toko--db nil)
-          (toko--db-file nil))
+          (toko--db-file nil)
+          (toko-default-format toko-default-format))
      (unwind-protect
          (progn ,@body)
        (dolist (b (toko--boards))
@@ -310,13 +311,13 @@ An empty new card goes with its last placement."
         (should (equal (plist-get (rary-panel) :title) "Library"))
         ;; The last updated first, with the tags, the excerpt and the date.
         (should (equal (funcall titles) '("Beta" "Alpha")))
-        (should (equal (plist-get (cadr (toko-test--library-rows)) :detail) "#one · first"))
+        (should (equal (plist-get (cadr (toko-test--library-rows)) :detail) "Org · #one · first"))
         (should (plist-get (car (toko-test--library-rows)) :badge))
         (should (equal (toko-test--library-button 'place) "Place"))
         ;; The search: the excerpt has the match.
         (rary-panel--set 'search "sec")
         (should (equal (funcall titles) '("Beta")))
-        (should (equal (plist-get (car (toko-test--library-rows)) :detail) "#two · second text"))
+        (should (equal (plist-get (car (toko-test--library-rows)) :detail) "Org · #two · second text"))
         (rary-panel--set 'search "nothing")
         (should-not (toko-test--library-rows))
         (rary-panel--set 'search "")
@@ -714,7 +715,7 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
             (should (equal (toko-agent-session "fake") "fake-session-2"))
             (should (equal (mapcar (lambda (b) (plist-get b :key))
                                    (rary-actions--buttons (rary-node a1-node)))
-                           '(edit toko-send toko-copy-text toko-reply toko-more)))
+                           '(edit toko-send toko-copy-text toko-reply toko-format toko-more)))
             (should (lookup-key (rary-context-menu (list 'node a1-node) 0 0) [toko-reply]))
             (let* ((reply (cl-letf (((symbol-function 'rary-text-edit) #'ignore))
                             (toko-agent-reply a1-node)))
@@ -813,7 +814,7 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
     (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
       (with-current-buffer buf
         (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node q)))
-                       '(edit toko-send toko-copy-text toko-more)))
+                       '(edit toko-send toko-copy-text toko-format toko-more)))
         (should (equal (rary-image-directory)
                        (file-name-as-directory (expand-file-name "assets" toko-directory))))))))
 

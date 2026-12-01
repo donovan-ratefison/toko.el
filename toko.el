@@ -58,7 +58,9 @@ Code blocks on the cards stay monospace."
   :group 'toko)
 
 (defcustom toko-default-format 'org
-  "Format of new cards: `org' or `markdown'."
+  "Format of new cards: `org' or `markdown'.
+The Board look panel (`toko-look') changes it and saves it in the
+database: the saved value wins when toko opens the database."
   :type '(choice (const org) (const markdown)))
 
 (defcustom toko-tag-colors nil
@@ -212,6 +214,8 @@ Add a new step at the end; never change an old one.")
         (toko--migrate db)
         (setq toko--db db
               toko--db-file file)
+        (when-let* ((format (toko-setting "default-format")))
+          (setq toko-default-format (intern format)))
         ;; Each entry point opens the database first: the scheduled
         ;; sends come back without a board on the screen.
         (toko-scheduled-restore)))
@@ -1116,6 +1120,7 @@ The library uses it to show the new state.")
   "v" #'toko-thread
   "V" #'toko-threads
   "K" #'toko-stack-collapse
+  "F" #'toko-set-format
   "y" #'toko-tidy-chain
   "B" #'toko-look
   "w" #'toko-copy-text
@@ -1154,6 +1159,7 @@ back to it.  Keys of rary boards work, and:
               (file-name-as-directory (expand-file-name "assets" toko-directory)))
   (add-hook 'kill-buffer-hook #'toko--killed nil t)
   (add-hook 'rary-context-menu-functions #'toko--context-menu 95 t)
+  (add-hook 'rary-context-menu-functions #'toko--menu-tidy 99 t)
   ;; The agent buttons and menu items show on the answer cards of earlier sessions too.
   (require 'toko-agent)
   (require 'toko-thread)
@@ -1484,6 +1490,7 @@ This is in `rary-context-menu-functions' of a board of toko."
     (when (toko-thread-row (toko--node-card node))
       (define-key-after menu [toko-thread] '(menu-item "View thread" toko-thread :keys "v")))
     (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
+    (define-key-after menu [toko-format] `(menu-item "Format" ,(toko--format-menu node)))
     (define-key-after menu [toko-history] '(menu-item "History" toko-history :keys "h"))
     (define-key-after menu [toko-copy-text] '(menu-item "Copy text" toko-copy-text :keys "w"))
     (when (toko-card-images node)
@@ -1495,6 +1502,219 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key menu [delete]
       '(menu-item "Remove from board..." toko-remove-from-board :keys "S-<delete>")))
   menu)
+
+;;; Layout of the context menus
+
+(defconst toko--card-menu
+  '(rary-text-follow rary-text-edit toko-reply toko-thread
+    "--"
+    toko-send ("Send" toko-send-now toko-send-later)
+    "--"
+    toko-tags color toko-format
+    ("Copy" toko-copy-text toko-copy-image copy cut duplicate)
+    ("Arrange" rary-group rary-ungroup rary-group-select-members link-new rary-text-fit
+     zoom-to raise toko-stack-collapse toko-tidy-chain)
+    "--"
+    toko-archive toko-restore
+    ("More" rename rary-text-edit-side rary-text-edit-bottom toko-history
+     rary-image-insert-into-card rary-text-visit-source rary-text-detach delete))
+  "Layout of the context menu of a card, as in the Toko app.
+An element is the key of an item, \"--\" (a separator) or (NAME KEY...),
+a submenu.  The frequent actions are at the top level.  An item that
+the layout does not name goes to the submenu More: all actions stay
+reachable.  See `toko--menu-layout'.")
+
+(defconst toko--background-menu
+  '(new-node paste
+    ("Add" paste-text rary-text-add-org-heading rary-text-add-file rary-insert-image
+     rary-new-group rary-live)
+    "--"
+    toko-library toko-palette toko-tag-list
+    "--"
+    toko-look
+    ("View" fit-view select-all layout minimap toko-toggle-archived toko-legend appearance background)
+    ("Agents" toko-runs toko-scheduled toko-clear-context)
+    ("More" toko-archive-done undo redo))
+  "Layout of the context menu of the background of a board.
+See `toko--card-menu'.")
+
+(defconst toko--menu-labels
+  '((copy . "Copy card") (cut . "Cut card") (new-node . "New card here"))
+  "New labels of some items of rary in the menus of toko.")
+
+(defun toko--menu-sep-p (binding)
+  "Return non-nil when the menu BINDING is a separator."
+  (and (eq (car-safe binding) 'menu-item) (string-prefix-p "--" (nth 1 binding))))
+
+(defun toko--menu-layout (menu layout)
+  "Return a new menu with the items of the keymap MENU in the order of LAYOUT.
+LAYOUT is a list such as `toko--card-menu'.  An item that MENU does not
+have, an empty submenu and a separator at the start, at the end or
+after a separator do not show.  The items that LAYOUT does not name go
+to the end of the submenu More; a LAYOUT without More gets one at its
+end."
+  (let* ((items nil)
+         (out (make-sparse-keymap))
+         (named (flatten-tree layout))
+         (n 0)
+         (sep nil)
+         (copy (lambda (key binding)
+                 (if-let* ((label (alist-get key toko--menu-labels)))
+                     (cl-list* 'menu-item label (cddr binding))
+                   binding))))
+    (map-keymap (lambda (key binding) (push (cons key binding) items)) menu)
+    (setq items (nreverse items))
+    (let ((extra (cl-remove-if (lambda (kb) (or (memq (car kb) named) (toko--menu-sep-p (cdr kb))))
+                               items))
+          (add (lambda (key binding)
+                 (when sep
+                   (define-key-after out (vector (intern (format "toko-sep-%d" (cl-incf n))))
+                     '(menu-item "--"))
+                   (setq sep nil))
+                 (define-key-after out (vector key) binding))))
+      (dolist (entry (if (assoc "More" (cl-remove-if-not #'consp layout))
+                         layout
+                       (append layout (list (cons "More" nil)))))
+        (pcase entry
+          ("--" (setq sep (and (cdr out) t)))
+          ((pred symbolp)
+           (when-let* ((binding (alist-get entry items)))
+             (funcall add entry (funcall copy entry binding))))
+          (`(,name . ,keys)
+           (let ((sub (make-sparse-keymap)))
+             (dolist (key keys)
+               (when-let* ((binding (alist-get key items)))
+                 (define-key-after sub (vector key) (funcall copy key binding))))
+             (when (equal name "More")
+               (pcase-dolist (`(,key . ,binding) extra)
+                 (define-key-after sub (vector key) binding)))
+             (when (cdr sub)
+               (funcall add (intern (concat "toko-menu-" (downcase name)))
+                        `(menu-item ,name ,sub))))))))
+    out))
+
+(defun toko--menu-tidy (menu hit _x _y)
+  "Return the context MENU of HIT in the layout of the Toko app.
+On a card, the layout is `toko--card-menu'; on the background,
+`toko--background-menu'.  Other menus (a stack, a live node, an edge)
+do not change.  This is the last function of
+`rary-context-menu-functions' of a board of toko."
+  (cond ((null hit) (toko--menu-layout menu toko--background-menu))
+        ((and (eq (car hit) 'node) (toko--node-card (rary-node (cadr hit))))
+         (toko--menu-layout menu toko--card-menu))
+        (t menu)))
+
+;;; Card format
+
+(defun toko--format-name (format)
+  "Return the name of the card FORMAT: \"Markdown\" or \"Org\"."
+  (if (eq format 'markdown) "Markdown" "Org"))
+
+(defun toko--card-nodes ()
+  "Return the selected card nodes of this board, or signal a `user-error'."
+  (or (cl-remove-if-not #'toko--node-card (mapcar #'rary-node (rary-selected-nodes)))
+      (user-error "Select a card first")))
+
+(defun toko-set-format (nodes format)
+  "Give the card NODES the FORMAT, `org' or `markdown'.
+The text stays the same: the cards render in the new format at once.
+The change is one undo step, and it goes to the database and to the
+other boards of the cards.  Interactively, the selected cards get the
+other format of the first one."
+  (interactive (let ((nodes (toko--card-nodes)))
+                 (list nodes (if (eq (rary-node-format (car nodes)) 'markdown) 'org 'markdown))))
+  (rary-undo-group
+    (dolist (node nodes)
+      (unless (eq (rary-node-format node) format)
+        (rary-update-node (rary-node-id node) :format format))))
+  (toko-flush)
+  (toko--tell (format "Format: %s" (toko--format-name format))))
+
+(defun toko--format-menu (node)
+  "Return the Format submenu of the card NODE: Org and Markdown.
+The current format is marked."
+  (let ((map (make-sparse-keymap))
+        (current (if (eq (rary-node-format node) 'markdown) 'markdown 'org)))
+    (dolist (format '(org markdown))
+      (define-key-after map (vector format)
+        `(menu-item ,(toko--format-name format)
+                    ,(lambda () (interactive) (toko-set-format (toko--card-nodes) format))
+                    :button (:radio . ,(eq format current))
+                    ,@(and (not (eq format current)) '(:keys "F")))))
+    map))
+
+(defvar rary-text--edit-board)
+(defvar rary-text--edit-id)
+(defvar rary-text--edit-ref)
+(defvar rary-text--edit-entry)
+(declare-function toko-capture--button "toko-capture" (label command help))
+
+(defun toko--editor-node ()
+  "Return the card node of the editor of this buffer, or nil.
+The editor must be the editor of a card of a board of toko."
+  (and (bound-and-true-p rary-text-edit-mode)
+       (not rary-text--edit-ref) (not rary-text--edit-entry)
+       (buffer-live-p rary-text--edit-board)
+       (let ((id rary-text--edit-id))
+         (with-current-buffer rary-text--edit-board
+           (and toko--board
+                (when-let* ((node (rary-node id)))
+                  (and (toko--node-card node) node)))))))
+
+(defun toko-edit-toggle-format ()
+  "In the editor of a card, give the card its other format, Org or Markdown.
+The editor gets the major mode of the new format; its text does not change."
+  (interactive)
+  (let ((node (or (toko--editor-node) (user-error "Not the editor of a card")))
+        (modified (buffer-modified-p)))
+    (with-current-buffer rary-text--edit-board
+      (toko-set-format (list node) (if (eq (rary-node-format node) 'markdown) 'org 'markdown)))
+    (if (eq (rary-node-format node) 'markdown)
+        (if (fboundp 'markdown-mode) (markdown-mode) (text-mode))
+      (org-mode))
+    ;; The major mode change gives the editor the header line of rary.
+    (toko--editor-header)
+    (set-buffer-modified-p modified)))
+
+(defvar-keymap toko-card-edit-mode-map
+  "C-c C-x F" #'toko-edit-toggle-format)
+
+(define-minor-mode toko-card-edit-mode
+  "Minor mode of the editor of a card of toko: the key of the format.
+\\{toko-card-edit-mode-map}"
+  :lighter nil)
+
+;; A change of the major mode (the format) keeps the key.
+(put 'toko-card-edit-mode 'permanent-local t)
+
+(defun toko--editor-header ()
+  "Add the format of the card to the header line of its editor.
+The format is a button: a click gives the card its other format."
+  (when (toko--editor-node)
+    (toko-card-edit-mode 1)
+    ;; First: the header of rary is wider than a small editor.
+    (setq header-line-format
+          (list '(:eval (when-let* ((node (toko--editor-node)))
+                          (require 'toko-capture)
+                          (concat " " (toko-capture--button
+                                       (toko--format-name (rary-node-format node))
+                                       #'toko-edit-toggle-format
+                                       "The format of the card: click for the other one (C-c C-x F)")
+                                  "  ")))
+                header-line-format))))
+
+(defun toko--editor-opened (editor)
+  "Add the format of the card to the EDITOR that `rary-text-edit' returns.
+Return EDITOR."
+  (when (buffer-live-p editor)
+    (with-current-buffer editor
+      (unless toko-card-edit-mode
+        (toko--editor-header))))
+  editor)
+
+;; ponytail: an advice, because rary has no hook when an editor opens.
+;; Use that hook when rary gets one.
+(advice-add 'rary-text-edit :filter-return #'toko--editor-opened)
 
 ;;; Action bar
 
@@ -1531,27 +1751,43 @@ thread on a card of a thread, else Collapse chain on a card with an arrow."
          (list :key 'toko-stack-collapse :icon (toko--icon "layers") :tip "Collapse chain (K)"
                :run #'toko-stack-collapse))))
 
+(defun toko--format-button (node)
+  "Return the format button of the card NODE: \"MD\" or \"Org\".
+A click gives the card its other format."
+  (let ((md (eq (rary-node-format node) 'markdown)))
+    (list :key 'toko-format :icon (toko--icon (if md "format-md" "format-org"))
+          :tip (format "Format: %s. Click for %s (F)" (if md "Markdown" "Org") (if md "Org" "Markdown"))
+          :run (lambda (id)
+                 (rary-select (list id))
+                 (toko-set-format (list (rary-node id)) (if md 'org 'markdown))))))
+
 (defun toko--bar-buttons (node buttons)
   "Return the action bar BUTTONS of NODE for a board of toko.
 A card gets Edit, Send, Copy text, Copy image (when it has an image),
-the button of `toko--context-button', and More.  More shows all the
-actions of the card (`toko-card-more').  An image node gets Copy image
-after View.  This is in `rary-node-actions-filter-functions'."
+the button of `toko--context-button', the format of the card
+\(`toko--format-button') and More.  A bar has 6 buttons at most: with
+7, Copy image goes (More has it).  More shows all the actions of the
+card (`toko-card-more').  An image node gets Copy image after View.
+This is in `rary-node-actions-filter-functions'."
   (cond
    ((not toko--board) buttons)
    ((toko--node-card node)
-    (delq nil
-          (list (cl-find 'edit buttons :key (lambda (b) (plist-get b :key)))
-                (list :key 'toko-send :icon (toko--icon "send") :tip "Send to agent (a)"
-                      :run #'toko-agent-send-button)
-                (list :key 'toko-copy-text :icon (toko--icon "copy") :tip "Copy text (w)"
-                      :run (toko--on-card #'toko-copy-text))
-                (and (toko-card-images node)
-                     (list :key 'toko-copy-image :icon (toko--icon "image") :tip "Copy image (W)"
-                           :run (toko--on-card #'toko-copy-image)))
-                (toko--context-button node)
-                (list :key 'toko-more :icon (toko--icon "ellipsis") :tip "More actions"
-                      :run #'toko-card-more))))
+    (let ((bar (delq nil
+                     (list (cl-find 'edit buttons :key (lambda (b) (plist-get b :key)))
+                           (list :key 'toko-send :icon (toko--icon "send") :tip "Send to agent (a)"
+                                 :run #'toko-agent-send-button)
+                           (list :key 'toko-copy-text :icon (toko--icon "copy") :tip "Copy text (w)"
+                                 :run (toko--on-card #'toko-copy-text))
+                           (and (toko-card-images node)
+                                (list :key 'toko-copy-image :icon (toko--icon "image")
+                                      :tip "Copy image (W)" :run (toko--on-card #'toko-copy-image)))
+                           (toko--context-button node)
+                           (toko--format-button node)
+                           (list :key 'toko-more :icon (toko--icon "ellipsis") :tip "More actions"
+                                 :run #'toko-card-more)))))
+      (if (> (length bar) 6)
+          (cl-remove 'toko-copy-image bar :key (lambda (b) (plist-get b :key)))
+        bar)))
    ((eq (rary-node-kind node) 'image)
     (append (take 1 buttons)
             (list (list :key 'toko-copy-image :icon (toko--icon "image") :tip "Copy image (W)"
@@ -1596,6 +1832,9 @@ node ID, HINT the key of the action or nil."
                 (list 'duplicate "Duplicate" "d" (toko--on-card #'rary-duplicate))
                 (list 'color "Color..." "c" (toko--on-card #'rary-set-color))
                 (list 'tags "Tags..." "t" (toko--on-card #'toko-set-tags))
+                (let ((other (if (eq (rary-node-format node) 'markdown) 'org 'markdown)))
+                  (list 'format (format "Format: %s" (toko--format-name other)) "F"
+                        (lambda (id) (toko-set-format (list (rary-node id)) other))))
                 (list 'history "History" "h" (toko--on-card #'toko-history))
                 (and (toko-thread-row card)
                      (list 'thread "View thread" "v" (toko--on-card #'toko-thread)))

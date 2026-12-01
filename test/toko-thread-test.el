@@ -441,16 +441,16 @@ The list binds `follow-link', so a mouse-1 click on a button becomes mouse-2."
       (toko-test--with-fake-claude
         (with-current-buffer buf
           (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node q)))
-                         '(edit toko-send toko-copy-text toko-more)))
+                         '(edit toko-send toko-copy-text toko-format toko-more)))
           (should-not (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-thread]))
           (let* ((a1 (toko-test--send q))
                  (a1-node (rary-node-id (toko--card-node a1))))
             (should (equal (mapcar (lambda (b) (plist-get b :key)) (rary-actions--buttons (rary-node q)))
                            ;; View thread comes before Collapse chain: one contextual button.
-                           '(edit toko-send toko-copy-text toko-thread toko-more)))
+                           '(edit toko-send toko-copy-text toko-thread toko-format toko-more)))
             (should (equal (mapcar (lambda (b) (plist-get b :key))
                                    (rary-actions--buttons (rary-node a1-node)))
-                           '(edit toko-send toko-copy-text toko-reply toko-more)))
+                           '(edit toko-send toko-copy-text toko-reply toko-format toko-more)))
             (should (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-thread]))
             (should (eq (lookup-key toko-board-mode-map "v") #'toko-thread))
             (rary-select (list a1-node))

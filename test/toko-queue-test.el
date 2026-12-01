@@ -216,7 +216,7 @@ agent waits 1 second."
       (should (equal (gethash card toko--card-labels) (list (toko-queue--label at))))
       (should (string-match-p (format "<i>%s</i>" (toko-queue--label at))
                               (toko--format (rary-node q))))
-      (should (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-send-later]))
+      (should (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-menu-send toko-send-later]))
       (should (toko-test--wait (lambda () (toko-queue-test--answers q)) 20))
       (should-not (toko--select "SELECT 1 FROM scheduled"))
       (should-not (gethash card toko--card-labels))

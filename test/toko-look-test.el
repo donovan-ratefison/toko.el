@@ -74,10 +74,15 @@
         (run-hook-with-args 'rary-toolbar-functions 'toko-look)
         (should (equal (plist-get (rary-panel) :title) "Board look"))
         (should (equal (toko-ui-test--labels 'appearance) '("Toko" "Emacs theme" "Light" "Dark")))
+        ;; A tint has a dot of its color.
         (should (equal (toko-ui-test--labels 'color)
                        '("Default" "Paper" "Slate" "Sage" "Lavender" "Rose" "Custom...")))
+        (should (equal (mapcar (lambda (o) (plist-get o :color))
+                               (cdr (plist-get (toko-ui-test--item 'color) :options)))
+                       '("#f7f5f0" "#f1f4f8" "#f0f4f0" "#f4f3f9" "#f8f2f2" nil)))
         (should (equal (toko-ui-test--labels 'pattern) '("None" "Dots" "Grid" "Cross" "Lines")))
-        (should (equal (rary-panel-values) '((appearance . auto) (color . default) (pattern . dots))))
+        (should (equal (rary-panel-values)
+                       '((appearance . auto) (color . default) (pattern . dots) (format . org))))
         ;; Each chip shows on the board at once.
         (rary-panel--set 'pattern 'grid)
         (should (eq (plist-get (rary-background) :pattern) 'grid))
@@ -102,8 +107,9 @@
         (should (equal (toko-ui-test--value 'custom-color) "#123456"))
         (should (equal (plist-get (toko-ui-test--item 'custom-color) :placeholder) "#rrggbb"))
         (should-not (plist-get (toko-ui-test--item 'custom-color) :error))
-        (should (equal (toko-ui-test--labels 'color)
-                       '("Default" "Paper" "Slate" "Sage" "Lavender" "Rose" "Custom...")))
+        ;; Custom... shows the custom color as its dot.
+        (should (equal (plist-get (car (last (plist-get (toko-ui-test--item 'color) :options))) :color)
+                       "#123456"))
         ;; A bad color shows the error and the board keeps its color.
         (dolist (bad '("#12" "123456" "#12345g" "red"))
           (rary-panel--set 'custom-color bad)
@@ -214,12 +220,11 @@ The chip Emacs theme gives the colors of the Emacs theme, and a reload keeps it.
                 (should (equal (aref (funcall rary-theme-function) 0) (plist-get c :paper)))))))))))
 
 (ert-deftest toko-look-test-open-points ()
-  "The background menu starts with Board look; the boards panel has Look..."
+  "The background menu has Board look; the boards panel has Look..."
   (toko-test--with-db
     (let ((rary-animate nil))
       (with-current-buffer (toko-test--open "Main")
         (let ((menu (rary-context-menu nil 0 0)))
-          (should (eq (car (cl-find-if #'consp (cdr menu))) 'toko-look))
           (should (eq (lookup-key menu [toko-look]) 'toko-look)))
         (toko-boards-panel)
         (should (equal (toko-ui-test--button 'look) "Look..."))
@@ -268,29 +273,29 @@ a card of a thread and an answer; a row runs its action."
                  (l1 (toko-place-card (toko-card-create :title "Step 1")))
                  (l2 (toko-place-card (toko-card-create :title "Step 2"))))
             (rary-add-edge l1 l2 :kind 'arrow)
-            (should (equal (toko-look-test--keys q) '(edit toko-send toko-copy-text toko-more)))
+            (should (equal (toko-look-test--keys q) '(edit toko-send toko-copy-text toko-format toko-more)))
             (should (equal (toko-look-test--keys img)
-                           '(edit toko-send toko-copy-text toko-copy-image toko-more)))
+                           '(edit toko-send toko-copy-text toko-copy-image toko-format toko-more)))
             (should (equal (toko-look-test--keys l1)
-                           '(edit toko-send toko-copy-text toko-stack-collapse toko-more)))
+                           '(edit toko-send toko-copy-text toko-stack-collapse toko-format toko-more)))
             (let* ((a1 (rary-node-id (toko--card-node (toko-test--send q)))))
               ;; A card of a thread shows View thread, an answer Reply.
               (should (equal (toko-look-test--keys q)
-                             '(edit toko-send toko-copy-text toko-thread toko-more)))
+                             '(edit toko-send toko-copy-text toko-thread toko-format toko-more)))
               (should (equal (toko-look-test--keys a1)
-                             '(edit toko-send toko-copy-text toko-reply toko-more)))
+                             '(edit toko-send toko-copy-text toko-reply toko-format toko-more)))
               ;; The More panel lists all the actions, next to the card.
               (toko-card-more a1)
               (should (equal (plist-get (rary-panel) :anchor) a1))
               (should (equal (toko-look-test--rows)
                              '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
-                               "Duplicate" "Color..." "Tags..." "History" "View thread" "Reply"
+                               "Duplicate" "Color..." "Tags..." "Format: Org" "History" "View thread" "Reply"
                                "Collapse chain" "Archive" "Remove from board...")))
               (rary-panel-cancel))
             (toko-card-more q)
             (should (equal (toko-look-test--rows)
                            '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
-                             "Duplicate" "Color..." "Tags..." "History" "View thread"
+                             "Duplicate" "Color..." "Tags..." "Format: Markdown" "History" "View thread"
                              "Collapse chain" "Archive" "Remove from board...")))
             (let ((rows (plist-get (car (plist-get (car (plist-get (rary-panel) :sections)) :items))
                                    :rows)))
@@ -305,7 +310,7 @@ a card of a thread and an answer; a row runs its action."
             (toko-card-more l2)
             (should (equal (toko-look-test--rows)
                            '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
-                             "Duplicate" "Color..." "Tags..." "History" "Collapse chain" "Archive"
+                             "Duplicate" "Color..." "Tags..." "Format: Markdown" "History" "Collapse chain" "Archive"
                              "Remove from board...")))
             (cl-letf (((symbol-function 'toko-read-tags) (lambda (_) '("todo"))))
               (let ((last-input-event ?j))
