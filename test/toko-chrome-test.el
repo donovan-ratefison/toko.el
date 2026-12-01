@@ -18,7 +18,7 @@
 (require 'toko-thread)
 
 (ert-deftest toko-chrome-test-mode-line ()
-  "A board has no mode line and no scroll bars.  A thread buffer has a mode line."
+  "A board has no mode line and no scroll bars.  A thread buffer has no mode line."
   (toko-test--with-db
     (let ((buf (toko-test--open "A")))
       (with-current-buffer buf
@@ -32,7 +32,8 @@
         (should (eq (face-attribute 'toko-card :inherit) 'variable-pitch)))))
   (with-temp-buffer
     (toko-thread-mode)
-    (should mode-line-format)))
+    (should (local-variable-p 'mode-line-format))
+    (should-not mode-line-format)))
 
 (ert-deftest toko-chrome-test-tell ()
   "A visible board shows a toast.  A board without a window uses the echo area."

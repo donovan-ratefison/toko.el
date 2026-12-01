@@ -73,15 +73,18 @@ Return the card IDs in this order."
         (should (equal (toko-thread-test--headings) '("You" "claude" "You" "claude")))
         (let ((text (buffer-substring-no-properties (point-min) (point-max))))
           ;; The short session of the answers, the title of the reply, no default title.
-          (should (string-match-p "^claude  [0-9-]+ [0-9:]+  c3039ab9$" text))
+          (should (string-match-p "^claude   [^\n]*[0-9]:[0-9][0-9] · c3039ab9$" text))
           (should (string-match-p "^And the tests\\?$" text))
           (should-not (string-match-p "Answer: " text))
-          (should (string-match-p "## Plan" text)))
+          ;; The Markdown heading shows without its markup.
+          (should (string-match-p "^Plan$" text))
+          (should-not (string-match-p "## Plan" text)))
         ;; The answers have the answer face, the questions do not.
-        (goto-char (cdr (assoc a1 toko-thread--positions)))
-        (should (memq 'toko-thread-answer (mapcar (lambda (o) (overlay-get o 'face)) (overlays-at (point)))))
-        (goto-char (cdr (assoc q2 toko-thread--positions)))
-        (should-not (overlays-at (point)))
+        (cl-flet ((faces () (ensure-list (get-text-property (point) 'font-lock-face))))
+          (goto-char (cdr (assoc a1 toko-thread--positions)))
+          (should (memq 'toko-thread-answer (faces)))
+          (goto-char (cdr (assoc q2 toko-thread--positions)))
+          (should-not (memq 'toko-thread-answer (faces))))
         ;; n and p go from message to message.
         (goto-char (point-min))
         (toko-thread-next)
@@ -91,6 +94,60 @@ Return the card IDs in this order."
         (should (equal (toko-thread--card-at) q2))
         (toko-thread-previous)
         (should (equal (toko-thread--card-at) a1))))))
+
+(defun toko-thread-test--prose (beg end)
+  "Return the text from BEG to END of the current buffer without its code blocks."
+  (cl-loop for pos from beg below end
+           unless (memq 'toko-thread-code (ensure-list (get-text-property pos 'font-lock-face)))
+           concat (string (char-after pos))))
+
+(ert-deftest toko-thread-test-render ()
+  "A message shows its Markdown and Org without markup; a code block keeps its text."
+  (toko-thread-test--with-db
+    (let* ((q (toko-card-create :title "Plan" :format 'org
+                                :body "* Steps\nRead *this* and =toko.el= in [[https://example.com][the site]].\n#+begin_src emacs-lisp\n(setq x \"**y**\")\n#+end_src"))
+           (a (toko-card-create :title "Answer: Plan" :format 'markdown
+                                :body "## Findings\n\n- **Two** boards\n- An *undo* of `toko-flush`\n\nSee [the docs](https://example.com/docs).\n\n```elisp\n(defun toko-x ()\n  \"## Not a heading.\"\n  (* 2 3))\n```\n\nDone.")))
+      (toko-thread-add q nil "question")
+      (toko-thread-add a q "answer" "claude" "s1")
+      (with-current-buffer (toko-thread q)
+        (pcase-let* ((`(,qpos ,apos) (mapcar #'cdr toko-thread--positions))
+                     (question (buffer-substring-no-properties qpos apos))
+                     (answer (buffer-substring-no-properties apos (point-max))))
+          ;; The prose: no markup characters.
+          (should (string-match-p "^Steps$" question))
+          (should (string-match-p "^Read this and toko\\.el in the site\\.$" question))
+          (should (string-match-p "^Findings$" answer))
+          (should (string-match-p "^• Two boards$" answer))
+          (should (string-match-p "^• An undo of toko-flush$" answer))
+          (should (string-match-p "^See the docs\\.$" answer))
+          (should (string-match-p "^Done\\.$" answer))
+          (let ((prose (toko-thread-test--prose qpos (point-max))))
+            (dolist (mark '("##" "**" "`" "[[" "](" "#+begin_src" "=toko"))
+              (should-not (string-search mark prose))))
+          ;; The code blocks keep their text, their markup characters and their language.
+          (should (string-search "  (setq x \"**y**\")\n" question))
+          (should (string-search "  (defun toko-x ()\n    \"## Not a heading.\"\n    (* 2 3))\n" answer))
+          (should (string-match-p "^  elisp$" answer)))
+        (goto-char (point-min))
+        (cl-flet ((faces () (ensure-list (get-text-property (match-beginning 0) 'font-lock-face))))
+          (search-forward "defun")
+          (should (memq 'toko-thread-code (faces)))
+          (should (memq 'font-lock-keyword-face (faces)))
+          (should (memq 'toko-thread-answer (faces)))
+          ;; The heading is large and bold; the inline code is monospace.
+          (goto-char (point-min))
+          (search-forward "Findings")
+          (should (member '(:height 1.15) (faces)))
+          (should (memq 'bold (faces)))
+          (search-forward "toko-flush")
+          (should (memq 'toko-thread-inline-code (faces)))
+          ;; A link opens its target.
+          (search-forward "the docs")
+          (let (url)
+            (cl-letf (((symbol-function 'browse-url) (lambda (u &rest _) (setq url u))))
+              (push-button (1- (point))))
+            (should (equal url "https://example.com/docs"))))))))
 
 (ert-deftest toko-thread-test-from-middle ()
   "The thread of a middle card shows the whole chain, and it has one buffer."

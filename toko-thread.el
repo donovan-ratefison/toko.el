@@ -12,9 +12,13 @@
 
 ;; `toko-thread' shows the thread of a card (the questions and the
 ;; answers of the table threads) as a chat in a buffer, like the Threads
-;; view of the Toko app.  Each card is one message.  `r' writes a reply
-;; to the last answer and sends it to the agent, `f' forks the thread at
-;; the message at point, `e' exports the thread to Markdown or Org.  The
+;; view of the Toko app.  Each card is one message, with its author,
+;; its time and the statistics of an answer.  The Markdown and the Org
+;; of the cards show formatted, without their markup, in the font of
+;; the cards; the code blocks keep the colors of their language.  `r'
+;; writes a reply to the last answer in a reply buffer at the bottom of
+;; the thread and sends it to the agent, `f' forks the thread at the
+;; message at point, `e' exports the thread to Markdown or Org.  The
 ;; buffer shows when the agent answers, and it shows the answer when it
 ;; comes.  `toko-threads' lists the threads.
 
@@ -27,32 +31,70 @@
 (require 'toko-capture)
 
 (declare-function org-escape-code-in-string "org-src" (s))
+(declare-function org-unescape-code-in-string "org-src" (s))
+(declare-function org-src-get-lang-mode "org-src" (lang))
 (declare-function markdown-mode "markdown-mode" ())
 (declare-function toko-stack-follow-up "toko-stack" (card parent title &optional body format))
 (declare-function toko-stack-send-from "toko-stack" (cards fn))
 
 ;;; Faces
 
-(defface toko-thread-answer
-  '((((class color) (background light)) :background "#f2f4f8" :extend t)
-    (((class color) (background dark)) :background "#15191f" :extend t)
-    (t :inherit highlight :extend t))
-  "Face of the answers in a thread buffer: a subtle background."
+(defmacro toko-thread--face-spec (colors &rest attrs)
+  "Return a face spec with the COLORS of the Toko look, light and dark.
+COLORS is a plist (ATTRIBUTE KEY ...) with the keys of
+`toko-look-colors'.  ATTRS are more attributes."
+  (cl-flet ((spec (dark) (append (cl-loop for (attr key) on colors by #'cddr
+                                          nconc (list attr (toko-look-color key dark)))
+                                 attrs)))
+    `'((((background dark)) ,@(spec t)) (t ,@(spec nil)))))
+
+(defface toko-thread
+  (toko-thread--face-spec (:background :paper :foreground :text) :inherit toko-card)
+  "Face of the text of a thread buffer: the card font on the Toko paper."
   :group 'toko)
 
-(defface toko-thread-bar
-  '((((class color) (background light)) :inherit toko-thread-answer :foreground "#3f6fd1")
-    (((class color) (background dark)) :inherit toko-thread-answer :foreground "#79a6ff")
-    (t :inherit shadow))
-  "Face of the left bar of the answers in a thread buffer."
+(defface toko-thread-answer (toko-thread--face-spec (:background :surface) :extend t)
+  "Face of the answers in a thread buffer: the card surface of the Toko look."
   :group 'toko)
 
-(defface toko-thread-name '((t :inherit bold))
+(defface toko-thread-rule (toko-thread--face-spec (:background :border))
+  "Face of the thin rule at the left of your messages in a thread buffer."
+  :group 'toko)
+
+(defface toko-thread-name (toko-thread--face-spec (:foreground :ink) :weight bold)
   "Face of the name in the heading line of a message."
   :group 'toko)
 
-(defface toko-thread-title '((t :inherit bold :height 1.3))
-  "Face of the title at the top of a thread buffer."
+(defface toko-thread-meta (toko-thread--face-spec (:foreground :muted) :height 0.9)
+  "Face of the time and the statistics in the heading line of a message."
+  :group 'toko)
+
+(defface toko-thread-title (toko-thread--face-spec (:foreground :ink) :weight bold)
+  "Face of the title of a message and of the title in the header line."
+  :group 'toko)
+
+(defface toko-thread-action (toko-thread--face-spec (:foreground :muted))
+  "Face of the text actions of the header line of a thread buffer."
+  :group 'toko)
+
+(defface toko-thread-code
+  (toko-thread--face-spec (:background :tint) :inherit fixed-pitch :extend t)
+  "Face of the code blocks of a thread buffer: monospace on a tint."
+  :group 'toko)
+
+(defface toko-thread-inline-code (toko-thread--face-spec (:background :tint) :inherit fixed-pitch)
+  "Face of the inline code of a thread buffer."
+  :group 'toko)
+
+(defface toko-thread-composer
+  (toko-thread--face-spec (:background :surface :foreground :muted) :extend t)
+  "Face of the reply line at the end of a thread buffer."
+  :group 'toko)
+
+(defface toko-thread-send
+  (toko-thread--face-spec (:background :accent :foreground :surface)
+                          :weight bold :box (:line-width (2 . 4) :style flat-button))
+  "Face of the Send button of the reply buffer."
   :group 'toko)
 
 ;;; Threads in the database
@@ -107,35 +149,164 @@ The default title \"Answer: ...\" of an answer does not show."
                 (and (equal (plist-get msg :role) "answer") (string-prefix-p "Answer: " title)))
       title)))
 
-(defvar markdown-hide-markup)
-(defvar org-hide-emphasis-markers)
+(defun toko-thread--unescape (s)
+  "Return S with the entities of Pango markup replaced."
+  (replace-regexp-in-string "&\\(amp\\|lt\\|gt\\|quot\\|apos\\);"
+                            (lambda (m) (pcase m ("&amp;" "&") ("&lt;" "<") ("&gt;" ">")
+                                          ("&quot;" "\"") (_ "'")))
+                            s t t))
 
-(defun toko-thread--fontify (text format)
-  "Return TEXT with the faces of the mode of FORMAT, as `font-lock-face'.
-FORMAT `org' uses `org-mode', `markdown' uses `markdown-mode' when it is
-installed.  Else the text is plain.  The markup that the mode hides
-\(emphasis marks, link targets) has the property `invisible'."
-  (with-temp-buffer
-    ;; The empty first line: markdown-mode reads a first line "key:
-    ;; value" as metadata.
-    (insert "\n" text)
-    (let ((org-hide-emphasis-markers t)
-          (markdown-hide-markup t))
-      (delay-mode-hooks
-        (pcase format
-          ('org (org-mode))
-          ('markdown (when (fboundp 'markdown-mode) (markdown-mode)))))
-      (font-lock-ensure))
-    (let ((s (buffer-substring-no-properties 2 (point-max))))
-      (dolist (prop '(face invisible))
-        (let ((pos 2))
-          (while (< pos (point-max))
-            (let ((next (next-single-char-property-change pos prop nil (point-max))))
-              (when-let* ((value (get-char-property pos prop)))
-                (put-text-property (- pos 2) (- next 2) (if (eq prop 'face) 'font-lock-face prop)
-                                   (if (eq prop 'face) value t) s))
-              (setq pos next)))))
-      s)))
+(defun toko-thread--tag-face (tag attrs)
+  "Return the face of the Pango markup TAG with the attribute text ATTRS."
+  (pcase tag
+    ("b" 'bold)
+    ("i" 'italic)
+    ("u" 'underline)
+    ("s" '(:strike-through t))
+    ("tt" 'toko-thread-inline-code)
+    ("span"
+     (cond ((string-match-p "size=\"x-large\"" attrs) '(:height 1.3))
+           ((string-match-p "size=\"large\"" attrs) '(:height 1.15))
+           ((string-match-p "underline=" attrs) 'link)
+           ((string-match-p "background=" attrs) 'toko-thread-code)
+           ((string-match "foreground=\"\\([^\"]+\\)\"" attrs)
+            (list :foreground (match-string 1 attrs)))))))
+
+(defun toko-thread--pango (markup links)
+  "Return the Pango MARKUP of rary-text as text with faces.
+LINKS are the (START END TARGET) of `rary-text-links' for the same
+text: each link of the markup, in order, gets its target as a button.
+An image shows as its alternative text in the face `shadow'."
+  (let ((stack nil) (out nil) (start 0))
+    (cl-flet ((put (text)
+                (unless (string-empty-p text)
+                  (push (if stack (propertize text 'font-lock-face stack) text) out))))
+      (while (string-match "<\\(/?\\)\\([a-z]+\\)\\([^>]*?\\)\\(/?\\)>" markup start)
+        (let ((close (equal (match-string 1 markup) "/"))
+              (tag (match-string 2 markup))
+              (attrs (match-string 3 markup))
+              (empty (equal (match-string 4 markup) "/")))
+          (put (toko-thread--unescape (substring markup start (match-beginning 0))))
+          (setq start (match-end 0))
+          (cond ((equal tag "img")
+                 (put (propertize (if (string-match "alt=\"\\([^\"]*\\)\"" attrs)
+                                      (toko-thread--unescape (match-string 1 attrs))
+                                    "image")
+                                  'font-lock-face 'shadow)))
+                (close (pop stack))
+                (empty nil)
+                (t (let ((face (toko-thread--tag-face tag attrs)))
+                     (when (eq face 'link)
+                       (let ((target (nth 2 (pop links))))
+                         (when (and target (eql (string-match "\\([^<]*\\)</span>" markup start)
+                                                start))
+                           (push (toko-thread--link (toko-thread--unescape (match-string 1 markup))
+                                                    target)
+                                 out)
+                           (setq start (match-end 0) face nil))))
+                     (when face
+                       (push face stack)))))))
+      (put (toko-thread--unescape (substring markup start))))
+    (apply #'concat (nreverse out))))
+
+(defun toko-thread--link (text target)
+  "Return TEXT as a button that opens the link TARGET."
+  (propertize text 'font-lock-face 'link 'mouse-face 'highlight 'help-echo target
+              'follow-link t 'button t 'category 'default-button
+              'action (lambda (_) (browse-url target))))
+
+(defun toko-thread--code (code lang)
+  "Return CODE as a code block: monospace on a tint, one line of space around.
+LANG is the language of the block, or nil.  When its major mode exists
+\(see `org-src-get-lang-mode'), the code gets the faces of that mode,
+as Org source blocks do.  The top line shows LANG."
+  (require 'org-src)
+  (let* ((mode (and lang (org-src-get-lang-mode lang)))
+         (text (with-temp-buffer
+                 (insert code)
+                 (when (fboundp mode)
+                   (let ((inhibit-message t)
+                         (message-log-max nil))
+                     (ignore-errors
+                       (delay-mode-hooks (funcall mode))
+                       (font-lock-ensure))))
+                 (let ((s (buffer-string)))
+                   (let ((pos 0))
+                     (while (< pos (length s))
+                       (let ((next (or (next-single-property-change pos 'face s) (length s)))
+                             (face (get-text-property pos 'face s)))
+                         (put-text-property pos next 'font-lock-face
+                                            (append (ensure-list face) '(toko-thread-code))
+                                            s)
+                         (setq pos next))))
+                   (remove-text-properties 0 (length s) '(face nil) s)
+                   s))))
+    (concat (propertize (concat "  " (or lang "") "\n")
+                        'font-lock-face '((:height 0.8) toko-thread-meta toko-thread-code))
+            (mapconcat (lambda (line)
+                         (concat (propertize "  " 'font-lock-face 'toko-thread-code)
+                                 line
+                                 (propertize "\n" 'font-lock-face 'toko-thread-code)))
+                       (split-string text "\n")
+                       "")
+            (propertize "\n" 'font-lock-face '((:height 0.5) toko-thread-code)))))
+
+(defconst toko-thread--block-re
+  '((markdown "^[ \t]*\\(?1:```+\\|~~~+\\)[ \t]*\\(?2:[^ \t\n`]*\\).*\n"
+              . (lambda (open) (concat "^[ \t]*" (regexp-quote open) "[`~]*[ \t]*$")))
+    (org "^[ \t]*#\\+begin_src\\(?:[ \t]+\\(?2:[^ \t\n]+\\)\\)?.*\n"
+         . (lambda (_) "^[ \t]*#\\+end_src[ \t]*$")))
+  "Per format: the regexp of the first line of a code block and a function.
+Group 2 of the regexp is the language.  The function gets group 1 and
+returns the regexp of the last line.")
+
+(defun toko-thread--prose (text format)
+  "Return TEXT in FORMAT without its code blocks as text with faces.
+The conversion is the one of the cards (rary-text): the markup
+characters do not show."
+  (if (string-blank-p text) ""
+    (toko-thread--pango (if (eq format 'org) (rary-text-org-to-markup text)
+                          (rary-text-markdown-to-markup text))
+                        (rary-text-links text format))))
+
+(defun toko-thread--render-body (text format)
+  "Return the TEXT of a card in FORMAT (`org' or `markdown') as text with faces.
+Headings, bold, italic, lists, inline code and links show formatted,
+without the markup characters.  The prose has the face of the buffer
+\(the font of `toko-card'), a code block the face `toko-thread-code'
+and the faces of its language.  A blank line separates the parts.  The
+text ends with a newline only after a code block."
+  (require 'org-src)
+  (let* ((format (if (eq format 'org) 'org 'markdown))
+         (rule (alist-get format toko-thread--block-re))
+         (parts nil) (start 0))
+    (cl-flet ((prose (from to)
+                (let ((p (string-trim-right (toko-thread--prose (substring text from to) format)
+                                            "\n+")))
+                  (unless (string-empty-p p)
+                    (push p parts)))))
+      (while (string-match (car rule) text start)
+        (let* ((beg (match-beginning 0))
+               (lang (match-string 2 text))
+               (body-start (match-end 0))
+               (close (funcall (cdr rule) (match-string 1 text)))
+               (end (and (string-match close text body-start) (match-beginning 0)))
+               (next (if end (min (length text) (1+ (match-end 0))) (length text)))
+               (code (substring text body-start (or end (length text)))))
+          (prose start beg)
+          (push (toko-thread--code (string-trim-right
+                                    (if (eq format 'org) (org-unescape-code-in-string code) code)
+                                    "\n")
+                                   (and lang (not (string-empty-p lang)) lang))
+                parts)
+          (setq start next)))
+      (prose start nil))
+    ;; A code block ends with its newline: a prose part after it gets one more.
+    (let ((out "") )
+      (dolist (p (nreverse parts) out)
+        (setq out (cond ((string-empty-p out) p)
+                        ((string-suffix-p "\n" out) (concat out "\n" p))
+                        (t (concat out "\n\n" p))))))))
 
 ;;; Thread buffer
 
@@ -163,25 +334,97 @@ installed.  Else the text is plain.  The markup that the mode hides
   "g" #'toko-thread-refresh
   "o" #'toko-thread-edit-card)
 
-(defun toko-thread--header ()
-  "Return the header line of a thread buffer: a button for each action."
-  (mapconcat (lambda (b) (apply #'toko-capture--button b))
-             '(("Reply" toko-thread-reply "Reply to the last answer (r)")
-               ("Fork" toko-thread-fork "Fork the thread at the message at point (f)")
-               ("Export" toko-thread-export "Export the thread to Markdown or Org (e)")
-               ("Show on board" toko-thread-show-card "Show the message at point on its board (RET)")
-               ("Edit" toko-thread-edit-card "Edit the message at point on its board (o)")
-               ("Refresh" toko-thread-refresh "Read the thread again (g)")
-               ("Quit" quit-window "Quit the window (q)"))
-             " "))
+(defconst toko-thread--actions
+  '(("Reply" toko-thread-reply "Reply to the last answer (r)")
+    ("Fork" toko-thread-fork "Fork the thread at the message at point (f)")
+    ("Export" toko-thread-export "Export the thread to Markdown or Org (e)")
+    ("Show on board" toko-thread-show-card "Show the message at point on its board (RET)")
+    ("Edit" toko-thread-edit-card "Edit the message at point on its board (o)")
+    ("Refresh" toko-thread-refresh "Read the thread again (g)")
+    ("Close" quit-window "Close the window (q)"))
+  "The text actions of the header line of a thread buffer: (LABEL COMMAND HELP).")
+
+(defun toko-thread--action (label command help &optional face)
+  "Return LABEL as a flat header line action that runs COMMAND on a click.
+HELP is the tooltip.  FACE is the face of LABEL, by default
+`toko-thread-action'."
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "<header-line> <mouse-1>"
+                (lambda (event)
+                  (interactive "e")
+                  (select-window (posn-window (event-start event)))
+                  (call-interactively command)))
+    (propertize label 'face (list (or face 'toko-thread-action) 'toko-thread)
+                'mouse-face 'highlight 'help-echo help 'keymap map 'pointer 'hand)))
+
+(defun toko-thread--space (pixels &optional face)
+  "Return a space of PIXELS pixels with FACE."
+  (propertize " " 'display `(space :width (,pixels)) 'face face))
+
+(defun toko-thread--header-line (title agent)
+  "Return the header line of a thread: TITLE, AGENT, then the text actions.
+The actions are at the right side of the window."
+  (let ((actions (concat (mapconcat (lambda (a) (apply #'toko-thread--action a))
+                                    toko-thread--actions (toko-thread--space 18))
+                         (toko-thread--space 20))))
+    (concat (propertize " " 'display '(space :align-to (+ left (21))))
+            (propertize title 'face '(toko-thread-title toko-thread))
+            (if agent
+                (concat (toko-thread--space 12)
+                        (propertize agent 'face (list (toko-thread--agent-face agent) 'toko-thread)))
+              "")
+            (propertize " " 'display `(space :align-to (- right (,(string-pixel-width actions)))))
+            actions)))
+
+(defconst toko-thread--agent-colors '("orange" "violet" "teal" "blue" "emerald")
+  "The colors of `toko-tag-palette' that the agents get.")
+
+(defun toko-thread--agent-color (agent)
+  "Return the color of AGENT: a color of `toko-thread--agent-colors' for its name."
+  (let ((e (assoc (nth (mod (sxhash-equal agent) (length toko-thread--agent-colors))
+                       toko-thread--agent-colors)
+                  toko-tag-palette)))
+    (if (toko-look-dark-p) (nth 2 e) (nth 1 e))))
+
+(defun toko-thread--agent-face (agent)
+  "Return the face of the name AGENT: bold in the color of the agent."
+  (list :foreground (toko-thread--agent-color agent) :weight 'bold))
+
+(defun toko-thread--fit (&optional window)
+  "Give WINDOW margins that center the thread in a column of 96 characters at most.
+WINDOW nil is the selected window.  This is in the window change
+functions of a thread buffer."
+  (let* ((win (or window (selected-window)))
+         (margin (max 2 (/ (- (window-total-width win) 96) 2))))
+    (unless (equal (window-margins win) (cons margin margin))
+      (set-window-margins win margin margin))))
 
 (define-derived-mode toko-thread-mode special-mode "Thread"
   "Major mode of the thread of an agent: the cards as a chat.
-Each card is one message.  Answers have a bar at the left.
+Each card is one message.  The answers have a tint and a rule in the
+color of their agent.  The text is Markdown or Org without its markup,
+in the font of the cards.  The header line has the actions, the buffer
+has no mode line.
 
 \\{toko-thread-mode-map}"
-  (setq-local revert-buffer-function (lambda (&rest _) (toko-thread--render)))
-  (setq header-line-format (toko-thread--header))
+  (setq-local revert-buffer-function (lambda (&rest _) (toko-thread--render))
+              mode-line-format nil
+              left-fringe-width 0
+              right-fringe-width 0
+              line-spacing 0.2
+              cursor-type 'bar
+              ;; The faces come from the text: no font-lock keywords.
+              font-lock-defaults '(nil t))
+  (face-remap-add-relative 'default 'toko-thread)
+  ;; A newer Emacs draws the window margins in the face `margin'.
+  (when (facep 'margin)
+    (face-remap-add-relative 'margin 'toko-thread))
+  (dolist (face '(header-line header-line-inactive))
+    (when (facep face)
+      (face-remap-add-relative face '(:box (:line-width (1 . 10) :style flat-button)
+                                      :underline nil :overline nil :inherit toko-thread))))
+  (add-hook 'window-size-change-functions #'toko-thread--fit nil t)
+  (add-hook 'window-buffer-change-functions #'toko-thread--fit nil t)
   (visual-line-mode 1))
 
 (defun toko-thread--buffer (root)
@@ -190,51 +433,106 @@ Each card is one message.  Answers have a bar at the left.
                             (and (derived-mode-p 'toko-thread-mode) (equal toko-thread--root root))))
               (buffer-list)))
 
+(defun toko-thread--add-face (start end face &optional object)
+  "Append FACE to the `font-lock-face' of the text from START to END.
+FACE has the lowest priority there.  OBJECT is a string or nil for the
+current buffer."
+  (let ((pos start))
+    (while (< pos end)
+      (let ((next (next-single-property-change pos 'font-lock-face object end))
+            (old (get-text-property pos 'font-lock-face object)))
+        (put-text-property pos next 'font-lock-face
+                           (append (if (and (consp old) (not (keywordp (car old)))) old
+                                     (and old (list old)))
+                                   (list face))
+                           object)
+        (setq pos next)))))
+
+(defun toko-thread--time (time)
+  "Return TIME for the heading line of a message.
+It is \"HH:MM\" today, else the date and the time."
+  (format-time-string (if (equal (format-time-string "%F" time) (format-time-string "%F"))
+                          "%H:%M" "%b %-d, %H:%M")
+                      time))
+
 (defun toko-thread--insert-message (msg)
   "Insert the message MSG: its heading line, its title and its body.
-Return the position of the heading line."
+The heading line has the author, the time, and for an answer the
+statistics and the short session.  Return the position of the heading
+line."
   (let* ((answer (equal (plist-get msg :role) "answer"))
+         (name (toko-thread--name msg))
          (session (plist-get msg :session))
+         (stats (and answer (toko-agent-answer-stats (plist-get msg :id))))
          (title (toko-thread--title msg))
          (body (string-trim-right (plist-get msg :body)))
-         (prefix (if answer (propertize "▎ " 'face 'toko-thread-bar) "  "))
+         (prefix (concat (toko-thread--space 3 (if answer `(:background ,(toko-thread--agent-color name))
+                                                 'toko-thread-rule))
+                         (toko-thread--space 18 (and answer 'toko-thread-answer))))
          (start (point))
          heading)
     (when answer
-      (insert "\n"))
+      (insert (propertize "\n" 'font-lock-face '(:height 0.5))))
     (setq heading (point))
-    (insert (propertize (concat (propertize (toko-thread--name msg) 'font-lock-face 'toko-thread-name)
-                                "  "
-                                (propertize (toko-thread--date (plist-get msg :created))
-                                            'font-lock-face 'shadow)
-                                (if (and answer session)
-                                    (propertize (concat "  " (substring session 0 (min 8 (length session))))
-                                                'font-lock-face 'shadow)
-                                  ""))
+    (insert (propertize (concat (propertize name 'font-lock-face (if answer (toko-thread--agent-face name)
+                                                                    'toko-thread-name))
+                                (propertize (concat "   "
+                                                    (string-join
+                                                     (delq nil (list (toko-thread--time (plist-get msg :created))
+                                                                     (and stats (toko-agent-stats-label stats))
+                                                                     (and answer session
+                                                                          (substring session 0 (min 8 (length session))))))
+                                                     " · "))
+                                            'font-lock-face 'toko-thread-meta))
                         'keymap toko-thread-heading-map 'mouse-face 'highlight
                         'help-echo "mouse-1: show the card on its board")
-            "\n")
+            "\n"
+            (propertize "\n" 'font-lock-face '(:height 0.3)))
     (when title
-      (insert (propertize title 'font-lock-face 'bold) "\n"))
+      (insert (propertize title 'font-lock-face 'toko-thread-title) "\n"))
     (unless (string-empty-p body)
-      (insert (toko-thread--fontify body (plist-get msg :format)) "\n"))
+      (let ((text (toko-thread--render-body body (plist-get msg :format))))
+        (insert text)
+        (unless (string-suffix-p "\n" text)
+          (insert "\n"))))
     (when answer
-      (insert "\n"))
+      (insert (propertize "\n" 'font-lock-face '(:height 0.5))))
     (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix))
     (when answer
-      (overlay-put (make-overlay start (point)) 'face 'toko-thread-answer))
+      (toko-thread--add-face start (point) 'toko-thread-answer))
     heading))
 
 (defun toko-thread--insert-branches (children shown)
   "Insert the line of a fork point with the CHILDREN cards.
 SHOWN is the child that the buffer shows."
-  (insert "  ")
-  (insert-text-button (format "%d branches" (length children))
-                      'action (lambda (_) (toko-thread-switch-branch children))
-                      'follow-link t 'help-echo "Show another branch")
-  (when-let* ((i (cl-position shown children :test #'equal)))
-    (insert (propertize (format "  branch %d is shown" (1+ i)) 'font-lock-face 'shadow)))
-  (insert "\n"))
+  (let ((start (point)))
+    (insert-text-button (format "%d branches" (length children))
+                        'action (lambda (_) (toko-thread-switch-branch children))
+                        'face 'link 'follow-link t 'help-echo "Show another branch")
+    (when-let* ((i (cl-position shown children :test #'equal)))
+      (insert (propertize (format "  branch %d is shown" (1+ i)) 'font-lock-face 'toko-thread-meta)))
+    (insert "\n")
+    (let ((prefix (toko-thread--space 21)))
+      (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix)))))
+
+(defvar-keymap toko-thread-composer-map
+  :doc "Keymap of the reply line at the end of a thread buffer."
+  "<mouse-1>" #'toko-thread-reply
+  "RET" #'toko-thread-reply)
+
+(defun toko-thread--insert-composer (agent)
+  "Insert the reply line at the end of the thread: a click writes a reply to AGENT."
+  (let ((start (point))
+        (prefix (toko-thread--space 21)))
+    (insert (propertize "\n" 'font-lock-face '(:height 0.6))
+            (propertize (format "Reply to %s..." agent) 'font-lock-face 'toko-thread-composer)
+            (propertize "    r" 'font-lock-face '(toko-thread-meta toko-thread-composer))
+            (propertize "\n" 'font-lock-face 'toko-thread-composer)
+            (propertize "\n" 'font-lock-face '((:height 0.6) toko-thread-composer)))
+    (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix))
+    (add-text-properties (1+ start) (point)
+                         (list 'keymap toko-thread-composer-map 'mouse-face 'highlight
+                               'help-echo "mouse-1: write a reply (r)"))))
 
 (defun toko-thread--point ()
   "Return the point of the window of the current buffer, else its point."
@@ -249,12 +547,15 @@ point stays on its message, or at the end when it was at the end."
          (here (and toko-thread--positions (toko-thread--card-at pos)))
          (offset (and here (- pos (cdr (assoc here toko-thread--positions)))))
          (msgs (toko-thread-messages (toko-thread-path toko-thread--anchor)))
+         (agent (plist-get (cl-find "answer" msgs :key (lambda (m) (plist-get m :role))
+                                    :test #'equal :from-end t)
+                           :agent))
          (inhibit-read-only t))
     (remove-overlays)
     (erase-buffer)
-    (setq toko-thread--positions nil)
-    (insert "\n" (propertize (plist-get (car msgs) :title) 'font-lock-face 'toko-thread-title) "\n"
-            (propertize (format "%d messages" (length msgs)) 'font-lock-face 'shadow) "\n\n")
+    (setq toko-thread--positions nil
+          header-line-format (toko-thread--header-line (plist-get (car msgs) :title) agent))
+    (insert "\n")
     (cl-loop for (msg next) on msgs
              for children = (toko-thread-children (plist-get msg :id))
              do (push (cons (plist-get msg :id) (toko-thread--insert-message msg))
@@ -263,12 +564,16 @@ point stays on its message, or at the end when it was at the end."
                (toko-thread--insert-branches children (plist-get next :id)))
              (insert "\n"))
     (setq toko-thread--positions (nreverse toko-thread--positions))
-    (cond (toko-thread--pending
-           (insert (propertize (format "  %s is answering..." (cdr toko-thread--pending))
-                               'font-lock-face 'shadow)
-                   "\n"))
-          (toko-thread--failed
-           (insert (propertize (concat "  " toko-thread--failed) 'font-lock-face 'error) "\n")))
+    (let ((prefix (toko-thread--space 21)))
+      (cond (toko-thread--pending
+             (insert (propertize (format "%s is answering..." (cdr toko-thread--pending))
+                                 'font-lock-face 'toko-thread-meta 'line-prefix prefix)
+                     "\n"))
+            (toko-thread--failed
+             (insert (propertize toko-thread--failed 'font-lock-face 'error 'line-prefix prefix
+                                 'wrap-prefix prefix)
+                     "\n"))
+            (t (toko-thread--insert-composer (or agent "the agent")))))
     (let ((new (cond ((and goto (cdr (assoc goto toko-thread--positions))))
                      (at-end (point-max))
                      ((and here (assoc here toko-thread--positions))
@@ -276,6 +581,7 @@ point stays on its message, or at the end when it was at the end."
                      (t (point-min)))))
       (goto-char new)
       (dolist (win (get-buffer-window-list nil nil t))
+        (toko-thread--fit win)
         (set-window-point win new)))))
 
 (defun toko-thread--card-at (&optional pos)
@@ -394,26 +700,60 @@ Read one also when that agent is not in `toko-agents'."
                         when (equal (plist-get row :role) "answer") return (plist-get row :agent))))
     (if (assoc agent (toko-agent-list)) agent (toko-agent--read))))
 
+(defun toko-thread--compose-header (agent label)
+  "Return the header line of the reply buffer: LABEL, Cancel, and Send to AGENT."
+  (let ((buttons (concat (toko-thread--action "Cancel  C-c C-k" #'toko-thread-cancel
+                                              "Close without a card")
+                         (toko-thread--space 12)
+                         (toko-thread--action "  Send  C-c C-c  " #'toko-thread-send
+                                              (format "Send to %s" agent) 'toko-thread-send)
+                         (toko-thread--space 20))))
+    (concat (propertize " " 'display '(space :align-to (+ left (21))))
+            (propertize label 'face '(toko-thread-title toko-thread))
+            (toko-thread--space 12)
+            (propertize "The first line is the title." 'face '(toko-thread-meta toko-thread))
+            (propertize " " 'display `(space :align-to (- right (,(string-pixel-width buttons)))))
+            buttons)))
+
 (defun toko-thread--compose (node-card parent agent clear label)
-  "Open the reply buffer below the selected window.
+  "Open the reply buffer at the bottom of the thread window.
 The new card goes under the card NODE-CARD on its board and follows
 PARENT; its send goes to AGENT, with CLEAR as \"Clear context first\".
-LABEL says what the card is, in the header line."
-  (let ((buf (get-buffer-create "*toko reply*")))
+LABEL says what the card is, in the header line.  Without a thread
+window, the reply buffer goes below the selected window."
+  (let ((buf (get-buffer-create "*toko reply*"))
+        (thread (and (derived-mode-p 'toko-thread-mode) (get-buffer-window nil t))))
     (with-current-buffer buf
       (unless toko-thread-compose-mode
         (cond ((eq toko-default-format 'org) (org-mode))
               ((fboundp 'markdown-mode) (markdown-mode))
               (t (text-mode)))
-        (toko-thread-compose-mode 1))
+        (toko-thread-compose-mode 1)
+        (setq-local mode-line-format nil)
+        (face-remap-add-relative 'default 'toko-thread)
+        (when (facep 'margin)
+          (face-remap-add-relative 'margin 'toko-thread))
+        ;; The text starts at the column of the text of the messages.
+        (setq-local line-prefix (toko-thread--space 21)
+                    wrap-prefix (toko-thread--space 21))
+        (dolist (face '(header-line header-line-inactive))
+          (when (facep face)
+            (face-remap-add-relative face
+                                     `(:box (:line-width (1 . 10) :style flat-button)
+                                       :underline nil
+                                       :overline ,(face-background 'toko-thread-rule nil t)
+                                       :inherit toko-thread))))
+        (visual-line-mode 1))
       (setq toko-thread--target (list node-card parent agent clear)
-            header-line-format
-            (concat " " (toko-capture--button "Send C-c C-c" #'toko-thread-send
-                                              (format "Send to %s" agent))
-                    " " (toko-capture--button "Cancel C-c C-k" #'toko-thread-cancel
-                                              "Close without a card")
-                    "   " label (propertize "   The first line is the title." 'face 'shadow))))
-    (select-window (display-buffer buf '((display-buffer-below-selected) (window-height . 10))))
+            header-line-format (toko-thread--compose-header agent label)))
+    (let ((win (display-buffer buf (if thread
+                                       `((display-buffer-in-direction)
+                                         (direction . below) (window . ,thread) (window-height . 9))
+                                     '((display-buffer-below-selected) (window-height . 9))))))
+      (when (and win thread)
+        (set-window-margins win (car (window-margins thread)) (cdr (window-margins thread))))
+      (when win
+        (select-window win)))
     buf))
 
 (defun toko-thread-reply ()
