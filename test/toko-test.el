@@ -285,32 +285,98 @@ An empty new card goes with its last placement."
         (should (= (caar (toko--select "SELECT count(*) FROM placements")) 5))
         (should (= (caar (toko--select "SELECT count(*) FROM cards WHERE body = 'changed'")) 5))))))
 
+(defun toko-test--library-rows ()
+  "Return the rows of the library panel that shows, or nil."
+  (cl-loop for sec in (plist-get (rary-panel) :sections)
+           thereis (plist-get (cl-find 'card (plist-get sec :items) :key (lambda (i) (plist-get i :key)))
+                              :rows)))
+
+(defun toko-test--library-button (key)
+  "Return the label of the button KEY of the panel that shows."
+  (plist-get (cl-find key (plist-get (rary-panel) :buttons) :key (lambda (b) (plist-get b :key)))
+             :label))
+
 (ert-deftest toko-test-library ()
-  "The library lists the cards, filters them and places a card."
+  "The library panel searches the cards, filters them, places and archives a card."
   (toko-test--with-db
-    (toko-card-create :title "Alpha" :body "first" :tags '("one"))
-    (toko-card-create :title "Beta" :body "second" :tags '("two"))
-    (let ((board (toko-test--open "A")))
-      (with-current-buffer (toko-library)
-        (should (= (length tabulated-list-entries) 2))
-        (toko-library-search "sec")
-        (should (= (length tabulated-list-entries) 1))
-        (should (string-match-p "second" (aref (cadr (car tabulated-list-entries)) 3)))
-        (toko-library-clear)
+    (let* ((alpha (toko-card-create :title "Alpha" :body "first" :tags '("one")))
+           (beta (toko-card-create :title "Beta" :body "second" :tags '("two")))
+           (board (toko-test--open "A"))
+           (rary-animate nil)
+           (titles (lambda () (mapcar (lambda (r) (plist-get r :title)) (toko-test--library-rows)))))
+      (toko-card-update beta :body "second text")
+      (with-current-buffer board
+        (should (eq (toko-library) board))
+        (should (equal (plist-get (rary-panel) :title) "Library"))
+        ;; The last updated first, with the tags, the excerpt and the date.
+        (should (equal (funcall titles) '("Beta" "Alpha")))
+        (should (equal (plist-get (cadr (toko-test--library-rows)) :detail) "#one · first"))
+        (should (plist-get (car (toko-test--library-rows)) :badge))
+        (should (equal (toko-test--library-button 'place) "Place"))
+        ;; The search: the excerpt has the match.
+        (rary-panel--set 'search "sec")
+        (should (equal (funcall titles) '("Beta")))
+        (should (equal (plist-get (car (toko-test--library-rows)) :detail) "#two · second text"))
+        (rary-panel--set 'search "nothing")
+        (should-not (toko-test--library-rows))
+        (rary-panel--set 'search "")
+        ;; The tag filter, and All tags.
         (toko-library-filter-tag "one")
-        (goto-char (point-min))
-        (while (and (not (tabulated-list-get-id)) (not (eobp))) (forward-line 1))
-        (let ((card (tabulated-list-get-id)))
-          (cl-letf (((symbol-function 'toko-library--board-window)
-                     (lambda () (selected-window))))
-            (with-current-buffer board
-              (toko-place-card card)))
-          (with-current-buffer board
-            (should (toko--card-node card))))
-        (toko-library-archive (tabulated-list-get-id))
-        (toko-library-clear)
-        (should (= (length tabulated-list-entries) 1))
-        (kill-buffer)))))
+        (should (equal (funcall titles) '("Alpha")))
+        (rary-panel--set 'tag 'all)
+        (should (equal (funcall titles) '("Beta" "Alpha")))
+        ;; Place puts the selected card on the board; then it is Show.
+        (rary-panel--set 'card alpha)
+        (rary-panel--press 'place)
+        (should-not (rary-panel))
+        (should (toko--card-node alpha))
+        (toko-library)
+        (rary-panel--set 'card alpha)
+        (should (equal (toko-test--library-button 'place) "Show"))
+        ;; A click on a row places its card; the keys only select.
+        (rary-panel--set 'card beta)
+        (should (rary-panel))
+        (rary-panel--set 'card alpha)
+        (let ((last-input-event (list 'mouse-1 (posn-at-point))))
+          (rary-panel--set 'card beta))
+        (should-not (rary-panel))
+        (should (toko--card-node beta))
+        ;; Archive keeps the panel; the archived card shows with the switch.
+        (toko-library)
+        (rary-panel--set 'card alpha)
+        (rary-panel--press 'archive)
+        (should (plist-get (toko-card alpha) :archived))
+        (should-not (toko--card-node alpha))
+        (should (equal (funcall titles) '("Beta")))
+        (rary-panel--set 'archived t)
+        (should (equal (funcall titles) '("Alpha" "Beta")))
+        (should (string-prefix-p "Archived · " (plist-get (car (toko-test--library-rows)) :detail)))
+        (rary-panel--set 'card alpha)
+        (should (equal (toko-test--library-button 'archive) "Restore"))
+        (rary-panel--press 'archive)
+        (should-not (plist-get (toko-card alpha) :archived))
+        (should (toko--card-node alpha))
+        (rary-panel-cancel)
+        (should-not (rary-panel))))))
+
+(ert-deftest toko-test-library-speed ()
+  "The library panel with 500 cards: a search shows its rows fast."
+  (toko-test--with-db
+    (dotimes (i 500)
+      (toko-card-create :title (format "Card %d" i) :body (format "Body of card %d with some words" i)
+                        :tags (list (format "tag%d" (% i 7)))))
+    (with-current-buffer (toko-test--open "A")
+      (let ((rary-animate nil)
+            (start (float-time)))
+        (toko-library)
+        (should (= (length (toko-test--library-rows)) 500))
+        (dolist (text '("c" "ca" "car" "card" "card 4" "card 42"))
+          (rary-panel--set 'search text))
+        (should (= (length (toko-test--library-rows)) 11))
+        (let ((time (/ (- (float-time) start) 7)))
+          (message "library: %.0f ms per update with 500 cards" (* 1000 time))
+          ;; ponytail: a loose bound for a slow CI machine; the report has the real time.
+          (should (< time 0.5)))))))
 
 ;;; Agents
 

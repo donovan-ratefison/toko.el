@@ -196,9 +196,8 @@ The end of the session kills the two buffers."
           (should (equal (buffer-string) "# Old")))))))
 
 (ert-deftest toko-history-test-keys ()
-  "The board and the library have the key h."
-  (should (eq (keymap-lookup toko-board-mode-map "h") #'toko-history))
-  (should (eq (keymap-lookup toko-library-mode-map "h") #'toko-history)))
+  "The board has the key h."
+  (should (eq (keymap-lookup toko-board-mode-map "h") #'toko-history)))
 
 (provide 'toko-history-test)
 ;;; toko-history-test.el ends here

@@ -26,7 +26,6 @@
 (require 'toko-capture)
 
 (declare-function markdown-mode "markdown-mode" ())
-(declare-function toko-library--card "toko-library" ())
 (declare-function ediff-setup-windows-plain "ediff-wind" (a b c control))
 (defvar ediff-window-setup-function)
 
@@ -186,11 +185,10 @@ changed: the line of OLD, or of NEW when OLD has no line there."
 ;;;###autoload
 (defun toko-history (card)
   "Show the versions of the body of CARD, the newest first, and return the buffer.
-CARD is a card ID or the node of a card.  Interactively, use the card at
-point in the library, else the selected card of the board."
-  (interactive (list (if (derived-mode-p 'toko-library-mode)
-                         (toko-library--card)
-                       (toko--selected-card))))
+CARD is a card ID or the node of a card.  Interactively, use the
+selected card of the board.  The History button of the library panel
+shows the versions of its selected card."
+  (interactive (list (toko--selected-card)))
   (let* ((card (if (stringp card) card (toko--node-card card)))
          (_ (unless (toko-card card) (error "Unknown card: %s" card)))
          (buf (or (cl-find-if (lambda (b) (equal (buffer-local-value 'toko-history--card b) card))

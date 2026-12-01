@@ -86,9 +86,9 @@
     (toko-library-search text)))
 
 (defun shots--close-library ()
-  "Close the library window."
-  (when-let* ((w (get-buffer-window "*toko library*")))
-    (delete-window w)))
+  "Close the library panel."
+  (with-current-buffer (shots--board)
+    (rary-hide-panel)))
 
 (defvar shots--reply nil "Node ID of the reply card.")
 
@@ -105,7 +105,6 @@
     (1.0 ,(lambda () (shots--shot "02-action-bar")))
     (0.3 ,(lambda () (shots--run "mousemove" "960" "1000")
             (toko-library)))
-    (0.5 ,(lambda () (shots--run "key" "s")))
     (0.5 ,(lambda () (shots--run "type" "--delay" "180" "pro")))
     (1.0 ,(lambda () (shots--shot "03-library-search")))
     (0.2 ,(lambda () (shots--run "key" "Return")))

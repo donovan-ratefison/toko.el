@@ -142,7 +142,7 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
     ;; The library with a search.
     (0.8 ,(lambda () (with-current-buffer (toko-library) (toko-library-search "pro"))))
     (1.0 ,(lambda () (docs-shots--shot "library")
-            (delete-window (get-buffer-window "*toko library*"))))
+            (docs-shots--on-board (rary-hide-panel))))
     ;; The tag list with the style preview of the tag urgent.
     (0.5 ,(lambda () (with-current-buffer (docs-shots--on-board (toko-tags))
                        (toko-tags--goto "urgent")

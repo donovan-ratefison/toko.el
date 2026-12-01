@@ -10,200 +10,173 @@
 
 ;;; Commentary:
 
-;; `toko-library' shows all cards in the buffer *toko library*, in a
-;; side window at the right of the frame: the last updated first.  `s'
-;; searches as you type (each word matches the start of a word of the
-;; title, the body or the tags), `t' keeps the cards with one tag, RET
-;; puts the card on the current board.
+;; `toko-library' (`/' or `s' on a board) shows all cards in a panel on
+;; the board: the last updated first.  The search field searches as you
+;; type (each word matches the start of a word of the title, the body or
+;; the tags).  A row shows the title, the tags and an excerpt with the
+;; match, and the date of the last change.  A click on a row, or `RET',
+;; puts the card on the board, or goes to it when the board has it.
+;; The buttons act on the selected row: History, Edit and Archive.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'tabulated-list)
 (require 'toko)
 (require 'toko-stack)
+(require 'rary-panel)
 
-(defcustom toko-library-width 0.4
-  "Width of the library side window, a fraction of the frame width."
-  :type 'number
-  :group 'toko)
+(declare-function toko-history "toko-history" (card))
+
+(defconst toko-library--icon (expand-file-name "list.svg" toko--icons)
+  "Icon of the library panel.")
+
+(defconst toko-library--archived-icon (expand-file-name "archive.svg" toko--icons)
+  "Icon of an archived card in the library panel.")
 
 (defvar-local toko-library--query ""
-  "Search text of the library.")
+  "In a board buffer, the search text of the library panel.")
 (defvar-local toko-library--tag nil
-  "Tag filter of the library, or nil.")
+  "In a board buffer, the tag filter of the library panel, or nil.")
 (defvar-local toko-library--archived nil
-  "Non-nil when the library also shows the archived cards.")
-(defvar-local toko-library--count 0
-  "Number of cards that the library shows.")
+  "In a board buffer, non-nil when the library also shows the archived cards.")
+(defvar-local toko-library--card nil
+  "In a board buffer, the card of the selected row of the library panel, or nil.")
+(defvar-local toko-library--shown nil
+  "In a board buffer, non-nil while the library panel shows.")
 
-(defface toko-library-match '((t :inherit match))
-  "Face of the search matches in the Match column of the library."
-  :group 'toko)
-
-(defvar-keymap toko-library-mode-map
-  :parent tabulated-list-mode-map
-  "RET" #'toko-library-place
-  "o" #'toko-library-edit
-  "a" #'toko-library-archive
-  "A" #'toko-library-toggle-archived
-  "s" #'toko-library-search
-  "/" #'toko-library-search
-  "t" #'toko-library-filter-tag
-  "c" #'toko-library-clear
-  "h" #'toko-history
-  "g" #'toko-library-refresh)
-
-(define-derived-mode toko-library-mode tabulated-list-mode "Library"
-  "Major mode of the library of the cards of toko.
-
-\\{toko-library-mode-map}"
-  (setq tabulated-list-format [("Title" 28 t) ("Tags" 14 t)
-                               ("Updated" 9 toko-library--newer :right-align t :pad-right 2)
-                               ("Match" 0 nil)]
-        tabulated-list-padding 1
-        tabulated-list-use-header-line nil
-        truncate-lines t)
-  (setq header-line-format '(:eval (toko-library--header)))
-  (tabulated-list-init-header))
-
-(defun toko-library--header ()
-  "Return the header line: the search, the tag filter, the count and the keys."
-  (concat " "
-          (if (string-empty-p toko-library--query)
-              (propertize "All cards" 'face 'bold)
-            (concat "Search: " (propertize toko-library--query 'face 'bold)))
-          (if toko-library--tag (concat "   Tag: " (propertize toko-library--tag 'face 'bold)) "")
-          (if toko-library--archived "   With archived" "")
-          (propertize (format "   %d   s search  t tag  c clear  RET place  o edit  a archive"
-                              toko-library--count)
-                      'face 'shadow)))
-
-(defun toko-library--snippet (s)
-  "Return the FTS snippet S with its matches in a face, on one line."
-  (when s
-    (let ((s (replace-regexp-in-string "[ \t\n]+" " " s)))
-      (replace-regexp-in-string "\1\\([^\2]*\\)\2"
-                                (lambda (m) (propertize (match-string 1 m) 'face 'toko-library-match))
-                                s t t))))
+(defun toko-library--excerpt (card)
+  "Return the excerpt of the plist CARD of `toko-search', on one line.
+It is the snippet of the search, else the start of the body, without
+the match marks, the list and heading marks and the link targets."
+  (let ((s (or (plist-get card :snippet) (plist-get card :body) "")))
+    (dolist (re '(("[\1\2]" . "") ("^[ \t]*\\(?:[-+*#]+\\|[0-9]+[.)]\\)[ \t]+" . "")
+                  ("\\[\\[[^]]*\\]\\[\\([^]]*\\)\\]\\]" . "\\1") ("\\[\\[\\([^]]*\\)\\]\\]" . "\\1")
+                  ("[ \t\n]+" . " ")))
+      (setq s (replace-regexp-in-string (car re) (cdr re) s)))
+    (truncate-string-to-width (string-trim s) 90 nil nil "...")))
 
 (defun toko-library--date (time)
   "Return TIME in short: the hour today, else the day, else the date."
-  (format-time-string (cond ((equal (format-time-string "%F" time) (format-time-string "%F")) "%R")
-                            ((equal (format-time-string "%Y" time) (format-time-string "%Y")) "%b %e")
-                            (t "%F"))
-                      time))
+  (let ((system-time-locale "C"))
+    (format-time-string (cond ((equal (format-time-string "%F" time) (format-time-string "%F")) "%R")
+                              ((equal (format-time-string "%Y" time) (format-time-string "%Y")) "%b %-e")
+                              (t "%F"))
+                        time)))
 
-(defun toko-library--newer (a b)
-  "Return non-nil when the entry A was updated before the entry B."
-  (< (get-text-property 0 'toko-time (aref (cadr a) 2))
-     (get-text-property 0 'toko-time (aref (cadr b) 2))))
-
-(defun toko-library--entries ()
-  "Return the entries of the library for its search and its tag filter.
-A card that a stack hides has \"In stack\" and the name of its board
-at the start of the Match column."
+(defun toko-library--rows ()
+  "Return the choice rows of the library panel for its search and its filters.
+The detail of a row is its tags, then its excerpt.  A card that a stack
+hides has \"In stack BOARD\" first, an archived card \"Archived\" and
+an icon."
   (let ((hidden (toko-stack-hidden-cards)))
     (mapcar (lambda (c)
-              (let ((face (and (plist-get c :archived) 'shadow))
-                    (board (gethash (plist-get c :id) hidden)))
-                (list (plist-get c :id)
-                      (vector (propertize (if (string-empty-p (plist-get c :title)) "(no title)"
-                                            (plist-get c :title))
-                                          'face face)
-                              (string-join (toko-tags-list (plist-get c :tags)) " ")
-                              (propertize (toko-library--date (plist-get c :updated))
-                                          'toko-time (plist-get c :updated))
-                              (concat (if board
-                                          (concat (propertize "In stack" 'face 'bold) " "
-                                                  (propertize board 'face 'shadow) "  ")
-                                        "")
-                                      (or (toko-library--snippet (plist-get c :snippet)) ""))))))
-            (toko-search toko-library--query :tag toko-library--tag
-                         :archived toko-library--archived))))
+              (let* ((id (plist-get c :id))
+                     (board (gethash id hidden))
+                     (tags (mapconcat (lambda (tag) (concat "#" tag)) (toko-tags-list (plist-get c :tags)) " ")))
+                (list :value id
+                      :title (if (string-empty-p (plist-get c :title)) "(no title)" (plist-get c :title))
+                      :icon (and (plist-get c :archived) toko-library--archived-icon)
+                      :detail (string-join
+                               (cl-remove-if #'string-empty-p
+                                             (list (if board (concat "In stack " board) "")
+                                                   (if (plist-get c :archived) "Archived" "")
+                                                   tags (toko-library--excerpt c)))
+                               " · ")
+                      :badge (toko-library--date (plist-get c :updated)))))
+            (toko-search toko-library--query :tag toko-library--tag :archived toko-library--archived))))
 
-(defun toko-library-refresh ()
-  "Read the cards again for the search and the tag filter."
-  (interactive)
-  (setq tabulated-list-entries (toko-library--entries)
-        toko-library--count (length tabulated-list-entries))
-  (tabulated-list-print t)
-  (force-mode-line-update))
+(defun toko-library--on-board-p (card)
+  "Return non-nil when this board shows CARD, or a stack of it hides CARD."
+  (or (toko--card-node card) (toko-stack-hiding card)))
 
-(defun toko-library--refresh-buffer ()
-  "Refresh the library buffer when it is live.  In `toko-cards-changed-hook'."
-  (when-let* ((buf (get-buffer "*toko library*")))
+(defun toko-library--spec ()
+  "Return the panel spec of the library of this board.
+The selected row is `toko-library--card' when it is still a row, else
+the first row."
+  (let* ((rows (toko-library--rows))
+         (card (if (cl-find toko-library--card rows :key (lambda (r) (plist-get r :value)) :test #'equal)
+                   toko-library--card
+                 (plist-get (car rows) :value)))
+         (n (length rows))
+         (archived (and card (plist-get (toko-card card) :archived))))
+    (setq toko-library--card card)
+    (list :title "Library"
+          :subtitle "Search all cards. A click or RET puts a card on this board."
+          :icon toko-library--icon
+          :width 680
+          :focus 'search
+          :sections
+          `((:items ((:type field :key search :prompt "Search cards" :value ,toko-library--query
+                      :placeholder "Search titles, text and tags" :submit t)
+                     (:type toggle :key archived :label "Show archived cards" :value ,toko-library--archived)
+                     ,@(and toko-library--tag
+                            `((:type chips :key tag :value ,toko-library--tag
+                               :options ((:value ,toko-library--tag :label ,(concat "#" toko-library--tag))
+                                         (:value all :label "All tags")))))))
+            (:label ,(cond ((zerop n) nil)
+                           ((string-empty-p toko-library--query)
+                            (format "%d %s · Last updated first" n (if (= n 1) "card" "cards")))
+                           (t (format "%d %s" n (if (= n 1) "match" "matches"))))
+             :items (,(if rows
+                          `(:type choice :key card :value ,card :rows ,rows)
+                        `(:type text :face dim
+                          :text ,(if (string-empty-p toko-library--query) "No card yet."
+                                   "No card matches. Try other words, or show the archived cards."))))))
+          :buttons `((:key history :label "History")
+                     (:key edit :label "Edit")
+                     (:key archive :label ,(if archived "Restore" "Archive"))
+                     (:key place :label ,(if (and card (toko-library--on-board-p card)) "Show" "Place")
+                      :hint "RET" :primary t)))))
+
+(defun toko-library--callback (action values)
+  "Answer the ACTION of the library panel with its VALUES.
+A new search text, the archived switch and the tag chips filter the
+rows.  A click on a row places its card; the arrow keys only select."
+  (let ((card (alist-get 'card values)))
+    (unless (eq action 'change)
+      (setq toko-library--shown nil))
+    (pcase action
+      ('change
+       (let ((search (string-trim (or (alist-get 'search values) ""))))
+         (cond ((not (equal search toko-library--query))
+                (setq toko-library--query search
+                      toko-library--card nil))
+               ((not (eq (alist-get 'archived values) toko-library--archived))
+                (setq toko-library--archived (alist-get 'archived values)))
+               ((eq (alist-get 'tag values) 'all)
+                (setq toko-library--tag nil))
+               (t (setq toko-library--card card)
+                  (when (mouse-event-p last-input-event)
+                    (setq toko-library--shown nil)
+                    (rary-hide-panel)
+                    (toko-library-place card))))
+         (when toko-library--shown
+           (rary-panel-update (toko-library--spec)))))
+      ('cancel nil)
+      (_ (unless card
+           (user-error "No card"))
+         (pcase action
+           ('place (toko-library-place card))
+           ('edit (toko-library-edit card))
+           ('history (toko-history card))
+           ('archive (toko-library-archive card)
+                     (setq toko-library--card card)
+                     (toko-library--show)))))))
+
+(defun toko-library--show ()
+  "Show the library panel on this board."
+  (setq toko-library--shown t)
+  (rary-show-panel (toko-library--spec) #'toko-library--callback))
+
+(defun toko-library--refresh ()
+  "Show the new rows in the library panels that show.
+This is in `toko-cards-changed-hook'."
+  (dolist (buf (toko--boards))
     (with-current-buffer buf
-      (toko-library-refresh))))
+      (when (and toko-library--shown (rary-panel))
+        (rary-panel-update (toko-library--spec))))))
 
-(add-hook 'toko-cards-changed-hook #'toko-library--refresh-buffer)
-
-;;;###autoload
-(defun toko-library ()
-  "Show the library of the cards in a side window and start a search."
-  (interactive)
-  (let ((buf (get-buffer-create "*toko library*")))
-    (with-current-buffer buf
-      (unless (derived-mode-p 'toko-library-mode)
-        (toko-library-mode))
-      (toko-library-refresh))
-    (select-window (display-buffer-in-side-window
-                    buf `((side . right) (slot . 0) (window-width . ,toko-library-width)
-                          (preserve-size . (t . nil)))))
-    buf))
-
-(defun toko-library-search (text)
-  "Show the cards that match TEXT.  Interactively, the list follows each key."
-  (interactive
-   (let ((lib (current-buffer)))
-     (list (minibuffer-with-setup-hook
-               (lambda ()
-                 (add-hook 'after-change-functions
-                           (lambda (&rest _)
-                             (let ((text (minibuffer-contents-no-properties)))
-                               (with-current-buffer lib
-                                 (setq toko-library--query text)
-                                 (toko-library-refresh))))
-                           nil t))
-             (read-string "Search cards: " toko-library--query)))))
-  (setq toko-library--query (string-trim text))
-  (toko-library-refresh))
-
-(defun toko-library-filter-tag (tag)
-  "Show only the cards with TAG.  An empty TAG shows all cards."
-  (interactive (list (completing-read "Tag (empty for all): " (toko-tag-completions) nil t)))
-  (setq toko-library--tag (and (not (string-empty-p tag)) tag))
-  (toko-library-refresh))
-
-(defun toko-library-clear ()
-  "Clear the search and the tag filter."
-  (interactive)
-  (setq toko-library--query ""
-        toko-library--tag nil)
-  (toko-library-refresh))
-
-(defun toko-library-toggle-archived ()
-  "Show or hide the archived cards."
-  (interactive)
-  (setq toko-library--archived (not toko-library--archived))
-  (toko-library-refresh))
-
-(defun toko-library--card ()
-  "Return the card ID at point, or signal a `user-error'."
-  (or (tabulated-list-get-id) (user-error "No card on this line")))
-
-(defun toko-library-archive (card)
-  "Archive CARD, or bring it back when it is archived.
-The open boards hide or show its node, at its place."
-  (interactive (list (toko-library--card)))
-  (let ((archived (not (plist-get (toko-card card) :archived)))
-        ;; The boards show the change; it is not an undo step of a board.
-        (rary-inhibit-undo t))
-    (if archived (toko-stack--archive (list card)) (toko-stack--unarchive (list card)))
-    (message (if archived "Archived. A shows the archived cards." "Back from the archive."))
-    (unless (and archived toko-library--archived)
-      (forward-line 1))
-    (toko-library-refresh)))
+(add-hook 'toko-cards-changed-hook #'toko-library--refresh)
 
 (defun toko-library--board-window ()
   "Return a window that shows the current board.  Show the board when necessary."
@@ -212,6 +185,47 @@ The open boards hide or show its node, at its place."
     (or (get-buffer-window board)
         (display-buffer board '((display-buffer-reuse-window display-buffer-use-some-window)
                                 (inhibit-same-window . t))))))
+
+;;;###autoload
+(defun toko-library (&optional tag)
+  "Show the library panel on the current board and return the board buffer.
+The search starts empty.  TAG non-nil shows only the cards with TAG.
+Without a board in the selected window, show the last used board, or
+the board of `toko'."
+  (interactive)
+  (select-window (toko-library--board-window))
+  (setq toko-library--query ""
+        toko-library--tag tag
+        toko-library--card nil)
+  (toko-library--show)
+  (current-buffer))
+
+(defun toko-library-search (text)
+  "Show the cards that match TEXT in the library panel of this board."
+  (setq toko-library--query (string-trim text)
+        toko-library--card nil)
+  (toko-library--show))
+
+(defun toko-library-filter-tag (tag)
+  "Show the library panel with only the cards with TAG.
+An empty TAG shows all cards."
+  (interactive (list (completing-read "Tag (empty for all): " (toko-tag-completions) nil t)))
+  (toko-library (and (not (string-empty-p tag)) tag)))
+
+(defun toko-library-archive (card)
+  "Archive CARD, or bring it back when it is archived.
+The open boards hide or show its node, at its place."
+  (let ((archived (not (plist-get (toko-card card) :archived)))
+        ;; The boards show the change; it is not an undo step of a board.
+        (rary-inhibit-undo t))
+    ;; The placements go to the database first: a restore reads them.
+    (dolist (buf (toko--boards))
+      (with-current-buffer buf (toko-flush)))
+    ;; Out of a board buffer: `toko--archive-sync' then shows the change
+    ;; on all boards, also on the board of the library panel.
+    (with-temp-buffer
+      (if archived (toko-stack--archive (list card)) (toko-stack--unarchive (list card))))
+    (message (if archived "Archived. Show archived cards brings it back." "Back from the archive."))))
 
 (defun toko-library--select-board (card)
   "Select a window that shows the board of CARD and return it.
@@ -228,15 +242,12 @@ board."
   "Put CARD at the center of the current board, or show it there.
 A card that a stack hides shows on the board of the stack: the board
 centers on the stack and the editor of the card opens."
-  (interactive (list (toko-library--card)))
-  (save-selected-window
-    (toko-library--select-board card)
-    (toko-place-card card)))
+  (toko-library--select-board card)
+  (toko-place-card card))
 
 (defun toko-library-edit (card)
   "Open the editor of CARD on the current board.
 Put the card on the board first when it is not there."
-  (interactive (list (toko-library--card)))
   (toko-library--select-board card)
   ;; A stack hides the card: `toko-place-card' opens its editor in
   ;; another buffer.  So ask the board first.

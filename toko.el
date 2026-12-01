@@ -1156,6 +1156,8 @@ back to it.  Keys of rary boards work, and:
                                       :tip "Board look (B)")
                                 (list :key 'toko-legend :icon (expand-file-name "tags.svg" toko--icons)
                                       :tip "Tag legend")
+                                (list :key 'toko-library :icon (expand-file-name "list.svg" toko--icons)
+                                      :tip "Library (/)")
                                 (list :key 'toko-archived :icon (expand-file-name "archive.svg" toko--icons)
                                       :tip "Show archived cards (H)")
                                 (list :key 'toko-help :icon (expand-file-name "help.svg" toko--icons)
@@ -1169,6 +1171,7 @@ back to it.  Keys of rary boards work, and:
   (pcase key
     ('toko-look (toko-look))
     ('toko-legend (toko-legend))
+    ('toko-library (toko-library))
     ('toko-archived (toko-toggle-archived))
     ('toko-help (toko-help))))
 
@@ -1439,6 +1442,7 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key-after menu [toko-sep] '(menu-item "--"))
     (define-key-after menu [toko-tag-list] '(menu-item "Tags..." toko-tags :keys "#"))
     (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend))
+    (define-key-after menu [toko-library] '(menu-item "Library..." toko-library :keys "/"))
     (define-key-after menu [toko-archive-sep] '(menu-item "--"))
     (define-key-after menu [toko-toggle-archived]
       `(menu-item ,(if toko--show-archived "Hide archived cards" "Show archived cards")

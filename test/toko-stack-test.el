@@ -326,15 +326,15 @@ Return (BUFFER NODES BILLING): NODES are the node IDs in chain order."
   (toko-stack-test--with-db
     (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
       (let* ((card (with-current-buffer buf (toko-stack-test--card (nth 1 nodes))))
-             (id (with-current-buffer buf (toko-stack-collapse (car nodes))))
-             (lib (toko-library)))
-        (with-current-buffer lib
-          (goto-char (point-min))
-          (while (not (equal (tabulated-list-get-id) card))
-            (forward-line 1))
-          (should (string-match-p "In stack Chain"
-                                  (buffer-substring (line-beginning-position) (line-end-position))))
-          (call-interactively #'toko-library-place))
+             (id (with-current-buffer buf (toko-stack-collapse (car nodes)))))
+        (with-current-buffer (toko-library)
+          (should (string-prefix-p "In stack Chain · "
+                                   (plist-get (cl-find card (toko-test--library-rows)
+                                                       :key (lambda (r) (plist-get r :value)) :test #'equal)
+                                              :detail)))
+          (rary-panel--set 'card card)
+          (should (equal (toko-test--library-button 'place) "Show"))
+          (rary-panel--press 'place))
         (with-current-buffer buf
           (should (equal (rary-selected-nodes) (list id)))
           (should-not (rary-node (nth 1 nodes)))
