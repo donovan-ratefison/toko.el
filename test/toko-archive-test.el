@@ -308,5 +308,19 @@ In BODY, `one' and `two' are the nodes of the cards \"One\" and \"Two\"."
         (should (equal (car toko-archive-test--toast) "2 cards archived"))
         (should-not (rary-nodes))))))
 
+(ert-deftest toko-archive-test-chain-context ()
+  "Whole chain does not send an archived card of the thread."
+  (toko-test--with-db
+    (let* ((q (toko-card-create :title "Question" :body "Q text."))
+           (a (toko-card-create :title "Answer" :body "A text."))
+           (f (toko-card-create :title "Follow-up" :body "F text.")))
+      (toko-thread-add q nil "question")
+      (toko-thread-add a q "answer" "fake")
+      (toko-thread-add f a "question")
+      (should (equal (toko-agent--context-cards f 'chain) (list q a f)))
+      (toko-card-update a :archived t)
+      (should (equal (toko-agent--context-cards f 'chain) (list q f)))
+      (should-not (string-match-p "A text" (toko-agent-context-prompt f 'chain))))))
+
 (provide 'toko-archive-test)
 ;;; toko-archive-test.el ends here

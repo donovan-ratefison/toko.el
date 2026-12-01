@@ -651,17 +651,18 @@ See `toko-agent-context-prompt'.  The last card is CARD."
   (let ((before (butlast (toko-thread-chain card))))
     (append (pcase context
               ((or 'exchange 'last) (last before 2))
-              ('chain before))
+              ;; An archived card is out of the chain.
+              ('chain (cl-remove-if (lambda (c) (plist-get (toko-card c) :archived)) before)))
             (list card))))
 
 (defun toko-agent-context-prompt (card context &optional cards)
   "Return the prompt of a send of CARD (an ID) with CONTEXT.
 CONTEXT is `card' (the card only), `exchange' (the previous question
-and its answer in the thread, then the card) or `chain' (all the cards
-of `toko-thread-chain', then the card).  `last' is an old name of
-`exchange'.  With `exchange' or `chain', each earlier card comes under
-the heading \"## Question\" or \"## Answer \(AGENT)\", and CARD under
-\"## Follow-up\".
+and its answer in the thread, then the card) or `chain' (the cards
+of `toko-thread-chain' that are not archived, then the card).  `last'
+is an old name of `exchange'.  With `exchange' or `chain', each earlier
+card comes under the heading \"## Question\" or \"## Answer \(AGENT)\",
+and CARD under \"## Follow-up\".
 CARDS non-nil is the list of the cards of a send of several cards, CARD
 first: the prompt has these cards in this order, each under the heading
 \"## Question\" or \"## Answer \(AGENT)\", and CONTEXT does nothing."

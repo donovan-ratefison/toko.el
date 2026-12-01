@@ -21,6 +21,10 @@
 ;; placement data, so an expand puts each card back at its place.  The
 ;; tables stacks and stack_members keep the stacks.  The stack node is
 ;; not a card: it goes to the table stacks only.
+;;
+;; An archived card stays a member of its stack, hidden, but it does not
+;; count: the badge, the list, the shown card and Expand skip it.  A
+;; restore brings it back at its place in the chain.
 
 ;;; Code:
 
@@ -55,10 +59,14 @@ Then `toko-stack--sync' does nothing.")
   "Return (NODE SHOW X Y CREATED) of the stack ID, or nil."
   (car (toko--select "SELECT node, show, x, y, created FROM stacks WHERE id = ?" (list id))))
 
-(defun toko-stack-members (id)
-  "Return the cards of the stack ID in chain order."
-  (mapcar #'car (toko--select "SELECT card FROM stack_members WHERE stack = ? ORDER BY position"
-                              (list id))))
+(defun toko-stack-members (id &optional all)
+  "Return the cards of the stack ID in chain order.
+An archived card stays a member but it is not in the list: the badge,
+the list panel and the shown card skip it.  With ALL non-nil, the list
+has the archived members too."
+  (mapcar #'car (toko--select "SELECT m.card FROM stack_members m JOIN cards c ON c.id = m.card
+                                WHERE m.stack = ? AND (? OR c.archived = 0) ORDER BY m.position"
+                              (list id (if all 1 0)))))
 
 (defun toko-stack-of (card)
   "Return the stack that has CARD as a member, or nil."
@@ -77,9 +85,11 @@ Then `toko-stack--sync' does nothing.")
   "The join of the placements that a stack hides and their stack.")
 
 (defun toko-stack-hiding (card)
-  "Return the stack of the current board that hides CARD, or nil."
+  "Return the stack of the current board that hides CARD, or nil.
+An archived card is not on the board: no stack hides it."
   (caar (toko--select (concat "SELECT s.id " toko-stack--hidden-sql
-                              " WHERE p.board = ? AND p.card = ?")
+                              " JOIN cards c ON c.id = p.card
+                               WHERE p.board = ? AND p.card = ? AND c.archived = 0")
                       (list toko--board card))))
 
 (defun toko-stack-hidden-board (card)
@@ -97,10 +107,11 @@ Then `toko-stack--sync' does nothing.")
     table))
 
 (defun toko-stack--snapshot (id)
-  "Return the stack ID as a plist: :id :node :show :x :y :created :members."
+  "Return the stack ID as a plist: :id :node :show :x :y :created :members.
+:members has the archived members too: they stay in the stack."
   (pcase-let ((`(,node ,show ,x ,y ,created) (toko-stack--row id)))
     (list :id id :node node :show (intern show) :x x :y y :created created
-          :members (toko-stack-members id))))
+          :members (toko-stack-members id t))))
 
 ;;; The chain
 
@@ -236,9 +247,11 @@ When another node took that place, go to the nearest free place."
                                      node-id)))))
 
 (defun toko-stack--last-hidden (id)
-  "Return the node of the last card in chain order that the stack ID hides."
+  "Return the node of the last card in chain order that the stack ID hides.
+An archived card does not count."
   (caar (toko--select "SELECT p.node FROM stack_members m
                          JOIN placements p ON p.card = m.card AND p.board = ?
+                         JOIN cards c ON c.id = m.card AND c.archived = 0
                        WHERE m.stack = ? AND json_extract(p.data, '$.stack') = ?
                        ORDER BY m.position DESC LIMIT 1"
                       (list toko--board id id))))
@@ -267,8 +280,9 @@ An edge with a hidden end goes from or to the stack node of that end,
 with the ID of the edge and its hidden ends as :stack-src and
 :stack-dst in its data: a change or a delete of that edge goes to the
 database (`toko-stack-edge-ends').  An edge between two hidden cards of
-one stack does not show.  An edge of the database that is not on the
-board and has its two ends there comes back."
+one stack does not show, nor an edge of an archived card.  An edge of
+the database that is not on the board and has its two ends there comes
+back."
   (let ((rary-inhibit-change-hooks t)
         (rary-inhibit-undo t)
         (faces (make-hash-table :test #'equal)))
@@ -277,7 +291,8 @@ board and has its two ends there comes back."
         (when (or (plist-get data :stack-src) (plist-get data :stack-dst))
           (rary-delete-edge (rary-edge-id edge)))))
     (pcase-dolist (`(,node ,face) (toko--select (concat "SELECT p.node, s.node " toko-stack--hidden-sql
-                                                        " WHERE p.board = ?")
+                                                        " JOIN cards c ON c.id = p.card
+                                                         WHERE p.board = ? AND c.archived = 0")
                                                 (list toko--board)))
       (puthash node face faces))
     (pcase-dolist (`(,id ,src ,dst ,label ,kind ,color ,data)
@@ -306,6 +321,7 @@ board and has its two ends there comes back."
   "Collapse the cards of SNAP into a stack on the current board.  Return its ID.
 SNAP is a plist of `toko-stack--snapshot'.  Without :x, the stack goes
 to the place of its first card, or at its right for Show: First.  The
+archived members stay in the stack, hidden, and do not count.  The
 change is one undo step: undo expands the stack."
   (toko-flush)
   (let* ((toko-stack--busy t)
@@ -313,21 +329,25 @@ change is one undo step: undo expands the stack."
          (node (or (plist-get snap :node) id))
          (show (or (plist-get snap :show) 'last))
          (members (plist-get snap :members))
-         (shown (pcase show ('last (car (last members))) ('first (car members)))))
-    (unless (and (cdr members)
-                 (cl-every (lambda (c) (toko--card-node c)) members))
+         (live (cl-remove-if (lambda (c) (plist-get (toko-card c) :archived)) members))
+         (shown (pcase show ('last (car (last live))) ('first (car live)))))
+    (unless (and (cdr live)
+                 (cl-every (lambda (c) (toko--card-node c)) live))
       (user-error "A stack needs 2 cards or more on this board"))
     (rary-undo-group
       (let ((rary-inhibit-undo t))
         ;; The cards that go: first back to their own place.
         (dolist (c members)
-          (unless (equal c shown)
-            (toko-stack--go-home (rary-node-id (toko--card-node c)))))
+          (when-let* (((not (equal c shown)))
+                      (n (toko--card-node c)))
+            (toko-stack--go-home (rary-node-id n))))
         (toko-flush)
-        (let* ((first (toko--card-node (car members)))
+        (let* ((first (toko--card-node (car live)))
                (fx (rary-node-x first)) (fy (rary-node-y first))
-               (hide (mapcar (lambda (c) (rary-node-id (toko--card-node c)))
-                             (remove shown members))))
+               ;; An archived member has a node only when the board shows
+               ;; the archived cards.
+               (hide (delq nil (mapcar (lambda (c) (when-let* ((n (toko--card-node c))) (rary-node-id n)))
+                                       (remove shown members)))))
           (toko--transaction
             (toko--exec "INSERT INTO stacks (id, board, node, show, created) VALUES (?, ?, ?, ?, ?)"
                         (list id toko--board node (symbol-name show)
@@ -335,10 +355,10 @@ change is one undo step: undo expands the stack."
             (cl-loop for c in members for i from 0
                      do (toko--exec "INSERT INTO stack_members (stack, card, position) VALUES (?, ?, ?)"
                                     (list id c i)))
-            (dolist (n hide)
+            (dolist (c (remove shown members))
               (toko--exec "UPDATE placements SET data = json_set(coalesce(data, '{}'), '$.stack', ?)
-                             WHERE board = ? AND node = ?"
-                          (list id toko--board n))))
+                             WHERE board = ? AND card = ?"
+                          (list id toko--board c))))
           (let ((rary-inhibit-change-hooks t))
             (rary-delete-nodes hide)
             (pcase-let ((`(,x ,y) (cond ((plist-get snap :x) (list (plist-get snap :x) (plist-get snap :y)))
@@ -346,7 +366,7 @@ change is one undo step: undo expands the stack."
                                          (toko-free-spot (+ fx (rary-node-w first) 60) fy
                                                          (rary-node-w first) 72))
                                         (t (list fx fy)))))
-              (toko-stack--add-face id node x y members)
+              (toko-stack--add-face id node x y live)
               (toko--exec "UPDATE stacks SET x = ?, y = ? WHERE id = ?" (list x y id))))
           ;; Show: Last puts the last card at the right of the stack.
           (when (eq show 'last)
@@ -367,6 +387,7 @@ change is one undo step: undo expands the stack."
 
 (defun toko-stack-expand (id)
   "Expand the stack ID: each card goes back to its place.  Return the snapshot.
+An archived member shows only when the board shows the archived cards.
 Interactively, expand the selected stack.  The change is one undo step."
   (interactive (list (toko-stack--selected)))
   (toko-flush)
@@ -408,7 +429,8 @@ Interactively, expand the selected stack.  The change is one undo step."
 (defun toko-stack--show-all ()
   "Show the stacks of the current board, collapsed.
 A stack with less than 2 cards goes away.  `toko--load' calls it: a
-board that opens or loads again (an import) shows its stacks."
+board that opens or loads again (an import) shows its stacks.  A stack
+whose cards changed while the board was closed shows its new state."
   (let ((rary-inhibit-change-hooks t)
         (rary-inhibit-undo t)
         (toko-stack--busy t))
@@ -419,26 +441,44 @@ board that opens or loads again (an import) shows its stacks."
         (if (cdr members)
             (toko-stack--add-face id node x y members)
           (toko-stack-expand id))))
-    (toko-stack--draw-edges)))
+    (toko-stack--draw-edges))
+  (toko-stack--sync-board))
+
+(defun toko-stack--stale-p (id)
+  "Return non-nil when the board does not show the stack ID as it is now.
+Of the members, only the shown card has a node.  An archive or a
+restore of a member changes the shown card, also when the board is
+closed."
+  (let ((shown (toko-stack--shown id)))
+    (cl-some (lambda (c) (xor (equal c shown) (toko--card-node c)))
+             (toko-stack-members id t))))
+
+(defun toko-stack--sync-board ()
+  "Show the new state of the stacks of the current board.
+A stack with less than 2 cards that are not archived goes away; else
+it shows its new count and its new shown card."
+  (pcase-dolist (`(,id ,node ,count)
+                 (toko--select "SELECT s.id, s.node, count(c.id) FROM stacks s
+                                  LEFT JOIN stack_members m ON m.stack = s.id
+                                  LEFT JOIN cards c ON c.id = m.card AND c.archived = 0
+                                WHERE s.board = ? GROUP BY s.id" (list toko--board)))
+    (unless (and (rary-node node)
+                 (eql count (plist-get (rary-node-data (rary-node node)) :count))
+                 (not (toko-stack--stale-p id)))
+      (let ((rary-inhibit-undo t))
+        (if (< count 2)
+            (toko-stack-expand id)
+          (toko-stack--make (toko-stack-expand id)))))))
 
 (defun toko-stack--sync ()
   "Show the new state of the stacks whose cards changed in the database.
 A card that leaves its board leaves its stack (a trigger of the
-database).  A stack with less than 2 cards goes away; else it shows its
-new count and its new shown card.  This is in `toko-cards-changed-hook'."
+database).  An archived card stays in its stack but does not count.
+See `toko-stack--sync-board'.  This is in `toko-cards-changed-hook'."
   (unless toko-stack--busy
     (dolist (buf (toko--boards))
       (with-current-buffer buf
-        (pcase-dolist (`(,id ,node ,count)
-                       (toko--select "SELECT s.id, s.node, count(m.card) FROM stacks s
-                                        LEFT JOIN stack_members m ON m.stack = s.id
-                                      WHERE s.board = ? GROUP BY s.id" (list toko--board)))
-          (unless (and (rary-node node)
-                       (eql count (plist-get (rary-node-data (rary-node node)) :count)))
-            (let ((rary-inhibit-undo t))
-              (if (< count 2)
-                  (toko-stack-expand id)
-                (toko-stack--make (toko-stack-expand id))))))))))
+        (toko-stack--sync-board)))))
 
 (add-hook 'toko-cards-changed-hook #'toko-stack--sync)
 

@@ -215,6 +215,8 @@ The open boards hide or show its node, at its place."
     ;; on all boards, also on the board of the library panel.
     (with-temp-buffer
       (if archived (toko-stack--archive (list card)) (toko-stack--unarchive (list card))))
+    ;; The stacks show their new count (`toko-stack--sync').
+    (run-hooks 'toko-cards-changed-hook)
     (message (if archived "Archived. Show archived cards brings it back." "Back from the archive."))))
 
 (defun toko-library--select-board (card)
@@ -240,8 +242,9 @@ centers on the stack and the editor of the card opens."
 Put the card on the board first when it is not there."
   (toko-library--select-board card)
   ;; A stack hides the card: `toko-place-card' opens its editor in
-  ;; another buffer.  So ask the board first.
-  (let* ((hidden (toko-stack-hiding card))
+  ;; another buffer.  So ask the board first.  An archived member of a
+  ;; stack comes back in its stack.
+  (let* ((hidden (toko-stack-hidden-board card))
          (id (toko-place-card card)))
     (unless hidden
       (rary-text-edit id))))

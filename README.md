@@ -430,6 +430,9 @@ A board does not fill up: archive the cards that you do not need now.
   A card that you place from the library comes back from the archive.
 - An archived card without a placement on the board (an archive of an
   older version) stays off the board.
+- An archived card of a stack stays in the stack, hidden, also with
+  `H`. The badge, the list and Expand skip it. Restore brings it back
+  at its place in the chain (see [Archived cards](#archived-cards)).
 
 ## Board look
 
@@ -1014,7 +1017,7 @@ The Context part of the Send dialog:
 |---------|--------|
 | This card | The card only. |
 | Last exchange | The previous question and its answer in the thread, then the card. |
-| Whole chain | All the cards of the thread from its first question, then the card. |
+| Whole chain | All the cards of the thread from its first question that are not archived, then the card. |
 
 With Last exchange and Whole chain, the prompt is Markdown: each
 earlier card under `## Question` or `## Answer (AGENT)`, then the card
@@ -1534,6 +1537,27 @@ editor. Expand expands the stack, Open thread shows the thread of its
 last card, and Show (Last, First, None) changes the shown card.
 `<escape>` or a click out of the panel closes it.
 
+### Archived cards
+
+An archived card stays a member of its stack, but it does not count.
+The stack stays collapsed.
+
+- The badge "N cards", the list of the cards, Archive all (N cards)
+  and the title pill count only the cards that are not archived.
+- An archive of the shown card (`DEL`, Archive done cards, the
+  library) makes the next card the shown card: the card before it with
+  Show: Last, the card after it with Show: First.
+- A stack with one card or no card that is not archived ends: its last
+  card shows at its place. A restore then puts the card back at its
+  place on the board, not in a stack.
+- Restore (the library, Undo, a place from the library) brings the
+  card back at its place in the chain, with the right badge. When it
+  is the last card, it is the shown card again.
+- `H` does not show an archived card of a collapsed stack. Expand
+  shows it, faded, when the board shows the archived cards.
+- An archive or a restore while the board is closed shows at the next
+  open.
+
 ### Growth
 
 With Show: Last, a new card linked from the shown card joins the stack
@@ -1563,8 +1587,11 @@ a hidden card. Place (`RET` or a click on the row), and `toko-find`,
 show the board of the stack, center it on the stack, pulse a ring
 around it and open the card in an editor. The stack stays collapsed.
 
+The library shows "In stack BOARD" and "Archived" on an archived card
+of a stack. Place restores it in its stack.
+
 A send with the context "Whole chain" follows the thread of the card:
-a stack does not change it.
+a stack does not change it. An archived card is not in the context.
 
 ### Commands
 

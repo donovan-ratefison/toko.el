@@ -695,29 +695,215 @@ stack node with the badge, and of MEMBERS only the shown card."
         (with-current-buffer buf
           (toko-stack-test--collapsed id cards))))))
 
+;;; An archived member stays in its stack and does not count
+
+(defun toko-stack-test--three (name)
+  "Open the board NAME with the stack of the chain One > Two > Three.
+Return (BUFFER CARDS ID): CARDS in chain order, ID the stack."
+  (let* ((buf (toko-test--open name))
+         (cards (cl-loop for title in '("One" "Two" "Three") collect (toko-card-create :title title))))
+    (with-current-buffer buf
+      (let ((nodes (cl-loop for c in cards for x from 0 by 320
+                            collect (let ((n (toko-place-card c))) (rary-move-node n x 0) n))))
+        (rary-add-edge (nth 0 nodes) (nth 1 nodes))
+        (rary-add-edge (nth 1 nodes) (nth 2 nodes))
+        (list buf cards (toko-stack-collapse (car nodes)))))))
+
+(defun toko-stack-test--archived-member (id card)
+  "Check that the archived CARD stays a hidden member of the stack ID."
+  (should (plist-get (toko-card card) :archived))
+  (should (member card (toko-stack-members id t)))
+  (should-not (member card (toko-stack-members id)))
+  (should-not (toko--card-node card))
+  (should-not (toko-stack-hiding card))
+  ;; The list panel has no row of the card.
+  (let ((rows (plist-get (car (plist-get (car (plist-get (toko-stack--list-spec id) :sections))
+                                         :items))
+                         :rows)))
+    (should (equal (mapcar (lambda (r) (plist-get r :value)) rows) (toko-stack-members id)))
+    (should (equal (plist-get (toko-stack--list-spec id) :subtitle)
+                   (format "%d cards in chain order" (length rows))))))
+
 (ert-deftest toko-stack-test-library-archive ()
-  "An archive of a hidden card from the library: the stack stays collapsed."
+  "An archive of a hidden card from the library: the badge and the list skip it.
+The stack stays collapsed, and a restore brings the card back at its
+place in the chain."
   (toko-stack-test--with-db
-    (let* ((buf (toko-test--open "Three"))
-           (cards (cl-loop for title in '("One" "Two" "Three") collect (toko-card-create :title title)))
-           id)
-      (with-current-buffer buf
-        (let ((nodes (cl-loop for c in cards for x from 0 by 320
-                              collect (let ((n (toko-place-card c))) (rary-move-node n x 0) n))))
-          (rary-add-edge (nth 0 nodes) (nth 1 nodes))
-          (rary-add-edge (nth 1 nodes) (nth 2 nodes))
-          (setq id (toko-stack-collapse (car nodes)))))
+    (pcase-let ((`(,buf ,cards ,id) (toko-stack-test--three "Three")))
       (with-temp-buffer
         (toko-library-archive (nth 1 cards)))
-      (should (plist-get (toko-card (nth 1 cards)) :archived))
-      ;; The card stays in the stack, archived: a restore brings it back there.
       (with-current-buffer buf
-        (toko-stack-test--collapsed id cards))
+        (toko-stack-test--collapsed id (list (nth 0 cards) (nth 2 cards)))
+        (toko-stack-test--archived-member id (nth 1 cards))
+        (should (equal (toko-stack-members id t) cards))
+        ;; The context menu counts 2 cards.
+        (should (equal (nth 1 (toko-stack-test--item (rary-context-menu (list 'node (car (toko-stack--row id))) 0 0)
+                                                     'toko-stack-archive))
+                       "Archive all (2 cards)...")))
       (with-temp-buffer
         (toko-library-archive (nth 1 cards)))
       (should-not (plist-get (toko-card (nth 1 cards)) :archived))
       (with-current-buffer buf
         (toko-stack-test--collapsed id cards)))))
+
+(ert-deftest toko-stack-test-archive-shown ()
+  "DEL on the shown card: the stack shows the card before it; undo and U bring it back."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,cards ,id) (toko-stack-test--three "Three")))
+      (with-current-buffer buf
+        (let ((face (car (toko-stack--row id)))
+              (three (rary-node-id (toko--card-node (nth 2 cards)))))
+          (rary-select (list three))
+          (toko-archive)
+          (toko-stack-test--collapsed id (list (nth 0 cards) (nth 1 cards)))
+          (toko-stack-test--archived-member id (nth 2 cards))
+          ;; The stack stays at its place.
+          (should (equal (car (toko-stack--row id)) face))
+          ;; Undo: the card is the shown card again, after the save.
+          (rary-undo)
+          (toko-flush)
+          (toko-stack-test--collapsed id cards)
+          (should (equal (toko-stack--shown id) (nth 2 cards)))
+          ;; Archive again, then restore from the library (U needs a node).
+          (rary-select (list (rary-node-id (toko--card-node (nth 2 cards)))))
+          (toko-archive)
+          (toko-stack-test--collapsed id (list (nth 0 cards) (nth 1 cards))))
+        (with-temp-buffer
+          (toko-library-archive (nth 2 cards)))
+        (toko-stack-test--collapsed id cards)
+        (should (equal (toko-stack--shown id) (nth 2 cards)))
+        ;; A place from the library of an archived member restores it in its stack.
+        (with-temp-buffer
+          (toko-library-archive (nth 1 cards)))
+        (should (equal (save-window-excursion (save-current-buffer (toko-place-card (nth 1 cards))))
+                       (car (toko-stack--row id))))
+        (should-not (plist-get (toko-card (nth 1 cards)) :archived))
+        (toko-stack-test--collapsed id cards)))))
+
+(ert-deftest toko-stack-test-archive-ends-stack ()
+  "A stack with one card left that is not archived ends; a restore shows the card at its place."
+  (toko-stack-test--with-db
+    (let* ((buf (toko-test--open "Two"))
+           (cards (list (toko-card-create :title "One") (toko-card-create :title "Two"))))
+      (with-current-buffer buf
+        (let* ((nodes (cl-loop for c in cards for x from 0 by 320
+                               collect (let ((n (toko-place-card c))) (rary-move-node n x 0) n)))
+               (id (progn (rary-add-edge (car nodes) (cadr nodes))
+                          (toko-stack-collapse (car nodes)))))
+          (with-temp-buffer
+            (toko-library-archive (car cards)))
+          (should-not (toko-stack--row id))
+          (should-not (toko-stack-test--face))
+          (should (rary-node (cadr nodes)))
+          (should-not (rary-node (car nodes)))
+          (with-temp-buffer
+            (toko-library-archive (car cards)))
+          (should (rary-node (car nodes)))
+          (should (toko-stack-test--at (rary-node (car nodes)) 0 0))
+          (should-not (toko-stack-of (car cards))))))))
+
+(ert-deftest toko-stack-test-archive-done ()
+  "Archive done cards on the shown card of a stack: the stack shows the card before it."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,cards ,id) (toko-stack-test--three "Three")))
+      (with-current-buffer buf
+        (toko-card-update (nth 2 cards) :tags (list "done"))
+        (toko--show-card (nth 2 cards))
+        (toko-archive-done)
+        (toko-stack-test--collapsed id (list (nth 0 cards) (nth 1 cards)))
+        (toko-stack-test--archived-member id (nth 2 cards))))))
+
+(ert-deftest toko-stack-test-archive-show-archived ()
+  "With H, an archived member stays hidden in the collapsed stack.
+An Expand shows it faded only when the board shows the archived cards."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,cards ,id) (toko-stack-test--three "Three")))
+      (with-current-buffer buf
+        (toko-toggle-archived)
+        ;; The archive of the shown card with H: it hides in the stack.
+        (rary-select (list (rary-node-id (toko--card-node (nth 2 cards)))))
+        (toko-archive)
+        (toko-stack-test--collapsed id (list (nth 0 cards) (nth 1 cards)))
+        (toko-stack-test--archived-member id (nth 2 cards))
+        ;; H twice: the stack does not change.
+        (toko-toggle-archived)
+        (toko-toggle-archived)
+        (toko-stack-test--collapsed id (list (nth 0 cards) (nth 1 cards)))
+        (should-not (toko--card-node (nth 2 cards)))
+        ;; Expand with H: the archived card shows, faded.
+        (toko-stack-expand id)
+        (should (toko--archived-node-p (toko--card-node (nth 2 cards))))
+        (rary-undo)
+        (toko-stack-test--collapsed id (list (nth 0 cards) (nth 1 cards)))
+        ;; Expand without H: the archived card does not show.
+        (toko-toggle-archived)
+        (toko-stack-expand id)
+        (should-not (toko--card-node (nth 2 cards)))
+        (should (toko--card-node (nth 0 cards)))
+        (should (toko--card-node (nth 1 cards)))))))
+
+(ert-deftest toko-stack-test-archive-closed-board ()
+  "An archive and a restore while the board is closed show at the next open."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,cards ,id) (toko-stack-test--three "Three")))
+      (let ((board (buffer-local-value 'toko--board buf)))
+        (with-temp-buffer
+          (toko-library-archive (nth 1 cards)))
+        (kill-buffer buf)
+        (with-current-buffer (toko-board-buffer board)
+          (toko-stack-test--collapsed id (list (nth 0 cards) (nth 2 cards))))
+        (kill-buffer (toko-board-buffer board))
+        ;; The shown card goes to the archive while the board is closed.
+        (with-temp-buffer
+          (toko-library-archive (nth 2 cards)))
+        (with-current-buffer (toko-board-buffer board)
+          (should-not (toko-stack--row id))
+          (should (toko--card-node (nth 0 cards))))
+        (kill-buffer (toko-board-buffer board))
+        (with-temp-buffer
+          (toko-library-archive (nth 1 cards))
+          (toko-library-archive (nth 2 cards)))
+        (with-current-buffer (toko-board-buffer board)
+          (should (toko--card-node (nth 1 cards)))
+          (should (toko--card-node (nth 2 cards))))))))
+
+(ert-deftest toko-stack-test-archive-reload ()
+  "A board that loads again keeps the archived member in its stack, hidden."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,cards ,id) (toko-stack-test--three "Three")))
+      (let ((board (buffer-local-value 'toko--board buf)))
+        (with-current-buffer buf
+          (rary-select (list (rary-node-id (toko--card-node (nth 2 cards)))))
+          (toko-archive))
+        (kill-buffer buf)
+        (with-current-buffer (toko-board-buffer board)
+          (toko-stack-test--collapsed id (list (nth 0 cards) (nth 1 cards)))
+          (toko-stack-test--archived-member id (nth 2 cards)))
+        (with-temp-buffer
+          (toko-library-archive (nth 2 cards)))
+        (with-current-buffer (toko-board-buffer board)
+          (toko-stack-test--collapsed id cards))))))
+
+(ert-deftest toko-stack-test-archive-two-boards ()
+  "A member that is also on a second board: an archive from the library shows on both."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,a ,cards ,id) (toko-stack-test--three "Three")))
+      (let ((b (toko-test--open "B")))
+        (with-current-buffer b
+          (toko-place-card (nth 1 cards))
+          (toko-flush)
+          (with-temp-buffer
+            (toko-library-archive (nth 1 cards)))
+          (should-not (toko--card-node (nth 1 cards)))
+          (should-not (toko-stack-test--face)))
+        (with-current-buffer a
+          (toko-stack-test--collapsed id (list (nth 0 cards) (nth 2 cards))))
+        (with-current-buffer b
+          (with-temp-buffer
+            (toko-library-archive (nth 1 cards)))
+          (should (toko--card-node (nth 1 cards))))
+        (with-current-buffer a
+          (toko-stack-test--collapsed id cards))))))
 
 (provide 'toko-stack-test)
 ;;; toko-stack-test.el ends here

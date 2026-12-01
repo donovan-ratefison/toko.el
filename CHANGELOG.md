@@ -183,6 +183,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - The reply buffer did not line up with the column of the thread: it
   had fringes, and a rule and an empty band separated it from the
   chat.
+- An archived card of a stack still counted in its stack (issue #2):
+  the badge said "3 cards" and the list showed the card. The card now
+  stays a hidden member of the stack and does not count in the badge,
+  the list, Archive all, the shown card and Expand. An archive of the
+  shown card shows the next card. Restore and Undo bring the card back
+  at its place in the chain. Whole chain does not send an archived
+  card.
 
 ### Removed
 
