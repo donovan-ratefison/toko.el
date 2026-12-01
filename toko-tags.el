@@ -281,6 +281,9 @@ VALUE nil empties the slot."
   (or (get-buffer " *toko tag preview*")
       (with-current-buffer (get-buffer-create " *toko tag preview*")
         (rary-mode)
+        ;; The look of a toko board: the card face, no mode line.
+        (setq-local rary-text-face 'toko-card
+                    mode-line-format nil)
         (let ((rary-inhibit-undo t))
           (rary-add-node :id "sample" :x 0 :y 0 :w 260 :h 100 :title "Sample card"
                          :text "The first line of the card.\nThe second line." :format 'org))
