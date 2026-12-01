@@ -359,18 +359,34 @@ HELP is the tooltip.  FACE is the face of LABEL, by default
 (defun toko-thread--header-line (title agent &optional actions)
   "Return the header line of a thread: TITLE, AGENT, then the text actions.
 The actions are at the right side of the window.  ACTIONS is a list as
-`toko-thread--actions', the default."
-  (let ((actions (concat (mapconcat (lambda (a) (apply #'toko-thread--action a))
-                                    (or actions toko-thread--actions) (toko-thread--space 18))
-                         (toko-thread--space 20))))
-    (concat (propertize " " 'display '(space :align-to (+ left (21))))
-            (propertize title 'face '(toko-thread-title toko-thread))
-            (if agent
-                (concat (toko-thread--space 12)
-                        (propertize agent 'face (list (toko-thread--agent-face agent) 'toko-thread)))
-              "")
-            (propertize " " 'display `(space :align-to (- right (,(string-pixel-width actions)))))
-            actions)))
+`toko-thread--actions', the default.  The value is a form of
+`header-line-format': in a narrow window, the last actions that do not
+fit go (their keys stay)."
+  (let ((left (concat (propertize " " 'display '(space :align-to (+ left (21))))
+                      (propertize title 'face '(toko-thread-title toko-thread))
+                      (if agent
+                          (concat (toko-thread--space 12)
+                                  (propertize agent 'face (list (toko-thread--agent-face agent)
+                                                                'toko-thread)))
+                        ""))))
+    `(:eval (toko-thread--header-fit
+             ,left ,(+ 21 (string-pixel-width left))
+             ',(mapcar (lambda (a)
+                         (let ((s (apply #'toko-thread--action a)))
+                           (cons s (string-pixel-width s))))
+                       (or actions toko-thread--actions))))))
+
+(defun toko-thread--header-fit (left width actions)
+  "Return LEFT, then the ACTIONS that fit in the selected window, at its right.
+WIDTH is the width of LEFT in pixels.  ACTIONS is a list of (STRING .
+WIDTH), in their order."
+  (let* ((room (- (window-pixel-width) width 40))
+         (shown (cl-loop for (s . w) in actions
+                         sum (+ w 18) into used
+                         while (<= used room) collect s))
+         (text (concat (mapconcat #'identity shown (toko-thread--space 18)) (toko-thread--space 20))))
+    (concat left (propertize " " 'display `(space :align-to (- right (,(string-pixel-width text)))))
+            text)))
 
 (defconst toko-thread--agent-colors '("orange" "violet" "teal" "blue" "emerald")
   "The colors of `toko-tag-palette' that the agents get.")
@@ -392,7 +408,9 @@ WINDOW nil is the selected window.  This is in the window change
 functions of a thread buffer."
   (let* ((win (or window (selected-window)))
          (margin (max 2 (/ (- (window-total-width win) 96) 2))))
-    (unless (equal (window-margins win) (cons margin margin))
+    ;; The hook also runs for a window that now shows another buffer.
+    (unless (or (not (eq (buffer-local-value 'major-mode (window-buffer win)) 'toko-thread-mode))
+                (equal (window-margins win) (cons margin margin)))
       (set-window-margins win margin margin))))
 
 (defun toko-thread--flat-header ()

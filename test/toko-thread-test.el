@@ -367,6 +367,18 @@ A fork from the first question starts a new thread with a clear context."
         (let ((buf (toko-threads-open)))
           (should (equal (buffer-local-value 'toko-thread--root buf) q3)))))))
 
+(ert-deftest toko-thread-test-fit-other-buffer ()
+  "The margins of a thread go when its window shows another buffer."
+  (toko-thread-test--with-db
+    (let ((q1 (car (toko-thread-test--chain)))
+          (win (selected-window)))
+      (set-window-buffer win (toko-thread q1))
+      (toko-thread--fit win)
+      (should (car (window-margins win)))
+      (set-window-buffer win (get-buffer-create " *toko-thread-test*"))
+      (toko-thread--fit win)
+      (should-not (car (window-margins win))))))
+
 (ert-deftest toko-thread-test-list-header-click ()
   "A header button of the list runs its command on mouse-2 too.
 The list binds `follow-link', so a mouse-1 click on a button becomes mouse-2."
@@ -375,9 +387,9 @@ The list binds `follow-link', so a mouse-1 click on a button becomes mouse-2."
       (with-current-buffer (toko-threads)
         (should (key-binding [follow-link]))
         (should-not mode-line-format)
-        (let* ((header header-line-format)
-               (pos (string-search "Open" header))
-               (map (get-text-property pos 'keymap header))
+        (let* ((header (car (cl-find "Open" (cadr (nth 3 (cadr header-line-format))) :key #'car
+                                     :test (lambda (k s) (string-search k s)))))
+               (map (get-text-property 0 'keymap header))
                (event `(mouse-2 (,(selected-window) header-line (0 . 0) 0))))
           (should (eq (keymap-lookup map "<header-line> <mouse-1>")
                       (keymap-lookup map "<header-line> <mouse-2>")))
@@ -386,6 +398,17 @@ The list binds `follow-link', so a mouse-1 click on a button becomes mouse-2."
           (funcall (keymap-lookup map "<header-line> <mouse-2>") event)
           (should (equal toko-thread--root q1))
           (should (derived-mode-p 'toko-thread-mode)))))))
+
+(ert-deftest toko-thread-test-header-fit ()
+  "A narrow window shows the first actions of the header that fit, a wide one all."
+  (let ((actions (mapcar (lambda (s) (cons s 50)) '("A" "B" "C"))))
+    (cl-flet ((shown (width)
+                (cl-letf (((symbol-function 'window-pixel-width) (lambda (&rest _) width)))
+                  (cl-remove-if-not (lambda (s) (string-search s (toko-thread--header-fit "T" 100 actions)))
+                                    '("A" "B" "C")))))
+      (should (equal (shown 1000) '("A" "B" "C")))
+      (should (equal (shown 280) '("A" "B")))
+      (should (equal (shown 100) nil)))))
 
 (ert-deftest toko-thread-test-failed ()
   "A failed run shows its error line in the thread buffer."
