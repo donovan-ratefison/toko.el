@@ -19,7 +19,7 @@ clean-emacs = $(EMACS) -Q $(LOAD) \
   --eval "(setq inhibit-startup-screen t)" \
   --eval "(load-theme '$(1) t)" -l toko-demo -f toko-demo-frame
 
-.PHONY: test elc compile demo run check shots video gif
+.PHONY: test elc compile demo run check shots video gif install-skills
 
 test:
 	$(EMACS) -Q --batch $(LOAD) -L test $(foreach f,$(wildcard test/*-test.el),--eval "(require '$(basename $(notdir $(f))))") -f ert-run-tests-batch-and-exit
@@ -53,6 +53,16 @@ run: elc
 
 check: compile test
 	! grep -rnIP '\x{2014}' --exclude-dir=out --exclude-dir=.git .
+
+# Link each skill of skills/ in the skills folder of claude and of pi,
+# when that folder exists.  Delete a link to remove its skill.
+install-skills:
+	@for dir in $(HOME)/.claude/skills $(HOME)/.pi/agent/skills; do \
+	  [ -d $$dir ] || continue; \
+	  for skill in $(patsubst %/,%,$(wildcard $(CURDIR)/skills/*/)); do \
+	    ln -sfn $$skill $$dir/$$(basename $$skill) && echo "$$dir/$$(basename $$skill) -> $$skill"; \
+	  done; \
+	done
 
 # Screenshots and a video of the agent flow on a private X server, in out/.
 shots: elc

@@ -521,5 +521,18 @@
             (toko-card-update card :title "Answer: new title")
             (should (equal (rary-node-footer (toko--card-node card)) label))))))))
 
+(ert-deftest toko-send-test-toko-db ()
+  "The agent process gets TOKO_DB, the file of the database."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (let ((toko-agents '(("env" :kind plain :program "sh" :args ("-c" "cat >/dev/null; printf %s \"$TOKO_DB\""))))
+              (toko-agent-notify 'never))
+          (with-current-buffer buf
+            (toko-send-to-agent (rary-node q) "env")
+            (should (toko-send-test--wait-answers q 1))
+            (should (equal (plist-get (toko-card (toko-send-test--answer q)) :body)
+                           (expand-file-name "toko.db" toko-directory)))))))))
+
 (provide 'toko-send-test)
 ;;; toko-send-test.el ends here

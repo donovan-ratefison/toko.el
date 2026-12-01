@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- Agent skills: `make install-skills` links the skills of `skills/` into `~/.claude/skills` and `~/.pi/agent/skills`. The skill toko-recall lets claude and pi search the past cards (prompts, answers, notes) of the database, read only: a search, one card with its thread, and the recent cards. An agent run gets the path of the database in `TOKO_DB`.
 - The Toko look: the default look of a board, with the colors of the
   Toko app (the paper canvas, white cards and panels, zinc borders and
   text) and the stones of the logo for the arrows, the selection and

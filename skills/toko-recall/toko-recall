@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Search the cards of toko.el (prompts and answers), read only.
+# See SKILL.md in this folder.
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  toko-recall [-n N] WORDS...   Search the cards. A card must have all the words.
+                                A quoted argument is a phrase. N: 1 to 50 (default 10).
+  toko-recall --card ID         Show one card and its thread.
+  toko-recall --recent [N]      Show the N cards changed last (default 10, at most 50).
+  toko-recall -h | --help       Show this help.
+The database is $TOKO_DB, else ${XDG_DATA_HOME:-~/.local/share}/toko.el/toko.db.
+USAGE
+}
+
+die() {
+  printf 'toko-recall: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+# Return $1 when it is a number from 1 to 50.
+count() {
+  [[ $1 =~ ^[0-9]+$ ]] && (($1 >= 1 && $1 <= 50)) || die "N must be a number from 1 to 50"
+  printf '%s' "$1"
+}
+
+db=${TOKO_DB:-${XDG_DATA_HOME:-$HOME/.local/share}/toko.el/toko.db}
+
+# Run the SQL $1 on the database, read only. Each row is one text block.
+query() {
+  [[ -f $db ]] || die "no database at $db" 2
+  sqlite3 -init /dev/null -readonly -bail -noheader -list "$db" "$1"
+}
+
+# Run the SQL $1 and print its rows, or a line that says that there are none.
+rows() {
+  local out
+  out=$(query "$1")
+  printf '%s\n' "${out:-No card found.}"
+}
+
+# The SQL text of the boards of the card c, with " | board: " first.
+boards="coalesce(' | board: ' || (SELECT group_concat(b.name, ', ') FROM placements p
+  JOIN boards b ON b.id = p.board WHERE p.card = c.id), '')"
+# The SQL text of the role and the agent of the card c in a thread.
+role="coalesce((SELECT ' | ' || t.role || coalesce(' by ' || t.agent, '')
+  FROM threads t WHERE t.card = c.id), '')"
+# The SQL text of the first line of a block: ID, date, boards, role, title.
+head="c.id || ' | ' || date(c.updated, 'unixepoch') || $boards || $role || char(10)
+  || 'Title: ' || c.title || char(10)"
+
+search() {
+  local n=$1 fts="" w
+  shift
+  for w in "$@"; do
+    [[ -n $w ]] && fts+=" \"${w//\"/\"\"}\""
+  done
+  [[ -n $fts ]] || die "give at least one word"
+  fts=${fts//\'/\'\'}
+  rows "SELECT $head || replace(snippet(cards_fts, -1, '[', ']', '...', 24), char(10), ' ')
+           || char(10)
+         FROM cards_fts JOIN cards c ON c.rowid = cards_fts.rowid
+         WHERE cards_fts MATCH '${fts:1}' AND c.archived = 0
+         ORDER BY rank LIMIT $n"
+}
+
+recent() {
+  rows "SELECT $head || replace(substr(c.body, 1, 200), char(10), ' ') || char(10)
+         FROM cards c WHERE c.archived = 0 ORDER BY c.updated DESC LIMIT $1"
+}
+
+card() {
+  [[ $1 =~ ^[A-Za-z0-9_-]+$ ]] || die "not a card ID: $1"
+  local found
+  found=$(query "SELECT count(*) FROM cards WHERE id = '$1'")
+  ((found)) || die "no card $1"
+  query "SELECT $head || 'Tags: ' || trim(replace(c.tags, ':', ' ')) || char(10)
+           || iif(c.archived, 'Archived' || char(10), '') || char(10) || c.body || char(10)
+         FROM cards c WHERE c.id = '$1'"
+  # The thread: the questions and answers before the card, then the
+  # cards that come from it.
+  query "WITH RECURSIVE up(card, depth) AS (
+           SELECT parent, 1 FROM threads WHERE card = '$1' AND parent IS NOT NULL
+           UNION ALL
+           SELECT t.parent, up.depth + 1 FROM threads t JOIN up ON t.card = up.card
+           WHERE t.parent IS NOT NULL AND up.depth < 50),
+         rows(card, part, pos) AS (
+           SELECT card, 'Before', -depth FROM up
+           UNION ALL
+           SELECT card, 'After', created FROM threads WHERE parent = '$1')
+         SELECT '--- ' || r.part || ': ' || $head || char(10)
+           || substr(c.body, 1, 4000) || iif(length(c.body) > 4000, ' [cut]', '') || char(10)
+         FROM rows r JOIN cards c ON c.id = r.card ORDER BY r.part = 'After', r.pos"
+}
+
+n=10
+case ${1:-} in
+  '' | -h | --help) usage ;;
+  --card)
+    (($# == 2)) || die "use: toko-recall --card ID"
+    card "$2"
+    ;;
+  --recent)
+    (($# <= 2)) || die "use: toko-recall --recent [N]"
+    n=$(count "${2:-10}")
+    recent "$n"
+    ;;
+  -n)
+    (($# >= 3)) || die "use: toko-recall -n N WORDS..."
+    n=$(count "$2")
+    shift 2
+    search "$n" "$@"
+    ;;
+  *) search "$n" "$@" ;;
+esac

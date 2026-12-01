@@ -1089,7 +1089,11 @@ again.  Return the ID of the live node."
                                                  (session "Continues the conversation\n")
                                                  (t "New conversation\n"))
                                            'face 'shadow))))
-                   (let ((default-directory dir))
+                   ;; The skill toko-recall reads the cards in this database.
+                   (let ((default-directory dir)
+                         (process-environment
+                          (cons (concat "TOKO_DB=" (expand-file-name "toko.db" toko-directory))
+                                process-environment)))
                      (make-process :name (format "toko-%s" agent) :buffer out :stderr err
                                    :command command :connection-type 'pipe :noquery t
                                    :coding 'utf-8 :sentinel #'toko-agent--sentinel

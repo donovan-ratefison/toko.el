@@ -82,6 +82,7 @@ Emacs 32 with the canvas image type: the install script builds one.
 - [Tags](#tags)
 - [Capture](#capture)
 - [Agents](#agents)
+- [Agent skills](#agent-skills)
 - [Threads](#threads)
 - [Stacks](#stacks)
 - [History](#history)
@@ -1407,6 +1408,40 @@ These functions give a dialog all the data of a send:
 | `(toko-agent-describe-command AGENT MODEL CONTEXT CLEAR &optional CARD)` | The command line as a string, for example `claude -p --output-format stream-json --verbose --include-partial-messages --resume c3039ab9 --model opus`. |
 | `(toko-agent-list)` | The agents: `toko-agents`, then the agents of the table. |
 | `(toko-send-dialog NODE &optional LATER)` | Show the Send dialog of NODE, short or long as the last dialog of the session. With LATER, the dialog is long, the time is Pick a time... and the field Send at has the focus. |
+
+## Agent skills
+
+A skill is a folder with a `SKILL.md` file that tells claude or pi how
+to do one task. The folder `skills/` of this repository has the skills
+of toko.el.
+
+`make install-skills` links each folder of `skills/` in
+`~/.claude/skills/` and in `~/.pi/agent/skills/`, when that folder
+exists. It prints each link. A link follows the checkout: a `git pull`
+also updates the skills. To remove a skill, delete its link, for
+example `rm ~/.claude/skills/toko-recall`.
+
+### toko-recall
+
+The agent searches your past cards (prompts, answers and notes) in the
+database of toko.el. It uses the skill when you ask about earlier work,
+for example "What did we decide about the rary pin?" or "Did we
+already fix the stack bug?". The agent cites each card that it uses
+with its title, its date and its ID.
+
+The skill has the script `skills/toko-recall/toko-recall`. You can also
+run it yourself:
+
+| Command | What it shows |
+|---------|---------------|
+| `toko-recall [-n N] WORDS...` | The cards with all the words, best match first, with the matched words in `[` `]`. A quoted argument is a phrase. Default 10 cards, at most 50. Archived cards do not show. |
+| `toko-recall --card ID` | The card with its tags and its body, and its thread: the cards before it and the cards that come from it. |
+| `toko-recall --recent [N]` | The N cards that changed last (default 10). |
+
+The script reads `$TOKO_DB`, else `toko.db` in the default
+`toko-directory`. toko.el sets `TOKO_DB` for each agent that it runs.
+The script opens the database read only: it never changes your cards.
+It needs the `sqlite3` program.
 
 ## Threads
 
