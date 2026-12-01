@@ -22,7 +22,10 @@ each tool that the agent uses, and the answer comes back as a linked
 card with its model, time, tokens and cost in its footer.
 View thread shows the conversation as a chat: a reply goes to claude
 with `C-c C-c` and its answer comes into the thread. Then `K` collapses
-the chain of 4 cards into one stack with the badge "4 cards".
+the chain of 4 cards into one stack with the badge "4 cards". `C-k`
+opens the command palette: a search and `RET` show a card. `#` opens
+the tag list: a click on the tag urgent opens its panel next to its
+card, and a click on a color changes the card at once.
 
 ## What it does
 
@@ -331,7 +334,8 @@ groups, in this order:
 
 1. Actions: the commands of the board, for example New card, Send to
    agent..., Tags: colors and styles, Library, Board look, Archive.
-   The badge is the key of the command on the board.
+   The badge is the key of the command on the board, in words for a
+   modified key ("Shift Del" for `S-<delete>`).
 2. Agents: "Send to claude" sends the selected cards to that agent at
    once, with its default model. Without a selected card, the row is
    off.
@@ -340,7 +344,9 @@ groups, in this order:
 4. Cards: the cards that match the text, with the full text search of
    the library (8 cards at most). The detail is an excerpt of the
    match. `RET` on a card selects it when it is on this board ("On this
-   board"), else puts it at the center of the board.
+   board"), else puts it at the center of the board. The excerpt is
+   plain text: the marks of Markdown and Org (emphasis, code, lists,
+   check boxes, headings and links) do not show.
 
 ![The command palette with a search: actions with their keys, a board and cards with an excerpt](docs/palette.png)
 
@@ -1336,6 +1342,10 @@ agent, the number of messages of its newest branch and the date of its
 newest card. The newest thread comes first. `RET` (or a click on the
 title, or Open in the header line) opens the thread, `g` (or Refresh)
 reads the threads again.
+
+The list has the look of a thread: the title and the text actions
+Open, Refresh and Close in a flat header line, dim column names, bold
+titles and no mode line.
 
 ## Stacks
 

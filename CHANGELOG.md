@@ -61,8 +61,21 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   Auto), Emacs theme (the colors of your Emacs theme), Light and Dark.
 - `M-x toko-tag-rename` and `M-x toko-tag-delete` complete the tag
   names. The question of a delete says "1 card", not "1 cards".
-- `RARY_REF` is rary 2024039: the panel chips with a color and the
-  search field of a list.
+- `RARY_REF` is rary 249a8ee: the panel chips with a color, the
+  search field of a list, and the toast of a dark theme.
+- The list of the threads (`V`) has the flat header line of a thread
+  (Open, Refresh, Close as text actions), dim column names, bold
+  titles and no mode line.
+- The command palette shows the key of a modified command in words
+  ("Shift Del"), and the card excerpts of the palette and of the
+  library are plain text (`toko-excerpt`).
+- The library rows are a menu: the selected row has the light fill of
+  rary, without a radio mark.
+- In the dark look, a toast has a dark surface and light text.
+- In a narrow window, the header line of a thread shows the first
+  actions that fit; the other actions keep their keys.
+- All screenshots of docs/ and the GIF show the Toko look and the new
+  features. The GIF also shows the command palette and the tag panel.
 
 ### Fixed
 
@@ -78,6 +91,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Restore in the library brings back a card that you archived just
   after you put it on a board: the placement goes to the database
   before the archive.
+- A click on a header line button of a tabulated list (the scheduled
+  sends, the running sends, the history) said "<header-line> <mouse-2>
+  is undefined": the buttons now run their command on `mouse-2` too.
+- A window that showed a thread kept the margins of the thread when it
+  showed a board after it: the board was narrow.
+- The edge label "demo agent" of the demo board was cut by the review
+  card.
 
 ### Removed
 
