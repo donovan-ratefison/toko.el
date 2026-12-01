@@ -28,7 +28,9 @@ Kill the board buffers and delete the directory at the end."
           (toko--db nil)
           (toko--db-file nil)
           (toko-default-format toko-default-format)
-          (toko-appearance toko-appearance))
+          (toko-appearance toko-appearance)
+          ;; No Emacs server for the runs of the tests: see toko-api-test.el.
+          (toko-agent-board-access nil))
      (unwind-protect
          (progn ,@body)
        (dolist (b (toko--boards))

@@ -286,6 +286,7 @@ above it.
 | `a` | `toko-send-to-agent` | Show the Send dialog of the selected card, or of the selected cards (see [Send dialog](#send-dialog) and [Several cards](#several-cards)). |
 | `C-u a` | `toko-send-now` | Send the selected card at once with the last choices, without the dialog. |
 | `A` | `toko-send-later` | Send the selected card to an agent at a later time. |
+| `E` | `toko-send-each` | Send each selected card to the agent of its tag `agent-NAME` (see [Send each](#send-each)). |
 | `R` | `toko-runs` | Show the list of the running and the queued sends. |
 | `S` | `toko-scheduled` | Show the list of the scheduled sends. |
 | `h` | `toko-history` | Show the versions of the selected card: view, compare and restore (see [History](#history)). |
@@ -1004,6 +1005,30 @@ send that keeps the list of its cards, One per card is one scheduled
 send per card. Run again of a send of several cards sends the same
 cards again.
 
+### Send each
+
+Send each sends each selected card to the agent of its tag. The tag of
+an agent is `agent-` and the agent name as a tag: lower case, with `-`
+in place of a space and of the other characters that a tag cannot
+have. For example, the agent `pi` has the tag `agent-pi`, and the agent
+`My agent` has the tag `agent-my-agent`. The skill
+[toko-board](#toko-board) gives these tags to the cards of a plan.
+
+1. Select the cards, then press `E`, or use Send each in the context
+   menu (with several cards selected, or on a card with an agent tag),
+   in the More panel of a card with an agent tag, or in the command
+   palette.
+2. A card without an agent tag: toko asks one time for the agent of
+   all these cards.
+3. toko asks one time, for example "Send 3 cards: 2 to pi, 1 to
+   claude?".
+4. Each card goes in its own send (`toko-send-to-agent`, context This
+   card), in reading order: top to bottom, then left to right. The
+   queue of an agent runs its sends one at a time.
+
+A tag `agent-NAME` that names no agent is an error that names the card
+and the tag: no card goes.
+
 ### Agent definitions
 
 The option `toko-agents` is an alist `(NAME . PLIST)`. You can edit it
@@ -1070,6 +1095,28 @@ machine. toko sends the same prompt and reads the same output.
 
 The other way is the skill [toko-machines](#toko-machines): the agent
 runs on your computer and runs only its commands on the other machine.
+
+### Variables of a run
+
+An agent run on your computer gets these environment variables. An
+agent on another machine gets none of them.
+
+| Variable | Value |
+|----------|-------|
+| `TOKO_DB` | The file of the database (`toko.db` in `toko-directory`). The skill [toko-recall](#toko-recall) reads it. |
+| `TOKO_CARD` | The ID of the card of the send (the question). |
+| `TOKO_AGENT` | The name of the agent. |
+| `TOKO_AGENTS` | The names of all the agents, with `,` between them. |
+| `EMACS_SOCKET_NAME` | The socket of the server of this Emacs (`EMACS_SERVER_FILE` for a TCP server). |
+| `TOKO_EMACSCLIENT` | The `emacsclient` of this Emacs, when it is there. |
+
+The option `toko-agent-board-access` (default `t`) gives the variables
+from `TOKO_CARD` on. With them, the skill [toko-board](#toko-board)
+adds cards to the board. When this Emacs has no server, the first such
+run starts one, with the name `toko-PID` (PID is the process ID of
+Emacs): it does not stop or replace the server of another Emacs. When
+this Emacs has a server, the run uses it. With nil, toko starts no
+server and the run gets only `TOKO_DB`.
 
 ### Conversations
 
@@ -1473,6 +1520,14 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
   saved.
 - A card text can contain anything. An agent like `claude -p` can read
   and change files in its directory. Choose the directory with care.
+- An agent changes the board only through `toko-api` (the script
+  `toko-card` calls it with emacsclient): add a card under a card of an
+  open board, add an edge, list the agents. Each argument is a string
+  that toko checks. toko never reads or evaluates a text of an agent as
+  Lisp. Only an agent on your computer gets the socket of the server
+  (see [Variables of a run](#variables-of-a-run)). The socket lets
+  any program of your account run Lisp in Emacs, as for all Emacs
+  servers.
 
 ### Commands
 
@@ -1489,6 +1544,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-agent-show-details` | action bar and context menu of a live node of a run | Show the command, the directory, the conversation, the status, the error output and the output of the run. |
 | `toko-agent-stop` | context menu of a running run | Stop the run. |
 | `toko-send-later` | `A`, context menu of a card | Show the Send dialog of the selected card with the field Send at. |
+| `toko-send-each` | `E`, context menu, More panel, command palette | Send each selected card to the agent of its tag (see [Send each](#send-each)). |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
 | `toko-runs` | `R`, mode line, context menu of the background | List the running and the queued sends. |
 | `toko-tidy-chain` | `y`, context menu of a card of a chain | Put the chain of the selected card in the column layout of the answers, as one undo step. |
@@ -1564,6 +1620,36 @@ machine.
   machine, the folder, the command and the exit code of each step.
 
 The skill has no script: it needs only `hc` on your `PATH`.
+
+### toko-board
+
+The agent adds cards to your board: a plan with one card for each
+step, notes, or a card with the tag `bug` for a bug that it finds
+outside its task. It uses the skill when you ask, for example, "Make a
+plan on the board to add the export", "Split this task into steps for
+pi and claude" or "Put these notes on the board".
+
+- Each card goes under the card that you sent, with an arrow
+  labelled `plan`. The cards of one send make a row, from left to
+  right.
+- A step has the tag of its agent (`agent-pi`, `agent-claude`). Check
+  and change the cards, select them and press `E`: each card goes to
+  the agent of its tag (see [Send each](#send-each)).
+- The skill works only for an agent that toko runs on your computer,
+  with `toko-agent-board-access` on (see
+  [Variables of a run](#variables-of-a-run)).
+
+The script `skills/toko-board/toko-card`:
+
+| Command | What it does |
+|---------|--------------|
+| `toko-card add --title T [--tags a,b] [--from ID]` | Add a card with the body of the standard input, under the card ID (default `$TOKO_CARD`). Print the ID of the new card. A title has 1 to 200 characters, a body 20000 at most, 5 tags at most. |
+| `toko-card link FROM TO` | Add an arrow from the card FROM to the card TO (same open board). |
+| `toko-card agents` | Print the names of the agents, one on each line. |
+
+The script passes each value as a Lisp string to `toko-api` through
+`emacsclient`. Out of an agent run of toko, it stops with the message
+"toko-card works only in an agent run of toko.el".
 
 ## Threads
 

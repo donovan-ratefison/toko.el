@@ -311,6 +311,11 @@ nested transactions."
   "Return the list TAGS as an Org tag string \":a:b:\", or \"\"."
   (if tags (concat ":" (string-join tags ":") ":") ""))
 
+(defun toko-tag-normalize (name)
+  "Return NAME as a tag: trimmed, lower case, other characters as \"-\".
+The other characters are all but letters, digits and _@#%-."
+  (replace-regexp-in-string "[^[:alnum:]_@#%-]" "-" (downcase (string-trim name))))
+
 (defun toko-tags-list (string)
   "Return the tags of the Org tag STRING as a list."
   (split-string (or string "") ":" t))
@@ -1227,6 +1232,7 @@ The library uses it to show the new state.")
   "C-k" #'toko-palette
   "a" #'toko-send-to-agent
   "A" #'toko-send-later
+  "E" #'toko-send-each
   "R" #'toko-runs
   "S" #'toko-scheduled
   "b" #'toko-boards-panel
@@ -1595,6 +1601,8 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-agent-reply "toko-agent" (answer))
 (declare-function toko-agent-card-choices "toko-agent" (card))
 (declare-function toko-agent-card-changes "toko-agent" (card))
+(declare-function toko-agent-card-agent-tag "toko-agent" (card))
+(declare-function toko-agent-selected-cards "toko-agent" ())
 (declare-function toko-agent-choose "toko-agent" (answer n))
 (declare-function toko-agent-choices-panel "toko-agent" (answer))
 (declare-function toko-thread-children "toko-agent" (card))
@@ -1652,6 +1660,9 @@ This is in `rary-context-menu-functions' of a board of toko."
       '(menu-item "Send with the last choices" toko-send-now :keys "C-u a"))
     (define-key-after menu [toko-send-later]
       '(menu-item "Send later..." toko-send-later :keys "A"))
+    (when (or (cdr (toko-agent-selected-cards)) (toko-agent-card-agent-tag (toko--node-card node)))
+      (define-key-after menu [toko-send-each]
+        '(menu-item "Send each..." toko-send-each :keys "E")))
     (when (toko-agent-answer-p node)
       (define-key-after menu [toko-reply] '(menu-item "Reply" toko-agent-reply)))
     (when-let* ((choices (toko-agent-card-choices (toko--node-card node))))
@@ -1685,7 +1696,7 @@ This is in `rary-context-menu-functions' of a board of toko."
 (defconst toko--card-menu
   '(rary-text-follow rary-text-edit toko-choose toko-reply toko-review-changes toko-thread
     "--"
-    toko-send ("Send" toko-send-now toko-send-later)
+    toko-send ("Send" toko-send-now toko-send-later toko-send-each)
     "--"
     toko-tags color toko-format
     ("Copy" toko-copy-text toko-copy-image copy cut duplicate)
@@ -2007,6 +2018,8 @@ node ID, HINT the key of the action or nil."
           (list (list 'edit "Edit" "RET" #'rary-actions-edit)
                 (list 'send "Send to agent..." "a" (toko--on-card #'toko-send-to-agent))
                 (list 'later "Send later..." "A" (toko--on-card #'toko-send-later))
+                (and (toko-agent-card-agent-tag card)
+                     (list 'send-each "Send each..." "E" (toko--on-card #'toko-send-each)))
                 (list 'copy-text "Copy text" "w" (toko--on-card #'toko-copy-text))
                 (list 'copy-image "Copy image" "W" (toko--on-card #'toko-copy-image)
                       (not (toko-card-images node)))
@@ -2032,7 +2045,7 @@ node ID, HINT the key of the action or nil."
                       (toko--on-card #'toko-remove-from-board))))))
 
 (defconst toko--more-icons
-  '((edit . "edit") (send . "send") (later . "clock") (copy-text . "copy") (copy-image . "image")
+  '((edit . "edit") (send . "send") (later . "clock") (send-each . "send") (copy-text . "copy") (copy-image . "image")
     (duplicate . "duplicate") (color . "color") (tags . "tag") (history . "history")
     (thread . "thread") (reply . "reply") (changes . "view") (collapse . "layers") (restore . "restore")
     (archive . "archive") (remove . "delete"))
@@ -2445,6 +2458,7 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-threads "toko-thread" "Show the list of the threads of the agents." t)
 (autoload 'toko-history "toko-history" "Show the versions of a card: view, compare, restore." t)
 (autoload 'toko-review-changes "toko-history" "Show the files that the run of an answer changed." t)
+(autoload 'toko-api "toko-api" "The entry point of the agents: add and link cards.")
 (autoload 'toko-send-later "toko-queue" "Send the selected card to an agent at a later time." t)
 (autoload 'toko-scheduled "toko-queue" "Show the list of the scheduled sends." t)
 (autoload 'toko-runs "toko-queue" "Show the list of the running and the queued sends." t)
@@ -2457,6 +2471,7 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-boards-panel "toko-ui" "Show the boards panel." t)
 (autoload 'toko-look "toko-ui" "Show the look panel of the board." t)
 (autoload 'toko-send-now "toko-agent" "Send the selected card with the last choices." t)
+(autoload 'toko-send-each "toko-agent" "Send each selected card to the agent of its tag." t)
 (autoload 'toko-agent-send-button "toko-agent" "Show the Send dialog from the action bar.")
 (declare-function toko-ui-setup "toko-ui" ())
 (declare-function toko-ui-welcome "toko-ui" ())

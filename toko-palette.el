@@ -30,6 +30,7 @@
     (toko-send-to-agent "Send to agent...")
     (toko-send-now "Send with the last choices")
     (toko-send-later "Send later...")
+    (toko-send-each "Send each card to the agent of its tag...")
     (toko-set-tags "Tags of the card...")
     (toko-tags "Tags: colors and styles")
     (toko-legend "Tag legend")

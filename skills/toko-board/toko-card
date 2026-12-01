@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Add cards to the board of toko.el from an agent run.  See SKILL.md.
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  toko-card add --title TITLE [--tags a,b] [--from ID]   The body comes on stdin.
+                                Prints the ID of the new card. --from: $TOKO_CARD.
+  toko-card link FROM TO        Add an arrow from the card FROM to the card TO.
+  toko-card agents              Print the names of the agents, one on each line.
+  toko-card -h | --help         Show this help.
+USAGE
+}
+
+die() {
+  printf 'toko-card: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+# Print $1 as an Emacs Lisp string: \ becomes \\ and " becomes \".
+lisp() {
+  local s=${1//\\/\\\\}
+  printf '"%s"' "${s//\"/\\\"}"
+}
+
+# Call (toko-api ARGS...) in the Emacs of the run, and print its value.
+api() {
+  [[ -n ${TOKO_CARD:-} && -n ${EMACS_SOCKET_NAME:-${EMACS_SERVER_FILE:-}} ]] ||
+    die "toko-card works only in an agent run of toko.el" 2
+  local form="(toko-api" arg out server
+  for arg in "$@"; do
+    form+=" $(lisp "$arg")"
+  done
+  form+=")"
+  if [[ -n ${EMACS_SOCKET_NAME:-} ]]; then
+    server=--socket-name=$EMACS_SOCKET_NAME
+  else
+    server=--server-file=$EMACS_SERVER_FILE
+  fi
+  if ! out=$("${TOKO_EMACSCLIENT:-emacsclient}" "$server" --eval "$form" 2>&1); then
+    printf '%s\n' "$out" >&2
+    exit 1
+  fi
+  # The value is a Lisp string: no quotes, and \" and \\ become " and \.
+  out=${out#\"}
+  out=${out%\"}
+  printf '%s\n' "$out" | sed 's/\\\(.\)/\1/g'
+}
+
+case ${1:-} in
+  add)
+    shift
+    title='' tags='' from=${TOKO_CARD:-}
+    while (($#)); do
+      case $1 in
+        --title) title=${2-}; shift 2 || die "--title needs a value" ;;
+        --tags) tags=${2-}; shift 2 || die "--tags needs a value" ;;
+        --from) from=${2-}; shift 2 || die "--from needs a value" ;;
+        *) die "unknown option: $1" ;;
+      esac
+    done
+    [[ -n $title ]] || die "use: toko-card add --title TITLE [--tags a,b] [--from ID] < body"
+    body=''
+    [[ -t 0 ]] || body=$(cat)
+    api card-add "$from" "$title" "$body" "$tags"
+    ;;
+  link)
+    (($# == 3)) || die "use: toko-card link FROM TO"
+    api card-link "$2" "$3"
+    ;;
+  agents)
+    api agents
+    ;;
+  '' | -h | --help) usage ;;
+  *) die "unknown command: $1 (use add, link or agents)" ;;
+esac

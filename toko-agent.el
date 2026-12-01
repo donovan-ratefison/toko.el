@@ -56,6 +56,9 @@
 (declare-function toko-stack-hiding "toko-stack" (card))
 (declare-function toko-stack-chain "toko-stack" (node-id))
 (declare-function toko-stack-follow-up "toko-stack" (card parent title &optional body format))
+(declare-function server-start "server" (&optional leave-dead inhibit-prompt))
+(defvar server-process)
+(defvar server-name)
 
 (defun toko-agent--defaults ()
   "Return the agents of the PATH: claude and pi."
@@ -97,6 +100,16 @@ shell."
 (defcustom toko-agent-answer-format 'markdown
   "Format of the answer cards: `markdown' or `org'."
   :type '(choice (const markdown) (const org))
+  :group 'toko)
+
+(defcustom toko-agent-board-access t
+  "Non-nil means that an agent run on this computer can add cards to the board.
+The run gets the variables of `toko-agent--board-environment': the
+script toko-card of the skill toko-board calls `toko-api' through
+emacsclient.  When this Emacs has no server, the first such run starts
+one, with the name toko-PID.  nil: no server, and the run gets only
+TOKO_DB."
+  :type 'boolean
   :group 'toko)
 
 (defcustom toko-agent-choices-hint
@@ -782,6 +795,48 @@ first: the prompt has these cards in this order, each under the heading
        list
        "\n\n"))))
 
+(defun toko-agent-card-agent-tag (card)
+  "Return the first tag agent-NAME of CARD (an ID), or nil."
+  (cl-find-if (lambda (tag) (string-prefix-p "agent-" tag))
+              (toko-tags-list (plist-get (toko-card card) :tags))))
+
+(defun toko-send-each (nodes)
+  "Send each card of NODES to the agent of its tag agent-NAME.
+NAME is the name of an agent of `toko-agent-list', as a tag
+\(`toko-tag-normalize').  Ask one time for the agent of the cards
+without an agent tag.  A tag agent-NAME that names no agent is an
+error, and nothing goes.  Ask first, then send each card with
+`toko-send-to-agent', in the order of NODES.  Interactively, NODES are
+the selected cards in reading order (`toko-agent-selected-cards').
+Return the list of the values of the sends."
+  (interactive (list (or (toko-agent-selected-cards) (user-error "Select one or more cards"))))
+  (let* ((names (mapcar #'car (toko-agent-list)))
+         (pairs (mapcar (lambda (node)
+                          (let* ((card (toko--node-card node))
+                                 (tag (toko-agent-card-agent-tag card)))
+                            (cons node
+                                  (and tag
+                                       (or (cl-find (substring tag 6) names
+                                                    :key #'toko-tag-normalize :test #'equal)
+                                           (user-error "The card \"%s\" has the tag %s, but no agent has this name"
+                                                       (plist-get (toko-card card) :title) tag))))))
+                        nodes)))
+    (when-let* ((free (cl-remove-if #'cdr pairs)))
+      (let ((agent (completing-read
+                    (format "Agent of the %d %s without an agent tag: " (length free)
+                            (if (cdr free) "cards" "card"))
+                    names nil t nil nil
+                    (plist-get (toko-agent-send-defaults (toko--node-card (caar free))) :agent))))
+        (setq pairs (mapcar (lambda (p) (cons (car p) (or (cdr p) agent))) pairs))))
+    (let ((counts nil))
+      (pcase-dolist (`(,_ . ,agent) pairs)
+        (if-let* ((c (assoc agent counts)))
+            (cl-incf (cdr c))
+          (setq counts (append counts (list (cons agent 1))))))
+      (when (y-or-n-p (format "Send %d %s: %s? " (length pairs) (if (cdr pairs) "cards" "card")
+                              (mapconcat (lambda (c) (format "%d to %s" (cdr c) (car c))) counts ", ")))
+        (mapcar (lambda (p) (toko-send-to-agent (car p) (cdr p))) pairs)))))
+
 (defun toko-agent-selected-cards ()
   "Return the nodes of the selected cards of the board, in reading order.
 The reading order is top to bottom, then left to right.  The other
@@ -866,6 +921,33 @@ file)."
     (append (list "sh" "-c" "exec <\"$1\" && rm -f \"$1\" && shift && exec \"$@\"" "sh"
                   (file-local-name file))
             command)))
+
+(defun toko-agent--board-environment (card agent)
+  "Return the variables of a run of AGENT on CARD for the skill toko-board.
+A list of \"NAME=VALUE\": TOKO_CARD (CARD), TOKO_AGENT (AGENT),
+TOKO_AGENTS (the names of `toko-agent-list', joined with \",\"), the
+server of this Emacs (EMACS_SOCKET_NAME, or EMACS_SERVER_FILE for a TCP
+server) and TOKO_EMACSCLIENT (the emacsclient of this Emacs, when it
+is there).  When this Emacs has no server, start one with the name
+toko-PID.  nil when `toko-agent-board-access' is nil or the server
+does not start."
+  (when toko-agent-board-access
+    (require 'server)
+    (unless (process-live-p server-process)
+      (let ((server-name (format "toko-%d" (emacs-pid))))
+        (with-demoted-errors "toko: no server for the agents: %S"
+          (server-start nil t))))
+    (when-let* (((process-live-p server-process))
+                (file (process-get server-process :server-file)))
+      (let ((client (expand-file-name "emacsclient" invocation-directory)))
+        (append (list (concat "TOKO_CARD=" card)
+                      (concat "TOKO_AGENT=" agent)
+                      (concat "TOKO_AGENTS=" (mapconcat #'car (toko-agent-list) ","))
+                      (concat (if (eq (process-contact server-process :family) 'local)
+                                  "EMACS_SOCKET_NAME=" "EMACS_SERVER_FILE=")
+                              file))
+                (and (file-executable-p client)
+                     (list (concat "TOKO_EMACSCLIENT=" client))))))))
 
 (defun toko-agent--check (def &optional extra asked)
   "Check that the agent DEF (of `toko-agent--def') can run, and ask first.
@@ -1223,14 +1305,16 @@ again.  Return the ID of the live node."
                                                  (session "Continues the conversation\n")
                                                  (t "New conversation\n"))
                                            'face 'shadow))))
-                   ;; The skill toko-recall reads the cards in this database.
-                   ;; An agent on another machine (a remote DIR) cannot read it.
+                   ;; The skill toko-recall reads the cards in this database,
+                   ;; and the skill toko-board adds cards to the board.
+                   ;; An agent on another machine (a remote DIR) cannot do it.
                    (let ((default-directory dir)
                          (process-environment
                           (if (file-remote-p dir)
                               process-environment
-                            (cons (concat "TOKO_DB=" (expand-file-name "toko.db" toko-directory))
-                                  process-environment))))
+                            (append (list (concat "TOKO_DB=" (expand-file-name "toko.db" toko-directory)))
+                                    (toko-agent--board-environment card agent)
+                                    process-environment))))
                      ;; With a remote DIR, TRAMP runs the program on that machine.
                      (make-process :name (format "toko-%s" agent) :buffer out :stderr err
                                    :command (if (file-remote-p dir)

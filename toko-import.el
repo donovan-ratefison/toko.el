@@ -93,10 +93,6 @@ automatic title of a card from this line, so the card would show it twice."
       (substring text (match-end 0))
     text))
 
-(defun toko-import--tag (name)
-  "Return the Toko tag NAME as a toko tag: lower case, other characters as \"-\"."
-  (replace-regexp-in-string "[^[:alnum:]_@#%-]" "-" (downcase (string-trim name))))
-
 (defun toko-import--color (name)
   "Return the rary color of the Toko surface color NAME, or nil."
   (cdr (assoc (cdr (assoc name toko-import--colors)) rary-colors)))
@@ -359,7 +355,7 @@ list of (ID NAME) of the imported boards."
     (dolist (c (alist-get 'cards data))
       (puthash (alist-get 'id c) c cards))
     (dolist (tag (alist-get 'tags data))
-      (puthash (alist-get 'id tag) (toko-import--tag (alist-get 'name tag)) tag-names))
+      (puthash (alist-get 'id tag) (toko-tag-normalize (alist-get 'name tag)) tag-names))
     ;; The open boards write their changes first: a reload must not lose them.
     (toko--flush-all)
     (condition-case err
@@ -474,7 +470,7 @@ A tag that exists keeps its color and its style when they are set;
 else it gets the Toko values.  A Toko favorite becomes a favorite."
   (dolist (tag (sort (copy-sequence tags)
                      (lambda (a b) (< (or (alist-get 'position a) 0) (or (alist-get 'position b) 0)))))
-    (let* ((name (toko-import--tag (alist-get 'name tag)))
+    (let* ((name (toko-tag-normalize (alist-get 'name tag)))
            (color (car (assoc (alist-get 'color tag) toko-tag-palette)))
            (style (toko--style-json (toko-style-from-alist (alist-get 'style tag)))))
       (toko--tag-ensure (list name))
