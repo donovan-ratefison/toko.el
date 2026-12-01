@@ -604,7 +604,9 @@ Signal a `user-error' when DIR does not exist."
             (:items (,@(and (eq kind 'plain)
                             `((:type field :key program :label "Program" :value ,(alist-get 'program v)
                                :placeholder "A program on the PATH"
-                               :error ,(and (not (string-empty-p program)) (not (executable-find program))
+                               :error ,(and (not (string-empty-p program))
+                                             (not (toko-agent--find-program
+                                                   program (and (not (string-blank-p dir)) (string-trim dir))))
                                              (format "%s is not on the PATH" program)))))
                      (:type field :key name :label "Name" :value ,(alist-get 'name v)
                       :placeholder ,(toko-ui--agent-name kind program)

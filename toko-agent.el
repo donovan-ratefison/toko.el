@@ -70,7 +70,8 @@ The keys of PLIST:
 :program    The program.  The default is the kind name.  A `plain'
             agent needs it.
 :directory  The working directory.  The default is the agent directory
-            of the board (`toko-set-board-directory').
+            of the board (`toko-set-board-directory').  A remote name
+            (TRAMP) runs the agent on that machine.
 :args       A list of extra arguments, after the arguments of toko.
 :models     The models that a send can choose (\"--model MODEL\").
             The default for claude is opus, sonnet and haiku.
@@ -845,6 +846,27 @@ COMMAND: then ask each time."
       (user-error "The agent did not run"))
     (push (cons command dir) toko-agent--confirmed))))
 
+(defun toko-agent--find-program (program dir)
+  "Return the file of PROGRAM on the PATH of the machine of DIR, or nil.
+DIR nil or local: the PATH of Emacs.  DIR remote (TRAMP): the PATH of
+that machine."
+  (let ((default-directory (if dir (file-name-as-directory (expand-file-name dir)) default-directory)))
+    (executable-find program t)))
+
+(defun toko-agent--remote-command (command prompt)
+  "Return COMMAND for a run on the machine of `default-directory', a remote name.
+The standard input of the program is a new file of that machine with
+PROMPT.  The program opens it, and the file goes before the program
+starts.  So the program reads PROMPT to its end: TRAMP cannot close
+the input of a remote process (its terminal does not pass the end of
+file)."
+  (let ((file (with-file-modes #o600 (make-nearby-temp-file "toko-prompt-"))))
+    (let ((coding-system-for-write 'utf-8))
+      (write-region prompt nil file nil 'silent))
+    (append (list "sh" "-c" "exec <\"$1\" && rm -f \"$1\" && shift && exec \"$@\"" "sh"
+                  (file-local-name file))
+            command)))
+
 (defun toko-agent--check (def &optional extra asked)
   "Check that the agent DEF (of `toko-agent--def') can run, and ask first.
 EXTRA is the list of the extra arguments of the send.  ASKED non-nil
@@ -854,8 +876,9 @@ Return its directory, as a directory name."
         (dir (file-name-as-directory (expand-file-name (plist-get def :directory)))))
     (unless (file-directory-p dir)
       (user-error "The agent directory %s does not exist" dir))
-    (unless (executable-find program)
-      (user-error "The program %s is not on the PATH" program))
+    (unless (toko-agent--find-program program dir)
+      (user-error "The program %s is not on the PATH%s" program
+                  (if (file-remote-p dir) (concat " of " (file-remote-p dir)) "")))
     ;; The session and the model change from run to run: the question is
     ;; about the command without them.  The extra arguments make a new
     ;; command.
@@ -1037,7 +1060,11 @@ The value is a plist:
      (cl-loop for (name . _) in (toko-agent-list)
               for def = (toko-agent--def name)
               collect (list :name name :kind (plist-get def :kind)
-                            :program-found (executable-find (plist-get def :program))
+                            ;; A remote agent: no connection each time the dialog shows.
+                            ;; The send checks its program (`toko-agent--check').
+                            :program-found (if (file-remote-p (plist-get def :directory))
+                                               (plist-get def :program)
+                                             (executable-find (plist-get def :program)))
                             :directory (plist-get def :directory)
                             :models (append (plist-get def :models)
                                             (cl-remove-if (lambda (m) (member m (plist-get def :models)))
@@ -1079,7 +1106,9 @@ CARD, the send continues the current session of AGENT."
   "Add the agent NAME of KIND to the table agents.  Return NAME.
 KIND is `claude', `pi' or `plain'.  PROGRAM is the program (the
 default is the kind name; a `plain' agent needs it).  It must be on the
-PATH.  DIRECTORY is the working directory; when given, it must exist.
+PATH of the machine of DIRECTORY.  DIRECTORY is the working directory;
+when given, it must exist.  A remote DIRECTORY (TRAMP) runs the agent
+on that machine.
 ARGS and MODELS are lists of strings, as in `toko-agents'.  A name of
 `toko-agent-list' is refused.  The init file does not change."
   (when (or (not (stringp name)) (string-blank-p name))
@@ -1090,11 +1119,11 @@ ARGS and MODELS are lists of strings, as in `toko-agents'.  A name of
     (user-error "The kind of an agent is claude, pi or plain"))
   (when (and (eq kind 'plain) (not program))
     (user-error "A plain agent needs a program"))
-  (let ((file (or program (symbol-name kind))))
-    (unless (executable-find file)
-      (user-error "The program %s is not on the PATH" file)))
   (when (and directory (not (file-directory-p (expand-file-name directory))))
     (user-error "The directory %s does not exist" directory))
+  (let ((file (or program (symbol-name kind))))
+    (unless (toko-agent--find-program file directory)
+      (user-error "The program %s is not on the PATH" file)))
   (unless (cl-every #'stringp args)
     (user-error "The arguments of an agent are strings"))
   (mapc #'toko-agent--check-model models)
@@ -1195,14 +1224,22 @@ again.  Return the ID of the live node."
                                                  (t "New conversation\n"))
                                            'face 'shadow))))
                    ;; The skill toko-recall reads the cards in this database.
+                   ;; An agent on another machine (a remote DIR) cannot read it.
                    (let ((default-directory dir)
                          (process-environment
-                          (cons (concat "TOKO_DB=" (expand-file-name "toko.db" toko-directory))
-                                process-environment)))
+                          (if (file-remote-p dir)
+                              process-environment
+                            (cons (concat "TOKO_DB=" (expand-file-name "toko.db" toko-directory))
+                                  process-environment))))
+                     ;; With a remote DIR, TRAMP runs the program on that machine.
                      (make-process :name (format "toko-%s" agent) :buffer out :stderr err
-                                   :command command :connection-type 'pipe :noquery t
+                                   :command (if (file-remote-p dir)
+                                                (toko-agent--remote-command command prompt)
+                                              command)
+                                   :connection-type 'pipe :noquery t
                                    :coding 'utf-8 :sentinel #'toko-agent--sentinel
-                                   :filter (and (not plain) #'toko-agent--filter)))))
+                                   :filter (and (not plain) #'toko-agent--filter)
+                                   :file-handler t))))
            (live (toko-agent--live-node question view agent x y)))
       ;; The default sentinel of the stderr pipe writes "Process ... finished".
       (set-process-sentinel (get-buffer-process err) #'ignore)
@@ -1219,8 +1256,9 @@ again.  Return the ID of the live node."
       (process-put proc 'toko-live live)
       (process-put proc 'toko-view view)
       (process-put proc 'toko-kind kind)
-      (process-send-string proc prompt)
-      (process-send-eof proc)
+      (unless (file-remote-p dir)
+        (process-send-string proc prompt)
+        (process-send-eof proc))
       (run-hook-with-args 'toko-agent-start-functions card agent)
       (unless now
         (toko-agent--queue-changed))

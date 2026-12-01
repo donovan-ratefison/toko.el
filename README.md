@@ -1013,7 +1013,7 @@ with `M-x customize-option RET toko-agents`. The keys of PLIST:
 |-----|-------|
 | `:kind` | `claude`, `pi` or `plain`. |
 | `:program` | The program. The default is the kind name. A `plain` agent needs it. |
-| `:directory` | The working directory. The default is the agent directory of the board (`toko-set-board-directory`). |
+| `:directory` | The working directory. The default is the agent directory of the board (`toko-set-board-directory`). A TRAMP name runs the agent on that machine (see [Agents on another machine](#agents-on-another-machine)). |
 | `:args` | Extra arguments, after the arguments of toko. |
 | `:models` | The models that a send can choose: a list of strings. The default for `claude` is `("opus" "sonnet" "haiku")`; `pi` and `plain` have none. |
 
@@ -1041,6 +1041,35 @@ The command line of a run:
 
 A `plain` agent reads the card on its standard input. Its standard
 output is the answer, and it has no conversation.
+
+### Agents on another machine
+
+A `:directory` on another machine (a TRAMP name) runs the agent on that
+machine. toko sends the same prompt and reads the same output.
+
+```elisp
+(add-to-list 'toko-agents
+             '("pi-tower" :kind pi :directory "/ssh:tower:/home/donovan/dev/x"))
+```
+
+- You need SSH access to the machine without a password prompt (a key
+  or an agent), as for TRAMP.
+- The agent program must be installed on that machine, on its `PATH`,
+  and logged in there. Its sessions are on that machine: a send to
+  `pi-tower` continues the conversations of pi on tower.
+- toko looks for the program and the directory on that machine. The
+  question before the first run shows the full directory, with the
+  host.
+- toko writes the prompt to a temporary file of that machine (mode
+  600). The program reads it as its standard input, and the file goes
+  before the program starts.
+- The run gets no `TOKO_DB`: the skill
+  [toko-recall](#toko-recall) cannot read your database from there.
+- Review changes is not available: toko takes no snapshot of a remote
+  folder.
+
+The other way is the skill [toko-machines](#toko-machines): the agent
+runs on your computer and runs only its commands on the other machine.
 
 ### Conversations
 
@@ -2001,6 +2030,8 @@ A second import of the same file makes no duplicates:
   in `modus-operandi`), a board of toko takes the blue of the Toko app:
   a gray primary button looks disabled.
 - A failed run makes no answer card, so it shows no changes.
+- An agent on another machine (a remote `:directory`) has no Review
+  changes and no `TOKO_DB`.
 - Review changes compares the whole folder: when a second agent (or
   you) works in the same folder during the send, its changes are in
   the diff too.
