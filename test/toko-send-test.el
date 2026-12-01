@@ -31,9 +31,9 @@
 (ert-deftest toko-send-test-command-model ()
   "MODEL comes after the arguments of toko and before :args; a bad model is refused."
   (should (equal (toko-agent-command '(:kind claude :args ("--verbose")) "s1" nil "opus")
-                 '("-p" "--output-format" "json" "--resume" "s1" "--model" "opus" "--verbose")))
+                 '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages" "--resume" "s1" "--model" "opus" "--verbose")))
   (should (equal (toko-agent-command '(:kind claude) "s1" t "sonnet")
-                 '("-p" "--output-format" "json" "--resume" "s1" "--fork-session"
+                 '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages" "--resume" "s1" "--fork-session"
                    "--model" "sonnet")))
   (should (equal (toko-agent-command '(:kind pi :args ("--thinking" "low")) nil nil
                                      "openai/gpt-5.1:high@x")
@@ -41,7 +41,7 @@
   (should (equal (toko-agent-command '(:kind pi) "s1" t "m") '("-p" "--mode" "json" "--fork" "s1"
                                                                 "--model" "m")))
   (should (equal (toko-agent-command '(:kind plain :args ("x")) "s1" nil "opus") '("x")))
-  (should (equal (toko-agent-command '(:kind claude) nil nil nil) '("-p" "--output-format" "json")))
+  (should (equal (toko-agent-command '(:kind claude) nil nil nil) '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages")))
   (should (toko-agent-command '(:kind claude) nil nil (make-string 128 ?a)))
   (dolist (bad (list "" "-p" "--model" "a b" "a;b" "opus\n" (make-string 129 ?a) 42 'opus))
     (should-error (toko-agent-command '(:kind claude) nil nil bad) :type 'user-error)))
@@ -63,21 +63,19 @@
                          (run (gethash live toko-agent--runs)))
                     (should (equal (plist-get run :model) "sonnet"))
                     (should (eq (plist-get run :context) 'chain))
-                    (should (string-match-p "--model sonnet"
-                                            (with-current-buffer (plist-get run :view)
-                                              (buffer-string)))))
+                    (should (equal (last (plist-get run :command) 2) '("--model" "sonnet"))))
                   (should (toko-send-test--wait-answers q 1))
                   (should (equal (car (last (toko-test--log log)))
-                                 "-p --output-format json --model sonnet"))
+                                 "-p --output-format stream-json --verbose --include-partial-messages --model sonnet"))
                   ;; The command a.
                   (toko-send-to-agent (rary-node q) "fake")
                   (should (toko-send-test--wait-answers q 2))
                   (should (equal (car (last (toko-test--log log)))
-                                 "-p --output-format json --resume fake-session-1"))
+                                 "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1"))
                   ;; C-u a with "This card" and CLEAR.
                   (toko-send-to-agent (rary-node q) "fake" 'card t)
                   (should (toko-send-test--wait-answers q 3))
-                  (should (equal (car (last (toko-test--log log))) "-p --output-format json"))
+                  (should (equal (car (last (toko-test--log log))) "-p --output-format stream-json --verbose --include-partial-messages"))
                   (should (= calls 3))
                   ;; WHEN: Send later keeps the model until the send starts.
                   (let ((id (toko-send-later (rary-node q) "fake" (+ (float-time) 1) 'exchange nil
@@ -88,15 +86,15 @@
                   (should (= calls 4))
                   (should (toko-send-test--wait-answers q 4))
                   (should (equal (car (last (toko-test--log log)))
-                                 "-p --output-format json --resume fake-session-2 --model opus"))
+                                 "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-2 --model opus"))
                   ;; A queued send keeps its model.
                   (let ((q2 (toko-place-card (toko-card-create :title "Second" :body "More."))))
                     (toko-agent-send (rary-node q) "fake" :model "haiku")
                     (toko-agent-send (rary-node q2) "fake" :model "opus" :clear t)
                     (should (toko-send-test--wait-answers q2 1))
                     (should (equal (last (toko-test--log log) 2)
-                                   '("-p --output-format json --resume fake-session-2 --model haiku"
-                                     "-p --output-format json --model opus"))))
+                                   '("-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-2 --model haiku"
+                                     "-p --output-format stream-json --verbose --include-partial-messages --model opus"))))
                   (should (= calls 6))
                   ;; Run again keeps the model.
                   (let* ((live (let ((process-environment (cons "FAKE_AGENT_ERROR=No model"
@@ -106,15 +104,15 @@
                     (should (toko-test--wait
                              (lambda () (not (process-live-p (plist-get run :process))))))
                     (should (toko-test--wait
-                             (lambda () (string-prefix-p "[failed]"
+                             (lambda () (string-prefix-p "fake could not answer"
                                                          (rary-node-title (rary-node live))))))
                     (let ((again (toko-agent-run-again live)))
                       (should (= calls 8))
                       (should (equal (plist-get (gethash again toko-agent--runs) :model) "haiku"))
                       (should (toko-test--wait (lambda () (null (rary-node again)))))
                       (should (equal (last (toko-test--log log) 2)
-                                     '("-p --output-format json --model haiku"
-                                       "-p --output-format json --model haiku")))))
+                                     '("-p --output-format stream-json --verbose --include-partial-messages --model haiku"
+                                       "-p --output-format stream-json --verbose --include-partial-messages --model haiku")))))
                   ;; A bad model never runs and is not remembered.
                   (should-error (toko-agent-send (rary-node q) "fake" :model "-rf") :type 'user-error)
                   (should (equal (plist-get (toko-setting "send:fake") :model) "haiku")))
@@ -277,12 +275,12 @@
                          ("pi" :kind pi :args ("--thinking" "low"))
                          ("cat" :kind plain :program "cat" :args ("-n")))))
       (should (equal (toko-agent-describe-command "claude" "opus" 'card nil)
-                     "claude -p --output-format json --model opus"))
+                     "claude -p --output-format stream-json --verbose --include-partial-messages --model opus"))
       (toko-agent-set-session "claude" "c3039ab9")
       (should (equal (toko-agent-describe-command "claude" "opus" 'chain nil)
-                     "claude -p --output-format json --resume c3039ab9 --model opus"))
+                     "claude -p --output-format stream-json --verbose --include-partial-messages --resume c3039ab9 --model opus"))
       (should (equal (toko-agent-describe-command "claude" nil 'card t)
-                     "claude -p --output-format json"))
+                     "claude -p --output-format stream-json --verbose --include-partial-messages"))
       (toko-agent-set-session "pi" "6b1f0a52")
       (should (equal (toko-agent-describe-command "pi" "gpt-5" 'card nil)
                      "pi -p --mode json --session-id 6b1f0a52 --model gpt-5 --thinking low"))
@@ -350,6 +348,156 @@
     (toko--exec "DELETE FROM cards WHERE id = 'c1'")
     (should-not (toko--select "SELECT 1 FROM queued"))
     (should-not (toko--select "SELECT 1 FROM scheduled"))))
+
+;;; The stream, the failure, the arrival and the statistics of an answer
+
+(ert-deftest toko-send-test-stats-label ()
+  "The short text of the statistics of an answer."
+  (should (equal (toko-agent-stats-label '(:model "opus" :duration-ms 38400 :input-tokens 9800
+                                           :output-tokens 2300 :cost-usd 0.0412))
+                 "opus · 38 s · 12k tokens · $0.04"))
+  (should (equal (toko-agent-stats-label '(:duration-ms 125000 :input-tokens 1000 :output-tokens 200
+                                           :cost-usd 0.004))
+                 "2 min 5 s · 1.2k tokens · <$0.01"))
+  (should (equal (toko-agent-stats-label '(:model "m" :output-tokens 850 :cost-usd 0)) "m · 850 tokens · $0.00"))
+  (should (equal (toko-agent-stats-label '(:input-tokens 1000)) "1k tokens"))
+  (should (equal (toko-agent-stats-label '(:input-tokens 9960)) "10k tokens"))
+  (should (equal (toko-agent-stats-label nil) "")))
+
+(ert-deftest toko-send-test-stats-parse ()
+  "The statistics of the outputs of claude and pi."
+  (should (equal (toko-agent--stats 'claude (concat "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-opus-5-5\"}\n"
+                                                    toko-test--claude-output))
+                 '(:model "claude-opus-5-5" :duration-ms 2599 :input-tokens 4 :output-tokens 4
+                          :cache-tokens nil :cost-usd 0.3954572)))
+  (let ((usage (lambda (i o c) (json-serialize
+                                `(:type "message_end"
+                                  :message (:role "assistant" :model "glm" :content []
+                                            :usage (:input ,i :output ,o :cacheRead ,c :cacheWrite 1
+                                                    :cost (:total 0.5))))))))
+    (should (equal (toko-agent--stats 'pi (concat (funcall usage 10 2 3) "\n" (funcall usage 20 4 5)))
+                   '(:model "glm" :duration-ms nil :input-tokens 30 :output-tokens 6 :cache-tokens 10
+                            :cost-usd 1.0))))
+  (should (equal (toko-agent--stats 'pi toko-test--pi-output)
+                 '(:model nil :duration-ms nil :input-tokens nil :output-tokens nil :cache-tokens nil
+                          :cost-usd nil)))
+  (should-not (toko-agent--stats 'plain "text")))
+
+(ert-deftest toko-send-test-tool-lines ()
+  "A short line for each tool use of claude and pi."
+  (should (equal (toko-agent-tool-line "Read" '((file_path . "/a/b/toko-agent.el"))) "› Read toko-agent.el"))
+  (should (equal (toko-agent-tool-line "edit" '((path . "src/README.md"))) "› Edited README.md"))
+  (should (equal (toko-agent-tool-line "Bash" '((command . "make test\nmake check"))) "› Ran make test"))
+  (should (equal (toko-agent-tool-line "Grep" '((pattern . "defun"))) "› Searched defun"))
+  (should (equal (toko-agent-tool-line "mcp__x__y" '((a . "b"))) "› mcp__x__y"))
+  (should (equal (toko-agent-tool-line "Write" nil) "› Wrote"))
+  (should (equal (length (toko-agent-tool-line "Bash" `((command . ,(make-string 100 ?x))))) 66)))
+
+(ert-deftest toko-send-test-migrate-stats ()
+  "A database at version 9 gets the column threads.stats and keeps its threads."
+  (toko-test--with-db
+    (let ((db (sqlite-open (expand-file-name "toko.db" toko-directory))))
+      (dolist (steps (take 9 toko--migrations))
+        (dolist (sql steps)
+          (sqlite-execute db sql)))
+      (sqlite-execute db "PRAGMA user_version = 9")
+      (sqlite-execute db "INSERT INTO cards (id, title, created, updated) VALUES ('c1', 'Old', 1, 1)")
+      (sqlite-execute db "INSERT INTO threads (card, role, agent, created) VALUES ('c1', 'answer', 'pi', 1)")
+      (sqlite-close db))
+    (should (= (caar (toko--select "PRAGMA user_version")) (length toko--migrations)))
+    (should (equal (toko-thread-row "c1")
+                   '(:card "c1" :parent nil :role "answer" :agent "pi" :session nil :created 1.0)))
+    (should-not (toko-agent-answer-stats "c1"))))
+
+(defun toko-send-test--view (live)
+  "Return the text of the buffer of the live node LIVE, or nil."
+  (let ((view (plist-get (gethash live toko-agent--runs) :view)))
+    (and (buffer-live-p view) (with-current-buffer view (buffer-string)))))
+
+(ert-deftest toko-send-test-stream ()
+  "The live node shows the text and the tool uses as they come; the answer pops in."
+  (dolist (kind '(claude pi))
+    (toko-test--with-db
+      (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+        (toko-test--with-fake-claude
+          (let* ((toko-agents `(("fake" :kind ,kind :program ,toko-test--fake-agent)))
+                 (process-environment (cons "FAKE_AGENT_DELAY=2" process-environment))
+                 (toko-agent-notify 'never)
+                 (entered nil)
+                 (toasts nil)
+                 (rary-node-enter-functions (list (lambda (ids) (push ids entered) nil))))
+            (cl-letf (((symbol-function 'rary-show-toast)
+                       (lambda (text &rest props) (push (cons text props) toasts) t)))
+              (with-current-buffer buf
+                (let* ((live (toko-send-to-agent (rary-node q) "fake"))
+                       (proc (plist-get (gethash live toko-agent--runs) :process)))
+                  ;; The tool lines, then the text, before the end of the run.
+                  (should (toko-test--wait
+                           (lambda () (string-match-p "› Read parser\\.el\n› Ran make test\n## Plan for"
+                                                      (or (toko-send-test--view live) "")))))
+                  (should (process-live-p proc))
+                  (should-not (string-match-p "--output-format\\|Waiting\\|Reading the card\\|\"type\""
+                                              (toko-send-test--view live)))
+                  (should (string-prefix-p "[running 0:0" (rary-node-title (rary-node live))))
+                  (should (toko-test--wait (lambda () (null (rary-node live)))))
+                  (let* ((card (toko-send-test--answer q))
+                         (id (rary-node-id (toko--card-node card)))
+                         (stats (toko-agent-answer-stats card)))
+                    (should (string-match-p "Turn 1 of the conversation" (plist-get (toko-card card) :body)))
+                    ;; The answer card pops in, and a toast says that it came.
+                    (should (member (list id) entered))
+                    (should (equal (car toasts)
+                                   (list "fake answered" :action "Show" :callback
+                                         (plist-get (cdar toasts) :callback))))
+                    (rary-select nil)
+                    (funcall (plist-get (cdar toasts) :callback))
+                    (should (equal (rary-selected-nodes) (list id)))
+                    (if (eq kind 'claude)
+                        (should (equal stats '(:model "claude-fake-1" :duration-ms 38400 :input-tokens 9800
+                                                      :output-tokens 2300 :cache-tokens 41200
+                                                      :cost-usd 0.0412)))
+                      (should (equal (plist-get stats :model) "fake-pi-1"))
+                      (should (equal (plist-get stats :input-tokens) 2500))
+                      (should (> (plist-get stats :duration-ms) 0))
+                      (should (equal (toko-agent-stats-label (plist-put stats :duration-ms 2000))
+                                     "fake-pi-1 · 2 s · 3k tokens · <$0.01")))))))))))))
+
+(ert-deftest toko-send-test-failure-view ()
+  "A failure: the title, one sentence, a red tint, Run again, Show details and a toast."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (let ((process-environment (append '("FAKE_AGENT_FAIL=1" "FAKE_AGENT_DELAY=1") process-environment))
+              (toko-agent-notify 'never)
+              (toasts nil))
+          (cl-letf (((symbol-function 'rary-show-toast)
+                     (lambda (text &rest props) (push (cons text props) toasts) t)))
+            (with-current-buffer buf
+              (let* ((live (toko-agent-send (rary-node q) "fake" :model "opus"))
+                     (run (gethash live toko-agent--runs)))
+                (should (toko-test--wait (lambda () (equal (rary-node-title (rary-node live))
+                                                           "fake could not answer"))))
+                (should (equal (toko-send-test--view live)
+                               "The agent stopped with exit 3: fake-agent: the model is not available\n"))
+                (should (rary-node-color (rary-node live)))
+                (should (equal (mapcar (lambda (b) (plist-get b :key)) (toko-agent--buttons (rary-node live)))
+                               '(toko-again toko-details)))
+                (let ((menu (rary-context-menu (list 'node live) 0 0)))
+                  (should (lookup-key menu [toko-agent-details]))
+                  (should (lookup-key menu [toko-agent-again])))
+                (should (equal (caar toasts) "fake could not answer"))
+                (should (equal (plist-get (cdar toasts) :action) "Details"))
+                (save-window-excursion
+                  (funcall (plist-get (cdar toasts) :callback))
+                  (with-current-buffer "*toko run details*"
+                    (should (string-match-p "^Command: .*fake-agent\\.sh -p --output-format stream-json .*--model opus$"
+                                            (buffer-string)))
+                    (should (string-match-p "^Conversation: new$" (buffer-string)))
+                    (should (string-match-p "^Status: exit 3$" (buffer-string)))
+                    (should (string-match-p "Reading the card" (buffer-string)))
+                    (kill-buffer)))
+                (should (eq (plist-get run :process) (plist-get (gethash live toko-agent--runs) :process)))
+                (toko-agent-stop live)))))))))
 
 (provide 'toko-send-test)
 ;;; toko-send-test.el ends here

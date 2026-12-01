@@ -178,7 +178,10 @@ A link to rary.el (for example in a build directory) leads to its target."
         board INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
         agent TEXT NOT NULL, model TEXT, context TEXT NOT NULL, clear INTEGER NOT NULL,
         extra TEXT, cards TEXT, created REAL NOT NULL)"
-     "ALTER TABLE scheduled ADD COLUMN cards TEXT"))
+     "ALTER TABLE scheduled ADD COLUMN cards TEXT")
+    ;; 10: the statistics of an answer, a JSON object: model, duration,
+    ;; tokens and cost (toko-agent.el).
+    ("ALTER TABLE threads ADD COLUMN stats TEXT"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 

@@ -332,7 +332,7 @@ An empty new card goes with its last placement."
         (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
           (let ((live (toko-send-to-agent (rary-node q) "fake")))
             (should (eq (rary-node-format (rary-node live)) 'live))
-            (should (string-prefix-p "[running] fake" (rary-node-title (rary-node live))))
+            (should (equal "[running 0:00] fake · Default model" (rary-node-title (rary-node live))))
             (should (cl-find-if (lambda (e) (and (eq (rary-edge-kind e) 'flow)
                                                  (equal (rary-edge-from e) q)))
                                 (rary-node-edges live)))
@@ -376,7 +376,7 @@ An empty new card goes with its last placement."
                      (lambda () (not (process-live-p (plist-get run :process))))))
             (accept-process-output nil 0.2)
             (should (rary-node live))
-            (should (string-prefix-p "[failed, exit 3] fake" (rary-node-title (rary-node live))))
+            (should (equal "fake could not answer" (rary-node-title (rary-node live))))
             (should (string-match-p "model is not available"
                                     (with-current-buffer (plist-get run :out) (buffer-string))))
             (should-not (string-match-p "Process"
@@ -421,9 +421,9 @@ An empty new card goes with its last placement."
 
 (ert-deftest toko-test-agent-command ()
   "The arguments of claude, pi and plain agents, with and without a session."
-  (should (equal (toko-agent-command '(:kind claude) nil) '("-p" "--output-format" "json")))
+  (should (equal (toko-agent-command '(:kind claude) nil) '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages")))
   (should (equal (toko-agent-command '(:kind claude :args ("--model" "opus")) "c3039ab9")
-                 '("-p" "--output-format" "json" "--resume" "c3039ab9" "--model" "opus")))
+                 '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages" "--resume" "c3039ab9" "--model" "opus")))
   (should (equal (toko-agent-command '(:kind pi :args ("--thinking" "high")) nil)
                  '("-p" "--mode" "json" "--thinking" "high")))
   (should (equal (toko-agent-command '(:kind pi) "6b1f0a52")
@@ -512,8 +512,8 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
                  (q2 (toko-place-card (toko-card-create :title "Second card" :body "More.")))
                  (a2 (toko-test--send q2)))
             (should (equal (toko-test--log log)
-                           '("-p --output-format json"
-                             "-p --output-format json --resume fake-session-1")))
+                           '("-p --output-format stream-json --verbose --include-partial-messages"
+                             "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1")))
             (should (equal (toko-agent-session "fake") "fake-session-1"))
             (should (equal (plist-get (toko-thread-row a1) :session) "fake-session-1"))
             (should (equal (plist-get (toko-thread-row a2) :agent) "fake"))
@@ -541,8 +541,8 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
           ;; The option "Clear context first" of a send does the same.
           (toko-test--send q 'card t)
           (should (equal (toko-test--log log)
-                         '("-p --output-format json" "-p --output-format json"
-                           "-p --output-format json")))
+                         '("-p --output-format stream-json --verbose --include-partial-messages" "-p --output-format stream-json --verbose --include-partial-messages"
+                           "-p --output-format stream-json --verbose --include-partial-messages")))
           (should (equal (toko-agent-session "fake") "fake-session-3")))))))
 
 (ert-deftest toko-test-agent-reply ()
@@ -572,7 +572,7 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
               (rary-update-node reply :text "And the tests?")
               (let ((a3 (toko-test--send reply)))
                 (should (equal (car (last (toko-test--log log)))
-                               "-p --output-format json --resume fake-session-1"))
+                               "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1"))
                 (should (equal (plist-get (toko-thread-row a3) :session) "fake-session-1"))
                 (should (equal (toko-thread-chain a3)
                                (list (toko--node-card (rary-node q)) a1 rcard a3)))
@@ -635,7 +635,7 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
             (should (string-match-p "New conversation"
                                     (with-current-buffer (plist-get run :view) (buffer-string))))
             (should (toko-test--wait
-                     (lambda () (string-prefix-p "[failed] fake"
+                     (lambda () (string-prefix-p "fake could not answer"
                                                  (rary-node-title (rary-node live))))))
             (should (string-match-p "Invalid API key"
                                     (with-current-buffer (plist-get run :view) (buffer-string))))

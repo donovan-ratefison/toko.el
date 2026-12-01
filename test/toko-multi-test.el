@@ -106,7 +106,7 @@ list is (A B C)."
                                                :key (lambda (i) (plist-get i :face)))
                                       :text)
                            "## Question\nC title"))
-            (should (equal (toko-ui-test--command) (concat toko-test--fake-agent " -p --output-format json")))
+            (should (equal (toko-ui-test--command) (concat toko-test--fake-agent " -p --output-format stream-json --verbose --include-partial-messages")))
             ;; One per card: the Context row, no preview, 3 sends.
             (rary-panel--set 'cards 'each)
             (should (toko-ui-test--item 'context))

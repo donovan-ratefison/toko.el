@@ -74,8 +74,8 @@ agent waits 1 second."
            (l1 (toko-send-to-agent (rary-node q) "fake"))
            (l2 (toko-send-to-agent (rary-node q2) "fake"))
            (most 0))
-      (should (equal (toko-queue-test--title l1) "[running] fake: Refactor the parser"))
-      (should (equal (toko-queue-test--title l2) "[queued 1] fake: Second card"))
+      (should (equal (toko-queue-test--title l1) "[running 0:00] fake · Default model"))
+      (should (equal (toko-queue-test--title l2) "[queued 1] fake · Default model "))
       (should (equal (with-current-buffer (plist-get (gethash l2 toko-agent--runs) :view)
                        (buffer-string))
                      "Waiting for fake:\n1 send before this one.\n"))
@@ -96,18 +96,21 @@ agent waits 1 second."
         (should (<= (plist-get (toko-thread-row a1) :created) (plist-get (toko-thread-row a2) :created)))
         ;; The second run continues the session that the first one made.
         (should (equal (toko-test--log log)
-                       '("-p --output-format json" "-p --output-format json --resume fake-session-1")))
+                       '("-p --output-format stream-json --verbose --include-partial-messages" "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1")))
         (should (string-match-p "Turn 2 of the conversation fake-session-1"
                                 (plist-get (toko-card a2) :body))))
       (should-not toko-agent--queue))))
 
-(ert-deftest toko-queue-test-long-title ()
-  "The title of a live node has the card title, cut at 40 characters."
+(ert-deftest toko-queue-test-live-title ()
+  "The title of a live node is the agent and the model, never a \"<2>\"."
   (toko-queue-test--with-agent
     (let* ((long (toko-queue-test--card (make-string 60 ?x)))
            (l1 (toko-send-to-agent (rary-node q) "fake"))
-           (l2 (toko-send-to-agent (rary-node long) "fake")))
-      (should (equal (toko-queue-test--title l2) (concat "[queued 1] fake: " (make-string 40 ?x))))
+           (l2 (toko-agent-send (rary-node long) "fake" :model "opus"))
+           (l3 (toko-send-to-agent (rary-node long) "fake")))
+      (should (equal (toko-queue-test--title l2) "[queued 1] fake · opus"))
+      (should (equal (toko-queue-test--title l3) "[queued 2] fake · Default model "))
+      (toko-agent-stop l3)
       (toko-agent-stop l2)
       (toko-agent-stop l1))))
 
@@ -119,7 +122,7 @@ agent waits 1 second."
                  (toko-send-to-agent (rary-node q) "fake"))))
       (toko-send-to-agent (rary-node q2) "fake")
       (should (toko-test--wait (lambda () (toko-queue-test--answers q2)) 20))
-      (should (string-prefix-p "[failed, exit 3] fake" (toko-queue-test--title l1)))
+      (should (equal "fake could not answer" (toko-queue-test--title l1)))
       (should-not (toko-queue-test--answers q)))))
 
 (ert-deftest toko-queue-test-remove-queued ()
@@ -130,7 +133,7 @@ agent waits 1 second."
            (l1 (toko-send-to-agent (rary-node q) "fake"))
            (l2 (toko-send-to-agent (rary-node q2) "fake"))
            (l3 (toko-send-to-agent (rary-node q3) "fake")))
-      (should (equal (toko-queue-test--title l3) "[queued 2] fake: Third card"))
+      (should (equal (toko-queue-test--title l3) "[queued 2] fake · Default model  "))
       (should (string-match-p "2 sends before"
                               (with-current-buffer (plist-get (gethash l3 toko-agent--runs) :view)
                                 (buffer-string))))
@@ -141,7 +144,7 @@ agent waits 1 second."
       (should-not (toko-agent--buttons (rary-node l2)))
       (toko-agent-stop l2)
       (should-not (rary-node l2))
-      (should (equal (toko-queue-test--title l3) "[queued 1] fake: Third card"))
+      (should (equal (toko-queue-test--title l3) "[queued 1] fake · Default model  "))
       (should (string-match-p "1 send before"
                               (with-current-buffer (plist-get (gethash l3 toko-agent--runs) :view)
                                 (buffer-string))))
@@ -150,7 +153,7 @@ agent waits 1 second."
       (toko-agent-stop l1)
       (should-not (rary-node l3))
       (let ((live (toko-queue-test--running q3)))
-        (should (string-prefix-p "[running] fake" (toko-queue-test--title live)))
+        (should (string-prefix-p "[running 0:00] fake" (toko-queue-test--title live)))
         (toko-agent-stop live))
       (should-not toko-agent--queue)
       (should (= (length (rary-nodes)) 3)))))
@@ -175,7 +178,7 @@ agent waits 1 second."
       (should-not (process-live-p proc))
       (with-current-buffer buf-b
         (should-not (rary-node lb))
-        (should (string-prefix-p "[running] fake" (toko-queue-test--title (toko-queue-test--running qb))))
+        (should (string-prefix-p "[running 0:00] fake" (toko-queue-test--title (toko-queue-test--running qb))))
         (should (equal (mapcar (lambda (r) (plist-get r :card)) (toko-agent-runs))
                        (list (toko--node-card (rary-node qb)))))
         (should (equal (string-trim toko-queue--mode-line) "toko: 1 running"))
@@ -195,8 +198,8 @@ agent waits 1 second."
            (q2 (toko-queue-test--card "Second card"))
            (l1 (toko-send-to-agent (rary-node q) "fake"))
            (l2 (toko-send-to-agent (rary-node q2) "other")))
-      (should (string-prefix-p "[running] fake" (toko-queue-test--title l1)))
-      (should (string-prefix-p "[running] other" (toko-queue-test--title l2)))
+      (should (string-prefix-p "[running 0:00] fake" (toko-queue-test--title l1)))
+      (should (string-prefix-p "[running 0:00] other" (toko-queue-test--title l2)))
       (should (= (toko-queue-test--processes) 2))
       (should (toko-test--wait (lambda () (and (toko-queue-test--answers q) (toko-queue-test--answers q2)))
                                20)))))
@@ -336,8 +339,7 @@ agent waits 1 second."
                  (lambda (fmt &rest args) (push (apply #'format fmt args) messages))))
         (toko-send-to-agent (rary-node q) "fake")
         (should (toko-test--wait (lambda () (toko-queue-test--answers q)) 20))
-        (should (member "fake answered: Refactor the parser" messages))
-        (should (member "fake answered \"Refactor the parser\" on board A" messages))))))
+        (should (member "fake answered: Refactor the parser" messages))))))
 
 (ert-deftest toko-queue-test-runs-list ()
   "`toko-runs' lists a running and a queued send, and follows the changes."
@@ -434,7 +436,7 @@ resume, the newest first, after the queued sends came back."
             (should (equal (mapcar (lambda (r) (list (plist-get r :card) (plist-get r :queued))) runs)
                            `((,c2 nil) (,c3 1))))
             (should (equal (rary-node-title (rary-node (plist-get (nth 1 runs) :live)))
-                           "[queued 1] fake: Third card")))
+                           "[queued 1] fake · Default model")))
           (should (equal (toko-queue-test--rows) `((,c3 "fake" nil nil ,(format "[%S,%S]" c3 c4)))))
           (should (equal (string-trim toko-queue--mode-line) "toko: 1 running, 1 queued"))
           (with-current-buffer (save-window-excursion (toko-runs) (get-buffer "*toko runs*"))

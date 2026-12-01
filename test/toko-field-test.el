@@ -53,7 +53,7 @@
           (should (eq (plist-get (toko-ui-test--item 'custom-model) :history) 'toko-ui--model-history))
           (rary-panel--set 'custom-model "-bad")
           (should (equal (toko-field-test--error 'custom-model) "Not a valid model name: \"-bad\""))
-          (should (string-suffix-p "json" (toko-ui-test--command)))
+          (should (string-suffix-p "--include-partial-messages" (toko-ui-test--command)))
           (should (equal (cadr (should-error (rary-panel--press 'send) :type 'user-error))
                          "Not a valid model name: \"-bad\""))
           (should (eq rary-panel--focus 'custom-model))

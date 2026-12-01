@@ -649,7 +649,7 @@ stack node with the badge, and of MEMBERS only the shown card."
                                                  WHERE s.card = ? AND d.card = ?"
                                                 (list (car pair) (cdr pair)))))))
                     (should (equal (car (last (toko-test--log log)))
-                                   "-p --output-format json --resume fake-session-1"))
+                                   "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1"))
                     ;; A fork of the first question starts a new thread: its
                     ;; card stays out of the stack, and the stack stays.
                     (let ((members (toko-stack-members id)))

@@ -170,7 +170,7 @@ Return the card IDs in this order."
                 (should (cl-find-if (lambda (e) (and (equal (rary-edge-from e) from)
                                                      (equal (rary-edge-to e) to)))
                                     (rary-node-edges to))))))
-          (should (toko-thread-test--logged log "-p --output-format json --resume fake-session-1"))
+          (should (toko-thread-test--logged log "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1"))
           (should (toko-test--wait (lambda () (= (toko-thread-test--count thread) 6))))
           (with-current-buffer thread
             (should (equal (toko-thread-test--headings) '("You" "fake" "You" "fake" "You" "fake")))))))))
@@ -191,7 +191,7 @@ A fork from the first question starts a new thread with a clear context."
           (should (string-match-p "Fork of" (with-current-buffer "*toko reply*"
                                               (format "%s" header-line-format))))
           (toko-thread-test--compose "Another way?")
-          (should (toko-thread-test--logged log "-p --output-format json --resume fake-session-1 --fork-session"))
+          (should (toko-thread-test--logged log "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1 --fork-session"))
           (should (toko-test--wait (lambda () (= (toko-thread-test--count thread) 4))))
           (should (toko-test--wait
                    (lambda () (= (length (toko-thread-children
@@ -208,7 +208,7 @@ A fork from the first question starts a new thread with a clear context."
           (with-current-buffer thread
             (toko-thread-fork (toko--node-card (with-current-buffer buf (rary-node q)))))
           (toko-thread-test--compose "From the start")
-          (should (toko-thread-test--logged log "-p --output-format json"))
+          (should (toko-thread-test--logged log "-p --output-format stream-json --verbose --include-partial-messages"))
           (let ((new (window-buffer (selected-window))))
             (should-not (eq new thread))
             (should (eq (buffer-local-value 'major-mode new) 'toko-thread-mode))
@@ -244,11 +244,11 @@ A fork from the first question starts a new thread with a clear context."
 (ert-deftest toko-thread-test-fork-command ()
   "The fork arguments of claude and pi."
   (should (equal (toko-agent-command '(:kind claude) "s1" t)
-                 '("-p" "--output-format" "json" "--resume" "s1" "--fork-session")))
+                 '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages" "--resume" "s1" "--fork-session")))
   (should (equal (toko-agent-command '(:kind pi :args ("--thinking" "low")) "s1" t)
                  '("-p" "--mode" "json" "--fork" "s1" "--thinking" "low")))
   (should (equal (toko-agent-command '(:kind pi) "s1" nil) '("-p" "--mode" "json" "--session-id" "s1")))
-  (should (equal (toko-agent-command '(:kind claude) nil t) '("-p" "--output-format" "json")))
+  (should (equal (toko-agent-command '(:kind claude) nil t) '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages")))
   (should (equal (toko-agent-command '(:kind plain :args ("x")) "s1" t) '("x"))))
 
 (ert-deftest toko-thread-test-export-text ()

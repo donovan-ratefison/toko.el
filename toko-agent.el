@@ -47,6 +47,7 @@
 (require 'ansi-color)
 (require 'toko)
 (require 'rary-live)
+(require 'rary-fx)
 
 (declare-function toko-queue-schedule "toko-queue" (card agent time model context clear
                                                          &optional extra cards))
@@ -75,8 +76,9 @@ The keys of PLIST:
 The agents that you add in toko (`toko-agent-add') come after these
 agents: see `toko-agent-list'.
 
-claude runs as \"claude -p --output-format json\" and pi as \"pi -p
---mode json\": a send continues the conversation of the agent.  A
+claude runs as \"claude -p --output-format stream-json\" and pi as
+\"pi -p --mode json\": a send continues the conversation of the agent,
+and the live node shows the answer as it comes.  A
 `plain' program reads the card on its standard input, and its standard
 output is the answer, without a conversation.  No program runs in a
 shell."
@@ -144,9 +146,11 @@ presets."
 (defvar-local toko-agent--runs nil
   "Hash table from live node ID to the plist of its run, in a board buffer.
 Keys: :agent :kind :question (node ID) :card :process :view (the buffer
-of the live node) :out (the standard output) :err :start (the start of
-the output in :out) :session (the session that the run continues)
-:model :context :clear :extra :cards :time (the start time).  :cards
+of the live node) :out (the standard output) :err (the error output)
+:start (the start of the output in :out) :session (the session that the
+run continues) :fork (non-nil when the run forks it) :command (the
+program and its arguments) :dir :model :context :clear :extra :cards
+:time (the start time).  :cards
 is the list of the cards of a send of several cards, else nil.  A
 queued send has the keys :agent :question :card :view :model :context
 :clear :extra :cards :time (the queue time), :queued t, :place (its
@@ -277,7 +281,8 @@ non-nil continues a copy of SESSION in a new session: the original
 session does not change.  MODEL non-nil is the model of the run; an
 invalid model name is a `user-error'.  EXTRA is a list of extra
 arguments (see `toko-agent--check-extra'), presets included.
-claude: -p --output-format json [--resume SESSION [--fork-session]]
+claude: -p --output-format stream-json --verbose
+        --include-partial-messages [--resume SESSION [--fork-session]]
         [--model MODEL] EXTRA... ARGS...
 pi: -p --mode json [--session-id SESSION | --fork SESSION] [--model MODEL]
     EXTRA... ARGS...
@@ -290,7 +295,9 @@ The prompt is never an argument: it goes to the standard input."
     (if (eq kind 'plain)
         (append extra args)
       (append (list "-p")
-              (if (eq kind 'claude) '("--output-format" "json") '("--mode" "json"))
+              (if (eq kind 'claude)
+                  '("--output-format" "stream-json" "--verbose" "--include-partial-messages")
+                '("--mode" "json"))
               (and session (if (eq kind 'claude)
                                (append (list "--resume" session) (and fork '("--fork-session")))
                              (list (if fork "--fork" "--session-id") session)))
@@ -349,10 +356,7 @@ the last `message_end' of the assistant; its stopReason \"error\" or
       (_
        (let* ((session (toko-agent--session-id
                         (alist-get 'id (car (toko-agent--type "session" lines)))))
-              (msg (car (last (cl-remove-if-not
-                               (lambda (m) (and (consp m) (equal (alist-get 'role m) "assistant")))
-                               (mapcar (lambda (o) (alist-get 'message o))
-                                       (toko-agent--type "message_end" lines)))))))
+              (msg (car (last (toko-agent--pi-messages lines)))))
          (if (not msg)
              (list :text "" :session session :error nil)
            (let* ((content (alist-get 'content msg))
@@ -368,6 +372,183 @@ the last `message_end' of the assistant; its stopReason \"error\" or
                               (let ((m (alist-get 'errorMessage msg)))
                                 (if (stringp m) m (format "pi stopped: %s" stop))))))
              (list :text (if error "" reply) :session session :error error))))))))
+
+(defun toko-agent--pi-messages (objects)
+  "Return the assistant messages of the `message_end' events of pi in OBJECTS."
+  (cl-remove-if-not (lambda (m) (and (consp m) (equal (alist-get 'role m) "assistant")))
+                    (mapcar (lambda (o) (alist-get 'message o))
+                            (toko-agent--type "message_end" objects))))
+
+(defun toko-agent--sum (&rest values)
+  "Return the sum of the numbers in VALUES, or nil when there is no number."
+  (when-let* ((numbers (cl-remove-if-not #'numberp values)))
+    (apply #'+ numbers)))
+
+(defun toko-agent--stats (kind stdout)
+  "Return the statistics of a run of an agent of KIND, from its STDOUT.
+The value is a plist :model :duration-ms :input-tokens :output-tokens
+:cache-tokens :cost-usd; a value that the agent does not give is nil.
+claude: the `model' of the {\"type\":\"system\"} object, and the
+`duration_ms', `usage' and `total_cost_usd' of the last result.  pi:
+the sums of the `usage' of its assistant messages, and the model of the
+last one; pi does not give a duration.  A `plain' agent gives nothing."
+  (let ((lines (toko-agent--json-lines stdout)))
+    (pcase kind
+      ('claude
+       (let* ((result (car (last (toko-agent--type "result" lines))))
+              (usage (alist-get 'usage result)))
+         (list :model (alist-get 'model (car (toko-agent--type "system" lines)))
+               :duration-ms (toko-agent--sum (alist-get 'duration_ms result))
+               :input-tokens (toko-agent--sum (alist-get 'input_tokens usage))
+               :output-tokens (toko-agent--sum (alist-get 'output_tokens usage))
+               :cache-tokens (toko-agent--sum (alist-get 'cache_creation_input_tokens usage)
+                                              (alist-get 'cache_read_input_tokens usage))
+               :cost-usd (toko-agent--sum (alist-get 'total_cost_usd result)))))
+      ('pi
+       (let* ((messages (toko-agent--pi-messages lines))
+              (usages (mapcar (lambda (m) (alist-get 'usage m)) messages))
+              (sum (lambda (get) (apply #'toko-agent--sum (mapcar get usages)))))
+         (list :model (alist-get 'model (car (last messages)))
+               :duration-ms nil
+               :input-tokens (funcall sum (lambda (u) (alist-get 'input u)))
+               :output-tokens (funcall sum (lambda (u) (alist-get 'output u)))
+               :cache-tokens (funcall sum (lambda (u) (toko-agent--sum (alist-get 'cacheRead u)
+                                                                       (alist-get 'cacheWrite u))))
+               :cost-usd (funcall sum (lambda (u) (alist-get 'total (alist-get 'cost u)))))))
+      (_ nil))))
+
+(defun toko-agent--count (n)
+  "Return the token count N as a short text: \"850\", \"1.2k\" or \"12k\"."
+  (cond ((< n 1000) (number-to-string n))
+        ((< n 9950) (concat (string-remove-suffix ".0" (format "%.1f" (/ n 1000.0))) "k"))
+        (t (format "%dk" (round n 1000)))))
+
+(defun toko-agent-stats-label (stats)
+  "Return the short text of STATS, a plist of `toko-agent-answer-stats'.
+For example \"opus · 38 s · 12k tokens · $0.04\".  The tokens are the
+input and the output tokens.  A part without a value is left out."
+  (let ((ms (plist-get stats :duration-ms))
+        (tokens (toko-agent--sum (plist-get stats :input-tokens) (plist-get stats :output-tokens)))
+        (cost (plist-get stats :cost-usd)))
+    (string-join
+     (delq nil (list (plist-get stats :model)
+                     (and ms (let ((s (round ms 1000)))
+                               (if (< s 60) (format "%d s" s) (format "%d min %d s" (/ s 60) (% s 60)))))
+                     (and tokens (concat (toko-agent--count tokens) " tokens"))
+                     (and cost (cond ((zerop cost) "$0.00")
+                                     ((< cost 0.01) "<$0.01")
+                                     (t (format "$%.2f" cost))))))
+     " · ")))
+
+(defun toko-agent-answer-stats (card)
+  "Return the statistics of the answer CARD (an ID), or nil.
+The value is a plist with the keys :model :duration-ms :input-tokens
+:output-tokens :cache-tokens and :cost-usd.  A key without a value is
+not there."
+  (when-let* ((json (caar (toko--select "SELECT stats FROM threads WHERE card = ?" (list card)))))
+    (json-parse-string json :object-type 'plist)))
+
+;;; The stream of a run in its live node
+
+(defconst toko-agent--tools
+  '(("read" "Read" file_path path) ("edit" "Edited" file_path path) ("multiedit" "Edited" file_path)
+    ("write" "Wrote" file_path path) ("notebookedit" "Edited" notebook_path)
+    ("bash" "Ran" command) ("grep" "Searched" pattern) ("glob" "Listed" pattern)
+    ("find" "Listed" pattern) ("ls" "Listed" path) ("webfetch" "Fetched" url)
+    ("websearch" "Searched the web for" query) ("task" "Started an agent:" description)
+    ("agent" "Started an agent:" description) ("todowrite" "Updated the plan"))
+  "The tool lines of a live node: a list (TOOL VERB KEY...).
+TOOL is a tool name of claude or pi in lower case.  The line is VERB
+and the value of the first KEY of the tool input that is a string.  The
+verbs Read, Edited and Wrote show a file name without its directory.")
+
+(defun toko-agent-tool-line (name input)
+  "Return the live node line of a use of the tool NAME with INPUT, an alist.
+For example \"› Read toko-agent.el\".  A tool that is not in
+`toko-agent--tools' shows its name only."
+  (let* ((spec (assoc (downcase name) toko-agent--tools))
+         (verb (if spec (cadr spec) name))
+         (arg (cl-loop for key in (cddr spec)
+                       for value = (and (listp input) (alist-get key input))
+                       when (and (stringp value) (not (string-blank-p value))) return value)))
+    (when (and arg (member verb '("Read" "Edited" "Wrote")))
+      (setq arg (file-name-nondirectory arg)))
+    (concat "› " verb
+            (and arg (concat " " (truncate-string-to-width (car (split-string (string-trim arg) "\n"))
+                                                           60 nil nil "..."))))))
+
+(defun toko-agent--view-text (view text)
+  "Add the answer TEXT to the buffer VIEW of a live node.
+TEXT nil starts a new text block: a blank line after the text before."
+  (with-current-buffer view
+    (goto-char (point-max))
+    (cond ((stringp text) (insert text))
+          ((and (null text) (not (bolp))) (insert "\n\n")))))
+
+(defun toko-agent--view-tool (view name input)
+  "Add the line of a use of the tool NAME with INPUT to the buffer VIEW."
+  (when (stringp name)
+    (with-current-buffer view
+      (goto-char (point-max))
+      (unless (bolp) (insert "\n"))
+      (insert (propertize (concat (toko-agent-tool-line name input) "\n") 'face 'shadow)))))
+
+(defun toko-agent--show-event (view kind obj)
+  "Show the event OBJ (an alist) of a run of KIND in the buffer VIEW.
+claude: the `text_delta' of a `content_block_delta' stream event, the
+start of a text block, and the `tool_use' parts of an assistant
+message.  pi: the `text_start' and `text_delta' of a `message_update',
+and `tool_execution_start'.  Other events show nothing."
+  (let ((type (alist-get 'type obj)))
+    (pcase kind
+      ('claude
+       (pcase type
+         ("stream_event"
+          (let ((event (alist-get 'event obj)))
+            (pcase (alist-get 'type event)
+              ("content_block_start"
+               (when (equal (alist-get 'type (alist-get 'content_block event)) "text")
+                 (toko-agent--view-text view nil)))
+              ("content_block_delta"
+               (let ((delta (alist-get 'delta event)))
+                 (when (equal (alist-get 'type delta) "text_delta")
+                   (toko-agent--view-text view (alist-get 'text delta))))))))
+         ("assistant"
+          (let ((content (alist-get 'content (alist-get 'message obj))))
+            (dolist (part (and (listp content) content))
+              (when (and (consp part) (equal (alist-get 'type part) "tool_use"))
+                (toko-agent--view-tool view (alist-get 'name part) (alist-get 'input part))))))))
+      ('pi
+       (pcase type
+         ("message_update"
+          (let ((event (alist-get 'assistantMessageEvent obj)))
+            (pcase (alist-get 'type event)
+              ("text_start" (toko-agent--view-text view nil))
+              ("text_delta" (toko-agent--view-text view (alist-get 'delta event))))))
+         ("tool_execution_start"
+          (toko-agent--view-tool view (alist-get 'toolName obj) (alist-get 'args obj))))))))
+
+(defun toko-agent--filter (proc string)
+  "Add STRING to the output buffer of PROC, then show its new complete lines.
+The buffer `toko-view' of PROC (the live node) shows the events of the
+lines (`toko-agent--show-event').  The answer card comes from the whole
+output at the end, so an event that does not show loses nothing."
+  (when (buffer-live-p (process-buffer proc))
+    (with-current-buffer (process-buffer proc)
+      (save-excursion
+        (goto-char (process-mark proc))
+        (insert string)
+        (set-marker (process-mark proc) (point))
+        (let ((from (or (process-get proc 'toko-parsed) (point-min)))
+              (view (process-get proc 'toko-view)))
+          (goto-char from)
+          (while (search-forward "\n" nil t)
+            (when (buffer-live-p view)
+              (dolist (obj (toko-agent--json-lines (buffer-substring-no-properties from (point))))
+                (with-demoted-errors "toko: a stream event: %S"
+                  (toko-agent--show-event view (process-get proc 'toko-kind) obj))))
+            (setq from (point)))
+          (process-put proc 'toko-parsed from))))))
 
 ;;; Threads and sessions in the database
 
@@ -766,10 +947,11 @@ The value is a plist:
 
 (defun toko-agent-describe-command (agent model _context clear &optional card extra)
   "Return the command line of a send to AGENT, as a string.
-For example \"claude -p --output-format json --resume c3039ab9 --model
-opus\".  MODEL, CLEAR and EXTRA are the options of `toko-agent-send'.
-The context does not change the command line: the prompt goes to the
-standard input.  CARD (an ID) gives the session of a follow-up; without
+For example \"claude -p --output-format stream-json --verbose
+--include-partial-messages --resume c3039ab9 --model opus\".  MODEL,
+CLEAR and EXTRA are the options of `toko-agent-send'.  The context
+does not change the command line: the prompt goes to the standard
+input.  CARD (an ID) gives the session of a follow-up; without
 CARD, the send continues the current session of AGENT."
   (let* ((def (toko-agent--def agent))
          (session (and (not (eq (plist-get def :kind) 'plain))
@@ -839,10 +1021,6 @@ Interactively, read the agent when there are several."
   (toko-agent-set-session agent nil)
   (message "The next send to %s starts a new conversation" agent))
 
-(defun toko-agent--short (session)
-  "Return the start of the SESSION ID, for the live node."
-  (substring session 0 (min 14 (length session))))
-
 (defvar toko-agent-start-functions nil
   "Abnormal hook run when a run starts, with (QUESTION AGENT).
 QUESTION is the card ID of the question and AGENT the agent name.")
@@ -886,45 +1064,43 @@ again.  Return the ID of the live node."
       (cl-return-from toko-agent--start
         (toko-agent--enqueue question agent model context clear x y extra cards)))
     (toko-thread-add card nil "question")
-    ;; The live node shows VIEW.  A plain agent writes its answer there;
-    ;; the JSON output of claude and pi goes to a hidden buffer, and
-    ;; VIEW shows their error output as it comes.
-    (let* ((view (toko-agent--view-buffer agent card))
+    ;; The live node shows VIEW.  A plain agent writes its answer there.
+    ;; The JSON output of claude and pi goes to a hidden buffer, and the
+    ;; filter shows the text and the tool uses of its events in VIEW.
+    ;; The error output goes to a hidden buffer: see `toko-agent-show-details'.
+    (let* ((view (toko-agent--view-buffer agent model))
            (plain (eq kind 'plain))
            (out (if plain view (generate-new-buffer (format " *toko %s stdout*" agent))))
-           (err (if plain (generate-new-buffer (format " *toko %s stderr*" agent)) view))
+           (err (generate-new-buffer (format " *toko %s stderr*" agent)))
            (board (current-buffer))
-           (start (progn
-                    (with-current-buffer view
-                      (insert (propertize
-                               (concat (format "%s in %s\n" (mapconcat #'identity command " ")
-                                               (abbreviate-file-name dir))
-                                       (cond (plain "")
-                                             (fork (format "Forks conversation %s\n"
-                                                           (toko-agent--short session)))
-                                             (session (format "Continues conversation %s\n"
-                                                              (toko-agent--short session)))
-                                             (t "New conversation\n"))
-                                       "Waiting for the answer...\n")
-                               'face 'shadow)))
-                    (with-current-buffer out (point-max))))
-           (proc (let ((default-directory dir))
-                   (make-process :name (format "toko-%s" agent) :buffer out :stderr err
-                                 :command command :connection-type 'pipe :noquery t
-                                 :coding 'utf-8 :sentinel #'toko-agent--sentinel)))
+           (proc (progn
+                   (unless plain
+                     (with-current-buffer view
+                       (insert (propertize (cond (fork "Forks the conversation\n")
+                                                 (session "Continues the conversation\n")
+                                                 (t "New conversation\n"))
+                                           'face 'shadow))))
+                   (let ((default-directory dir))
+                     (make-process :name (format "toko-%s" agent) :buffer out :stderr err
+                                   :command command :connection-type 'pipe :noquery t
+                                   :coding 'utf-8 :sentinel #'toko-agent--sentinel
+                                   :filter (and (not plain) #'toko-agent--filter)))))
            (live (toko-agent--live-node question view agent x y)))
-      (with-current-buffer out
-        (set-marker (process-mark proc) start))
       ;; The default sentinel of the stderr pipe writes "Process ... finished".
       (set-process-sentinel (get-buffer-process err) #'ignore)
-      (rary-live-set-status live "running")
       (puthash live (list :agent agent :kind kind :question question :card card :process proc
-                          :view view :out out :err err :start start :session session
+                          :view view :out out :err err :start 1 :session session :fork fork
+                          :command command :dir dir
                           :model model :context context :clear clear :extra extra :cards cards
                           :time (float-time))
                (toko-agent--runs))
+      (toko-agent--show-time live (float-time))
+      (unless toko-agent--clock
+        (setq toko-agent--clock (run-with-timer 1 1 #'toko-agent--tick)))
       (process-put proc 'toko-board board)
       (process-put proc 'toko-live live)
+      (process-put proc 'toko-view view)
+      (process-put proc 'toko-kind kind)
       (process-send-string proc prompt)
       (process-send-eof proc)
       (run-hook-with-args 'toko-agent-start-functions card agent)
@@ -932,12 +1108,45 @@ again.  Return the ID of the live node."
         (toko-agent--queue-changed))
       live)))
 
-(defun toko-agent--view-buffer (agent card)
-  "Return a new buffer for the live node of a send of CARD to AGENT.
-The buffer name is the title of the node: \"AGENT: TITLE\", with the
-title of the card cut at 40 characters."
-  (generate-new-buffer (format "%s: %s" agent
-                               (truncate-string-to-width (plist-get (toko-card card) :title) 40))))
+(defun toko-agent--free-name (name)
+  "Return NAME, with spaces at its end when a buffer has this name.
+The name of the buffer of a live node is its title: the spaces do not
+show, a \"<2>\" does."
+  (while (get-buffer name)
+    (setq name (concat name " ")))
+  name)
+
+(defun toko-agent--view-buffer (agent model)
+  "Return a new buffer for the live node of a send to AGENT with MODEL.
+The buffer name is the title of the node: \"AGENT · MODEL\", or
+\"AGENT · Default model\" when MODEL is nil.  Long lines wrap."
+  (with-current-buffer (generate-new-buffer
+                        (toko-agent--free-name (format "%s · %s" agent (or model "Default model"))))
+    (visual-line-mode 1)
+    (current-buffer)))
+
+(defvar toko-agent--clock nil
+  "The timer that shows the run time in the live nodes, or nil.")
+
+(defun toko-agent--show-time (live start)
+  "Show the time since START in the status of the running LIVE node.
+A soft ring pulses on the node when the effects of rary are on."
+  (let ((s (floor (- (float-time) start))))
+    (rary-live-set-status live (format "running %d:%02d" (/ s 60) (% s 60))))
+  (when (and rary-fx (get-buffer-window (current-buffer) 'visible))
+    (rary-fx-tween (cl-list* 'node live 'ring) 0.0 0.9 'out 0.7)))
+
+(defun toko-agent--tick ()
+  "Show the run time in the live nodes of the runs on the visible boards.
+Stop `toko-agent--clock' when no send runs."
+  (let ((runs (cl-remove-if (lambda (r) (plist-get r :queued)) (toko-agent-runs))))
+    (if (not runs)
+        (setq toko-agent--clock (cancel-timer toko-agent--clock))
+      (dolist (r runs)
+        (when (get-buffer-window (plist-get r :board) 'visible)
+          (with-current-buffer (plist-get r :board)
+            (when (rary-node (plist-get r :live))
+              (toko-agent--show-time (plist-get r :live) (plist-get r :time)))))))))
 
 (defun toko-agent--live-node (question view agent x y)
   "Add the live node of a send of the node QUESTION to AGENT.  Return its ID.
@@ -1003,7 +1212,7 @@ MODEL, CONTEXT, CLEAR, EXTRA and CARDS are the options of the send (see
 and the table queued keeps it until it starts or goes.  Return the ID
 of the live node."
   (let* ((card (toko--node-card (rary-node question)))
-         (view (toko-agent--view-buffer agent card))
+         (view (toko-agent--view-buffer agent model))
          (live (toko-agent--live-node question view agent x y)))
     (toko--exec "INSERT INTO queued (card, board, agent, model, context, clear, extra, cards, created)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -1091,14 +1300,14 @@ caller starts the next send."
                       ((eq (plist-get run :process) proc)))
             (unwind-protect
                 (let* ((code (process-exit-status proc))
-                       (parsed (toko-agent-parse
-                                (plist-get run :kind)
-                                (with-current-buffer (plist-get run :out)
-                                  (buffer-substring-no-properties (plist-get run :start)
-                                                                  (point-max))))))
+                       (stdout (with-current-buffer (plist-get run :out)
+                                 (buffer-substring-no-properties (plist-get run :start)
+                                                                 (point-max))))
+                       (parsed (toko-agent-parse (plist-get run :kind) stdout)))
                   (if (and (eq (process-status proc) 'exit) (zerop code)
                            (not (plist-get parsed :error)))
-                      (toko-agent--answer live run parsed)
+                      (toko-agent--answer live run parsed
+                                          (toko-agent--stats (plist-get run :kind) stdout))
                     (toko-agent--fail live run code (plist-get parsed :error))))
               (toko-agent--queue-changed))))))))
 
@@ -1115,11 +1324,39 @@ A queued send also leaves the table queued."
       (let ((kill-buffer-query-functions nil))
         (kill-buffer buf)))))
 
-(defun toko-agent--answer (live run parsed)
+(defun toko-agent--enter (node edges)
+  "Show the new NODE and EDGES with the enter effects of rary.
+The node pops in (`rary-node-enter-functions'), else it fades in, and
+each edge draws itself from its source when `rary-fx' is on."
+  (unless (run-hook-with-args-until-success 'rary-node-enter-functions (list node))
+    (rary-fade-node node 0.0 1.0))
+  (when rary-fx
+    (dolist (edge edges)
+      (rary-fx-tween (cl-list* 'edge edge 'length) 1.0 (alist-get 'draw-edge rary-fx-durations)
+                     'out 0.0))))
+
+(defun toko-agent--save-stats (card run stats)
+  "Save STATS of RUN, a plist of `toko-agent--stats', for the answer CARD.
+The model of the send wins over the model of the output.  Without a
+duration in STATS, the duration is the time since the start of RUN."
+  (setq stats (plist-put (plist-put (copy-sequence stats)
+                                    :model (or (plist-get run :model) (plist-get stats :model)))
+                         :duration-ms (or (plist-get stats :duration-ms)
+                                          (round (* 1000 (- (float-time) (plist-get run :time)))))))
+  (toko--exec "UPDATE threads SET stats = ? WHERE card = ?"
+              (list (json-serialize (cl-loop for (key value) on stats by #'cddr
+                                             when value append (list key value)))
+                    card)))
+
+(defun toko-agent--answer (live run parsed &optional stats)
   "Make the answer card of RUN in place of the LIVE node.  Return its node ID.
-PARSED is the value of `toko-agent-parse' for the output of the run.
+PARSED is the value of `toko-agent-parse' for the output of the run,
+and STATS the value of `toko-agent--stats': see
+`toko-agent-answer-stats'.
 The answer follows the question in its thread, with the session of the
-run.  A new session becomes the current session of the agent."
+run.  A new session becomes the current session of the agent.  The
+card pops in, and on a visible board a toast says that the answer
+came; else a message says it."
   (let* ((text (string-trim (ansi-color-filter-apply (plist-get parsed :text))))
          (agent (plist-get run :agent))
          (session (or (plist-get parsed :session) (plist-get run :session)))
@@ -1132,6 +1369,7 @@ run.  A new session becomes the current session of the agent."
          (rary-inhibit-undo t)
          id)
     (toko-thread-add card (plist-get run :card) "answer" agent session)
+    (toko-agent--save-stats card run stats)
     (when (plist-get parsed :session)
       (toko-agent-set-session agent (plist-get parsed :session)))
     (remhash live (toko-agent--runs))
@@ -1147,51 +1385,101 @@ run.  A new session becomes the current session of the agent."
       (apply #'rary-move-node id (toko-free-spot (rary-node-x n) (rary-node-y n)
                                                  (rary-node-w n) (rary-node-h n) live)))
     (rary-delete-node live)
-    (when (rary-node question)
-      (rary-add-edge question id :label agent))
-    ;; A send of several cards: an edge from each other card.  A card
-    ;; that a stack hides gets it too: the stack shows it.
-    (when-let* ((others (cl-remove-if-not (lambda (c) (or (toko--card-node c) (toko-stack-hiding c)))
-                                          (cdr (plist-get run :cards)))))
-      (toko-stack-send-from others (lambda (nodes)
-                                     (dolist (n nodes)
-                                       (rary-add-edge n id)))))
+    (let ((edges (and (rary-node question) (list (rary-add-edge question id :label agent)))))
+      ;; A send of several cards: an edge from each other card.  A card
+      ;; that a stack hides gets it too: the stack shows it.
+      (when-let* ((others (cl-remove-if-not (lambda (c) (or (toko--card-node c) (toko-stack-hiding c)))
+                                            (cdr (plist-get run :cards)))))
+        (toko-stack-send-from others (lambda (nodes)
+                                       (dolist (n nodes)
+                                         (push (rary-add-edge n id) edges)))))
+      (toko-agent--enter id edges))
     (toko-agent--kill run)
     (toko-flush)
     (when (get-buffer-window (current-buffer))
       (rary-reveal-node id))
     (run-hooks 'toko-cards-changed-hook)
     (run-hook-with-args 'toko-agent-answer-functions (plist-get run :card) card)
-    (message "%s answered \"%s\" on board %s" agent (plist-get qcard :title)
-             (toko-board-name toko--board))
+    (if (get-buffer-window (current-buffer) 'visible)
+        (rary-show-toast (format "%s answered" agent) :action "Show"
+                         :callback (lambda ()
+                                     (when (rary-node id)
+                                       (rary-select (list id))
+                                       (rary-reveal-node id))))
+      (message "%s answered \"%s\" on board %s" agent (plist-get qcard :title)
+               (toko-board-name toko--board)))
     id))
 
 (defun toko-agent--fail (live run code error)
   "Show the failure of RUN in the LIVE node.
 CODE is the exit code of the program.  ERROR is the error text of its
-output, or nil."
+output, or nil.  The title of the node becomes \"AGENT could not
+answer\", its body one sentence: ERROR, else the exit code and the last
+line of the error output.  The node gets a red tint.  On a visible
+board a toast offers the details (`toko-agent-show-details'); else a
+message says it."
   (let* ((view (plist-get run :view))
          (err (plist-get run :err))
          (errproc (get-buffer-process err))
-         (status (if (zerop code) "failed" (format "failed, exit %s" code))))
-    (when (process-live-p errproc)
-      (accept-process-output errproc 0.1))
+         (agent (plist-get run :agent))
+         (title (format "%s could not answer" agent))
+         (line (progn
+                 (when (process-live-p errproc)
+                   (accept-process-output errproc 0.1))
+                 (and (buffer-live-p err)
+                      (car (last (split-string (with-current-buffer err (buffer-string)) "\n" t
+                                               "[ \t\r]+"))))))
+         (sentence (or error (concat (format "The agent stopped with exit %s" code)
+                                     (if line (concat ": " line) ".")))))
     (when (buffer-live-p view)
       (with-current-buffer view
-        (goto-char (point-max))
-        (when (and (buffer-live-p err) (not (eq err view)))
-          (insert (with-current-buffer err (buffer-string))))
-        (insert (propertize (concat "\n" (and error (concat error "\n"))
-                                    (format "[%s] Right click > Run again.\n" status))
-                            'face 'error))))
+        (erase-buffer)
+        (insert sentence "\n")
+        (rename-buffer (toko-agent--free-name title))))
     (when (rary-node live)
-      (rary-live-set-status live status)
-      (dolist (edge (rary-node-edges live))
-        (let ((rary-inhibit-undo t))
+      (let ((rary-inhibit-undo t))
+        (rary-update-node live :color (cdr (assoc "Red" rary-colors)))
+        (rary-live-set-status live nil)
+        (dolist (edge (rary-node-edges live))
           (rary-update-edge (rary-edge-id edge) :kind 'dashed))))
-    (run-hook-with-args 'toko-agent-fail-functions (plist-get run :card) (plist-get run :agent)
+    (run-hook-with-args 'toko-agent-fail-functions (plist-get run :card) agent
                         (or error (format "exit %s" code)))
-    (message "%s failed: %s" (plist-get run :agent) (or error (format "exit %s" code)))))
+    (if (and (rary-node live) (get-buffer-window (current-buffer) 'visible))
+        (rary-show-toast title :action "Details"
+                         :callback (lambda () (when (gethash live (toko-agent--runs))
+                                                (toko-agent-show-details live))))
+      (message "%s failed: %s" agent (or error (format "exit %s" code))))))
+
+(defun toko-agent-show-details (live)
+  "Show the details of the run of the LIVE node in a buffer.
+The buffer has the command, the directory, the conversation, the error
+output and the output of the agent (the JSON lines of claude and pi)."
+  (interactive (list (car (rary-selected-nodes))))
+  (let ((run (or (gethash live (toko-agent--runs)) (user-error "Not an agent run")))
+        (text (lambda (buf) (if (buffer-live-p buf) (with-current-buffer buf (buffer-string)) ""))))
+    (when (plist-get run :queued)
+      (user-error "The send waits in the queue: it has no details yet"))
+    (with-current-buffer (get-buffer-create "*toko run details*")
+      (let ((inhibit-read-only t)
+            (session (plist-get run :session)))
+        (erase-buffer)
+        (insert (format "Command: %s\nDirectory: %s\nConversation: %s\nStatus: %s\n\n"
+                        (mapconcat #'shell-quote-argument (plist-get run :command) " ")
+                        (abbreviate-file-name (plist-get run :dir))
+                        (cond ((eq (plist-get run :kind) 'plain) "none")
+                              ((plist-get run :fork) (format "forks %s" session))
+                              (session (format "continues %s" session))
+                              (t "new"))
+                        (let ((proc (plist-get run :process)))
+                          (if (process-live-p proc) "running"
+                            (format "%s %s" (process-status proc) (process-exit-status proc)))))
+                (propertize "Error output\n" 'face 'bold)
+                (funcall text (plist-get run :err))
+                (propertize "\nOutput\n" 'face 'bold)
+                (funcall text (plist-get run :out))))
+      (special-mode)
+      (goto-char (point-min))
+      (pop-to-buffer (current-buffer)))))
 
 (defun toko-agent-run-again (live)
   "Run the agent of the LIVE node again, at the same place, with the same options."
@@ -1305,12 +1593,16 @@ Then the next queued sends of the other boards start.  This is in
 (add-hook 'kill-buffer-hook #'toko-agent--board-killed)
 
 (defun toko-agent--context-menu (menu hit _x _y)
-  "Add Run again and Stop to the context MENU of an agent live node HIT.
+  "Add the items of an agent live node HIT to the context MENU.
+The items are Run again or Stop, and Show details.
 On the background of a board, add Clear agent context.
 This is in `rary-context-menu-functions'."
   (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
               (toko-agent--runs)
               (run (gethash id toko-agent--runs)))
+    (unless (plist-get run :queued)
+      (define-key menu [toko-agent-details]
+        `(menu-item "Show details" ,(lambda () (interactive) (toko-agent-show-details id)))))
     (cond ((plist-get run :queued)
            (define-key menu [toko-agent-stop]
              `(menu-item "Remove from the queue" ,(lambda () (interactive) (toko-agent-stop id)))))
@@ -1334,14 +1626,17 @@ This is in `rary-context-menu-functions'."
   "Icon of the Run again button.")
 
 (defun toko-agent--buttons (node)
-  "Return the Run again button for a failed agent live NODE.
-This is in `rary-node-actions-functions'."
+  "Return the buttons of an agent live NODE that does not wait in the queue.
+A failed run gets Run again and Show details, a running one Show
+details.  This is in `rary-node-actions-functions'."
   (when-let* ((toko-agent--runs)
               (run (gethash (rary-node-id node) toko-agent--runs))
-              ((not (plist-get run :queued)))
-              ((not (process-live-p (plist-get run :process)))))
-    (list (list :key 'toko-again :icon toko-agent--restart-icon :tip "Run again"
-                :run #'toko-agent-run-again))))
+              ((not (plist-get run :queued))))
+    (append (unless (process-live-p (plist-get run :process))
+              (list (list :key 'toko-again :icon toko-agent--restart-icon :tip "Run again"
+                          :run #'toko-agent-run-again)))
+            (list (list :key 'toko-details :icon (toko--icon "list") :tip "Show details"
+                        :run #'toko-agent-show-details)))))
 
 (add-hook 'rary-node-actions-functions #'toko-agent--buttons)
 

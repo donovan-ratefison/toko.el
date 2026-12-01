@@ -81,7 +81,7 @@
           (should (equal (toko-ui-test--labels 'model) '("Default model" "opus" "sonnet" "haiku" "Custom...")))
           (should (equal (toko-ui-test--labels 'context) '("This card" "Last exchange" "Whole chain")))
           (should (plist-get (nth 1 (plist-get (toko-ui-test--item 'context) :options)) :disabled))
-          (should (equal (toko-ui-test--command) (concat toko-test--fake-agent " -p --output-format json")))
+          (should (equal (toko-ui-test--command) (concat toko-test--fake-agent " -p --output-format stream-json --verbose --include-partial-messages")))
           (should (equal (toko-ui-test--button 'send) "Send"))
           ;; A change of agent changes the model chips.
           (rary-panel--set 'agent "fake-pi")
@@ -105,7 +105,7 @@
           (rary-panel-accept)
           (should-not (rary-panel))
           (should (toko-send-test--wait-answers q 1))
-          (should (equal (car (last (toko-test--log log))) "-p --output-format json --model sonnet"))
+          (should (equal (car (last (toko-test--log log))) "-p --output-format stream-json --verbose --include-partial-messages --model sonnet"))
           ;; The next dialog starts with sonnet.
           (rary-select (list q))
           (call-interactively #'toko-send-to-agent)

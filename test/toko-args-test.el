@@ -35,10 +35,10 @@
   "EXTRA comes after --model and before the :args of the agent; bad arguments are refused."
   (should (equal (toko-agent-command '(:kind claude :args ("--verbose")) "s1" nil "opus"
                                      '("--dangerously-skip-permissions" "--add-dir" "/tmp/a b"))
-                 '("-p" "--output-format" "json" "--resume" "s1" "--model" "opus"
+                 '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages" "--resume" "s1" "--model" "opus"
                    "--dangerously-skip-permissions" "--add-dir" "/tmp/a b" "--verbose")))
   (should (equal (toko-agent-command '(:kind claude) "s1" t nil '("--effort" "high"))
-                 '("-p" "--output-format" "json" "--resume" "s1" "--fork-session"
+                 '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages" "--resume" "s1" "--fork-session"
                    "--effort" "high")))
   (should (equal (toko-agent-command '(:kind pi :args ("--thinking" "low")) "s2" nil "gpt-5"
                                      '("--tools" "read,grep,find,ls" "--approve"))
@@ -49,7 +49,7 @@
   (should (equal (toko-agent-command '(:kind plain :args ("-n")) nil nil nil '("-b"))
                  '("-b" "-n")))
   ;; No extra: the command of before.
-  (should (equal (toko-agent-command '(:kind claude) nil nil nil nil) '("-p" "--output-format" "json")))
+  (should (equal (toko-agent-command '(:kind claude) nil nil nil nil) '("-p" "--output-format" "stream-json" "--verbose" "--include-partial-messages")))
   ;; The options of toko, also as OPTION=VALUE, an empty argument and a newline.
   (dolist (case '((("--model" "opus") . "toko sets --model itself: use the Model choice")
                   (("--model=opus") . "toko sets --model itself: use the Model choice")
@@ -122,11 +122,11 @@
             ;; Plan: no caution, one --permission-mode.
             (rary-panel--set 'group:Permissions "Plan")
             (should-not (toko-args-test--caution))
-            (should (string-suffix-p "json --permission-mode plan" (toko-ui-test--command)))
+            (should (string-suffix-p "--include-partial-messages --permission-mode plan" (toko-ui-test--command)))
             (rary-panel--set 'group:Permissions "Accept edits")
-            (should (string-suffix-p "json --permission-mode acceptEdits" (toko-ui-test--command)))
+            (should (string-suffix-p "--include-partial-messages --permission-mode acceptEdits" (toko-ui-test--command)))
             (rary-panel--set 'group:Permissions "Ask")
-            (should (string-suffix-p "json" (toko-ui-test--command)))
+            (should (string-suffix-p "--include-partial-messages" (toko-ui-test--command)))
             (should (equal (toko-ui-test--value 'extra) ""))
             (should (equal (plist-get (toko-ui-test--item 'extra) :placeholder) "--flag value"))
             ;; pi: its presets; plain: no preset, but Extra arguments.
@@ -153,12 +153,12 @@
                 (ert-simulate-keys (kbd "- x SPC \" / t m p / m y SPC d i r \" RET")
                   (rary-panel-edit 'extra)))
               (should (equal (car commands)
-                             (concat toko-test--fake-agent " -p --output-format json"
+                             (concat toko-test--fake-agent " -p --output-format stream-json --verbose --include-partial-messages"
                                      " --dangerously-skip-permissions -x "
                                      (shell-quote-argument "/tmp/my dir"))))
               ;; One command per key; an open quote leaves the arguments out.
               (should (= (length commands) 16))
-              (should (member (concat toko-test--fake-agent " -p --output-format json"
+              (should (member (concat toko-test--fake-agent " -p --output-format stream-json --verbose --include-partial-messages"
                                       " --dangerously-skip-permissions")
                               commands)))
             (should (equal (car toko-ui--extra-history) "-x \"/tmp/my dir\""))
@@ -172,7 +172,7 @@
                            "Refactor the parser\nSplit it."))
             ;; The preview: the presets, then the extra arguments, at their place.
             (should (equal (toko-ui-test--command)
-                           (concat toko-test--fake-agent " -p --output-format json"
+                           (concat toko-test--fake-agent " -p --output-format stream-json --verbose --include-partial-messages"
                                    " --dangerously-skip-permissions --add-dir "
                                    (shell-quote-argument "/tmp/my dir") " --effort high")))
             ;; Refused arguments show why under the field, and Send refuses them.
@@ -184,7 +184,7 @@
                             ("--add-dir \"/tmp" . "A quote is not closed")))
               (rary-panel--set 'extra (car case))
               (should (equal (plist-get (toko-ui-test--item 'extra) :error) (cdr case)))
-              (should (string-suffix-p "json --dangerously-skip-permissions" (toko-ui-test--command))))
+              (should (string-suffix-p "--include-partial-messages --dangerously-skip-permissions" (toko-ui-test--command))))
             (should (equal (cadr (should-error (rary-panel--press 'send) :type 'user-error))
                            "A quote is not closed"))
             (should (eq rary-panel--focus 'extra))
@@ -192,7 +192,7 @@
             (should-not (toko-agent-runs))
             ;; Empty: no extra arguments.
             (rary-panel--set 'extra "")
-            (should (string-suffix-p "json --dangerously-skip-permissions" (toko-ui-test--command)))
+            (should (string-suffix-p "--include-partial-messages --dangerously-skip-permissions" (toko-ui-test--command)))
             (rary-panel--set 'extra "--add-dir /tmp")
             ;; A change of an other value keeps the arguments.
             (rary-panel--set 'model "opus")
@@ -204,7 +204,7 @@
               (should (= asks 1)))
             (should (toko-send-test--wait-answers q 1))
             (should (equal (car (last (toko-test--log log)))
-                           "-p --output-format json --dangerously-skip-permissions --add-dir /tmp"))
+                           "-p --output-format stream-json --verbose --include-partial-messages --dangerously-skip-permissions --add-dir /tmp"))
             (should (equal (toko-setting "send:fake")
                            '(:model nil :context "card" :clear nil :flags ("Skip all")
                                     :extra ("--add-dir" "/tmp"))))
@@ -231,7 +231,7 @@
             (should-not (rary-panel))
             (should (toko-send-test--wait-answers q 2))
             (should (equal (car (last (toko-test--log log)))
-                           (concat "-p --output-format json --resume fake-session-1"
+                           (concat "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1"
                                    " --dangerously-skip-permissions --add-dir /tmp")))))))))
 
 (ert-deftest toko-args-test-runs ()
@@ -241,24 +241,23 @@
     (let* ((live (toko-agent-send (rary-node q) "fake" :extra '("--effort" "high")))
            (run (gethash live toko-agent--runs)))
       (should (equal (plist-get run :extra) '("--effort" "high")))
-      (should (string-match-p "json --effort high in "
-                              (with-current-buffer (plist-get run :view) (buffer-string))))
+      (should (equal (last (plist-get run :command) 2) '("--effort" "high")))
       (with-current-buffer (save-window-excursion (toko-runs) (get-buffer "*toko runs*"))
         (should (equal (aref (cadr (car tabulated-list-entries)) 4) "--effort high")))
       (should (toko-test--wait (lambda () (toko-queue-test--answers q)) 20))
-      (should (equal (car (last (toko-test--log log))) "-p --output-format json --effort high")))
+      (should (equal (car (last (toko-test--log log))) "-p --output-format stream-json --verbose --include-partial-messages --effort high")))
     ;; Run again keeps them.
     (let* ((live (let ((process-environment (cons "FAKE_AGENT_ERROR=No" process-environment)))
                    (toko-agent-send (rary-node q) "fake" :clear t :extra '("--add-dir" "/tmp/a b"))))
            (run (gethash live toko-agent--runs)))
       (should (toko-test--wait (lambda () (not (process-live-p (plist-get run :process))))))
-      (should (toko-test--wait (lambda () (string-prefix-p "[failed]" (toko-queue-test--title live)))))
+      (should (toko-test--wait (lambda () (string-prefix-p "fake could not answer" (toko-queue-test--title live)))))
       (let ((again (toko-agent-run-again live)))
         (should (equal (plist-get (gethash again toko-agent--runs) :extra) '("--add-dir" "/tmp/a b")))
         (should (toko-test--wait (lambda () (null (rary-node again))) 20))
         (should (equal (last (toko-test--log log) 2)
-                       '("-p --output-format json --add-dir /tmp/a b"
-                         "-p --output-format json --add-dir /tmp/a b")))))
+                       '("-p --output-format stream-json --verbose --include-partial-messages --add-dir /tmp/a b"
+                         "-p --output-format stream-json --verbose --include-partial-messages --add-dir /tmp/a b")))))
     ;; A queued send keeps them.
     (let* ((q2 (toko-queue-test--card "Second card"))
            (_ (toko-agent-send (rary-node q) "fake" :clear t))
@@ -267,7 +266,7 @@
       (should (equal (plist-get (gethash l2 toko-agent--runs) :extra) '("--effort" "max")))
       (should (equal (plist-get (cadr (toko-agent-runs)) :extra) '("--effort" "max")))
       (should (toko-test--wait (lambda () (toko-queue-test--answers q2)) 20))
-      (should (equal (car (last (toko-test--log log))) "-p --output-format json --effort max")))
+      (should (equal (car (last (toko-test--log log))) "-p --output-format stream-json --verbose --include-partial-messages --effort max")))
     ;; Send later saves them as JSON and the due send uses them.
     (let* ((n (length (toko-test--log log)))
            (id (toko-send-later (rary-node q) "fake" (+ (float-time) 1) 'card t nil
@@ -276,7 +275,7 @@
                      '(("[\"--add-dir\",\"/tmp/x y\"]"))))
       (should (toko-test--wait (lambda () (not (toko--select "SELECT 1 FROM scheduled"))) 20))
       (should (toko-test--wait (lambda () (> (length (toko-test--log log)) n)) 20))
-      (should (equal (car (last (toko-test--log log))) "-p --output-format json --add-dir /tmp/x y")))
+      (should (equal (car (last (toko-test--log log))) "-p --output-format stream-json --verbose --include-partial-messages --add-dir /tmp/x y")))
     ;; Without extra arguments, the column stays empty.
     (toko-send-later (rary-node q) "fake" (+ (float-time) 3600))
     (should (equal (toko--select "SELECT extra FROM scheduled") '((nil))))))
@@ -315,7 +314,7 @@
           ;; A new flag is a new command.
           (send "--effort" "high")
           (should (= asks 2))
-          (should (string-match-p "json --effort high' in " (car prompts)))
+          (should (string-match-p "--include-partial-messages --effort high' in " (car prompts)))
           (send "--effort" "high")
           (should (= asks 2))
           ;; The dangerous preset asks each time, with its own text.
