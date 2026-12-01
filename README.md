@@ -185,7 +185,7 @@ first card comes.
 
 ## Boards
 
-![The Inbox board of the demo: the board title with its number of cards, the toolbar, cards with tag styles, an answer of an agent and an image](docs/board.png)
+![The Inbox board of the demo: the board title with its number of cards, the toolbar, cards with tag styles, an answer of an agent, an image and the minimap at the bottom right](docs/board.png)
 
 `M-x toko` opens the last board, or the board "Inbox" at the first
 run. A board is a rary board: all keys and mouse actions of rary work.
@@ -254,6 +254,23 @@ does nothing. Cancel shows the boards
 again. `M-x toko-switch-board` reads a board with completion in the
 minibuffer.
 
+The toolbar at the top right of the board has, in this order: Board
+look (`B`), Tag legend, Library (`/`), Minimap (`m`), Show archived
+cards (`H`) and Help (`?`), then the light and dark switch. Rest the
+pointer on a button to see its name and its key. A button of a choice
+that is on (Minimap, Show archived cards) has a light fill.
+
+The minimap shows the whole board at the bottom right: the cards in
+their colors and the visible part of the board as a rectangle in the
+accent color. Press in the minimap to center the view on that point,
+or drag in it to move the view. `m`, the Minimap button of the toolbar
+and Minimap in the View submenu of the background menu show or hide
+it. Each board keeps its choice in the database, also after a restart.
+A new board, or a board with no choice of its own, follows the option
+`toko-minimap` (default t: the minimap shows). The panels and the
+toasts are above the minimap; in a narrow window, a long toast goes up
+above it.
+
 | Key | Command | Action |
 |---|---|---|
 | `b` | `toko-boards-panel` | Show the boards panel: open, rename or make a board. |
@@ -280,6 +297,7 @@ minibuffer.
 | `DEL`, `<delete>` | `toko-archive` | Archive the selected cards and delete the selected edges, as one undo step (see [Archive](#archive)). |
 | `S-<delete>` | `toko-remove-from-board` | Remove the selection from the board, after a question. The cards stay in the library. |
 | `H` | `toko-toggle-archived` | Show or hide the archived cards of the board. |
+| `m` | `toko-toggle-minimap` | Show or hide the minimap of the board. The board keeps the choice. |
 | `U` | `toko-restore` | Bring the selected archived cards back from the archive. |
 
 Other commands: `toko-archive-done` (archive the cards of the board
@@ -352,7 +370,7 @@ The context menu of the background:
 | Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live. |
 | Library..., Command palette..., Tags... | The panels (`/`, `C-k`, `#`). |
 | Board look... | The look panel (`B`). |
-| View | Fit view, Select all, Lay out, Minimap, Show (or Hide) archived cards (`H`), Legend..., Appearance, Background. |
+| View | Fit view, Select all, Lay out, Minimap (`m`, checked when it shows), Show (or Hide) archived cards (`H`), Legend..., Appearance, Background. |
 | Agents | Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
 | More | Archive done cards, Undo, Redo. |
 

@@ -48,6 +48,7 @@
     (toko-archive "Archive")
     (toko-restore "Restore")
     (toko-toggle-archived "Show or hide the archived cards")
+    (toko-toggle-minimap "Show or hide the minimap")
     (toko-archive-done "Archive the done cards")
     (toko-remove-from-board "Remove from the board")
     (toko-capture "Capture text")

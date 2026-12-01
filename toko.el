@@ -74,6 +74,12 @@ table tags."
                         "tag colors live in the table tags of the database: use `toko-tags'."
                         "0.2.0")
 
+(defcustom toko-minimap t
+  "Non-nil means that a board shows the minimap at the bottom right.
+A board keeps its own choice of `toko-toggle-minimap': this option is
+the value of a board that has none."
+  :type 'boolean)
+
 (defcustom toko-save-delay 0.4
   "Seconds without a board change before the changes go to the database."
   :type 'number)
@@ -1123,6 +1129,7 @@ The library uses it to show the new state.")
   "F" #'toko-set-format
   "y" #'toko-tidy-chain
   "B" #'toko-look
+  "m" #'toko-toggle-minimap
   "w" #'toko-copy-text
   "W" #'toko-copy-image
   "DEL" #'toko-archive
@@ -1171,7 +1178,8 @@ back to it.  Keys of rary boards work, and:
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
   (or (toko--board-buffer board)
       (with-current-buffer (generate-new-buffer (format "*toko: %s*" (toko-board-name board)))
-        (toko-board-mode)
+        (let ((rary-minimap (toko--minimap-p board)))
+          (toko-board-mode))
         (setq toko--board board)
         (toko--load board)
         (add-hook 'rary-change-functions #'toko--changed nil t)
@@ -1184,6 +1192,8 @@ back to it.  Keys of rary boards work, and:
                                       :tip "Tag legend")
                                 (list :key 'toko-library :icon (expand-file-name "list.svg" toko--icons)
                                       :tip "Library (/)")
+                                (list :key 'toko-minimap :icon (expand-file-name "minimap.svg" toko--icons)
+                                      :tip "Minimap (m)" :state (if rary--minimap 'on 'normal))
                                 (list :key 'toko-archived :icon (expand-file-name "archive.svg" toko--icons)
                                       :tip "Show archived cards (H)")
                                 (list :key 'toko-help :icon (expand-file-name "help.svg" toko--icons)
@@ -1198,8 +1208,32 @@ back to it.  Keys of rary boards work, and:
     ('toko-look (toko-look))
     ('toko-legend (toko-legend))
     ('toko-library (toko-library))
+    ('toko-minimap (toko-toggle-minimap))
     ('toko-archived (toko-toggle-archived))
     ('toko-help (toko-help))))
+
+(defun toko--minimap-key (board)
+  "Return the key in the table settings of the minimap choice of BOARD."
+  (format "minimap:%d" board))
+
+(defun toko--minimap-p (board)
+  "Return non-nil when BOARD shows the minimap.
+A board without a choice of its own follows `toko-minimap'."
+  (pcase (caar (toko--select "SELECT value FROM settings WHERE key = ?"
+                             (list (toko--minimap-key board))))
+    ('nil toko-minimap)
+    ("false" nil)
+    (_ t)))
+
+(defun toko-toggle-minimap ()
+  "Show or hide the minimap at the bottom right of this board.
+A press in the minimap centers the view on that point, and a drag
+moves the view.  The board keeps the choice (see `toko-minimap')."
+  (interactive)
+  (toko--board-check)
+  (rary-toggle-minimap)
+  (toko-set-setting (toko--minimap-key toko--board) (if rary--minimap t :false))
+  (rary-update-toolbar-button 'toko-minimap :state (if rary--minimap 'on 'normal)))
 
 (defun toko-open-board (board)
   "Show board BOARD (an ID) in the selected window and return its buffer."
@@ -1474,7 +1508,10 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key-after menu [toko-toggle-archived]
       `(menu-item ,(if toko--show-archived "Hide archived cards" "Show archived cards")
                   toko-toggle-archived :keys "H"))
-    (define-key-after menu [toko-archive-done] '(menu-item "Archive done cards" toko-archive-done)))
+    (define-key-after menu [toko-archive-done] '(menu-item "Archive done cards" toko-archive-done))
+    ;; The Minimap item of rary: the board keeps the choice.
+    (define-key menu [minimap]
+      `(menu-item "Minimap" toko-toggle-minimap :keys "m" :button (:toggle . ,rary--minimap))))
   (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
               (node (rary-node id))
               ((toko--node-card node)))

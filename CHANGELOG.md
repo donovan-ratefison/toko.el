@@ -47,6 +47,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Icons in the dialogs: the permissions Ask, Plan and Accept edits and
   the three contexts of the Send dialog, and each action of the More
   panel (Format has the icon of the format that it gives).
+- The minimap on a board: it shows at the bottom right by default
+  (`toko-minimap`, default t). `m`, a Minimap button in the toolbar
+  ("Minimap (m)") and Minimap in the View submenu show or hide it, and
+  each board keeps its choice in the database (the table settings, no
+  schema change). A press in the minimap centers the view, a drag
+  moves it. The command palette has the row "Show or hide the
+  minimap".
+- `RARY_REF` is a rary commit where a toast goes up above the minimap
+  when they would meet in a narrow window.
 
 ### Changed
 
