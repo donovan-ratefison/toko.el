@@ -534,5 +534,147 @@
             (should (equal (plist-get (toko-card (toko-send-test--answer q)) :body)
                            (expand-file-name "toko.db" toko-directory)))))))))
 
+;;; Choices
+
+(ert-deftest toko-send-test-choices-parse ()
+  "Only a toko-choices block at the end of an answer gives choices."
+  (should (equal (toko-agent-choices "Text.\n\n```toko-choices\n- Fast fix, small\n-  Clean fix, 1 day \n\n- Stop\n```")
+                 '(("Fast fix, small" "Clean fix, 1 day" "Stop") . "Text.")))
+  ;; Blank lines after the block.
+  (should (equal (toko-agent-choices "Text.\n```toko-choices\n- A\n```\n\n  \n")
+                 '(("A") . "Text.")))
+  ;; A block in the middle is normal text; the block at the end counts.
+  (let ((mid "Before\n```toko-choices\n- A\n```\nAfter"))
+    (should (equal (toko-agent-choices mid) (cons nil mid)))
+    (should (equal (toko-agent-choices (concat mid "\n```toko-choices\n- E\n```"))
+                   (cons '("E") mid))))
+  (should (equal (car (toko-agent-choices "T\n```toko-choices\n- 1\n- 2\n- 3\n- 4\n- 5\n- 6\n```"))
+                 '("1" "2" "3" "4" "5")))
+  (should (equal (toko-agent-choices "No block") '(nil . "No block")))
+  ;; Empty lines, empty choices and lines without "- " do not count.
+  (should (equal (car (toko-agent-choices "T\n```toko-choices\n\n- \nnot a choice\n- B\n```")) '("B")))
+  (should (equal (toko-agent-choices "T\n```toko-choices\nnone\n```")
+                 '(nil . "T\n```toko-choices\nnone\n```"))))
+
+(ert-deftest toko-send-test-choices-hint ()
+  "The hint ends the prompt of claude and pi, not of a plain agent; nil turns it off."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (let ((toko-agent-notify 'never)
+              (hint (concat "\n\n" toko-agent-choices-hint)))
+          (with-current-buffer buf
+            (dolist (kind '(claude pi plain))
+              (let* ((toko-agents `(("fake" :kind ,kind :program ,toko-test--fake-agent)))
+                     (n (length (toko-thread-children (toko--node-card (rary-node q)))))
+                     (prompt (toko-test--with-prompts
+                               (toko-send-to-agent (rary-node q) "fake" nil t)
+                               (car prompts))))
+                (should (string-prefix-p "Refactor the parser\n\nSplit it." prompt))
+                (should (eq (string-suffix-p hint prompt) (not (eq kind 'plain))))
+                (should (toko-send-test--wait-answers q (1+ n)))))
+            (let ((toko-agent-choices-hint nil))
+              (toko-test--with-prompts
+                (toko-send-to-agent (rary-node q) "fake" nil t)
+                (should (equal prompts '("Refactor the parser\n\nSplit it."))))
+              (should (toko-send-test--wait-answers q 4)))))))))
+
+(defun toko-send-test--choice-agent ()
+  "Write a fake claude that answers with a block of two choices.  Return its file."
+  (let ((file (expand-file-name "choice-agent" toko-directory)))
+    (with-temp-file file
+      (insert "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '"
+              "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
+              "\"result\":\"Pick one.\\n\\n```toko-choices\\n- Fast fix, small\\n- Clean fix, 1 day\\n```\\n\","
+              "\"session_id\":\"s-choice\"}'\n"))
+    (set-file-modes file #o755)
+    file))
+
+(defmacro toko-send-test--with-choice-answer (&rest body)
+  "Run BODY on a board with an answer that has choices.
+BODY runs in the board buffer with `q' the question node and `answer'
+the answer node.  The agent \"choice\" is the agent of the answer."
+  (declare (indent 0) (debug t))
+  `(toko-test--with-db
+     (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+       (toko-test--with-fake-claude
+         (let ((toko-agents `(("choice" :kind claude :program ,(toko-send-test--choice-agent))))
+               (toko-agent-notify 'never))
+           (with-current-buffer buf
+             (toko-send-to-agent (rary-node q) "choice")
+             (should (toko-send-test--wait-answers q 1))
+             (let ((answer (rary-node-id (toko--card-node (toko-send-test--answer q)))))
+               ,@body)))))))
+
+(ert-deftest toko-send-test-choices-answer ()
+  "An answer with a block: the card shows a Choose list, the choices are in the database."
+  (toko-send-test--with-choice-answer
+    (let ((card (toko--node-card (rary-node answer))))
+      (should (equal (plist-get (toko-card card) :body)
+                     "Pick one.\n\n**Choose:**\n\n- Fast fix, small\n- Clean fix, 1 day"))
+      (should (equal (toko-agent-card-choices card) '("Fast fix, small" "Clean fix, 1 day")))
+      (should-not (toko-agent-card-choices (toko--node-card (rary-node q))))
+      (should (equal (toko-agent--choices-list '("A" "B") 'org) "*Choose:*\n\n- A\n- B")))))
+
+(ert-deftest toko-send-test-migrate-choices ()
+  "A database at version 10 gets the column threads.choices and keeps its threads."
+  (toko-test--with-db
+    (let ((db (sqlite-open (expand-file-name "toko.db" toko-directory))))
+      (dolist (steps (take 10 toko--migrations))
+        (dolist (sql steps)
+          (sqlite-execute db sql)))
+      (sqlite-execute db "PRAGMA user_version = 10")
+      (sqlite-execute db "INSERT INTO cards (id, title, created, updated) VALUES ('c1', 'Old', 1, 1)")
+      (sqlite-execute db "INSERT INTO threads (card, role, agent, created) VALUES ('c1', 'answer', 'pi', 1)")
+      (sqlite-close db))
+    (should (= (caar (toko--select "PRAGMA user_version")) (length toko--migrations)))
+    (should (equal (plist-get (toko-thread-row "c1") :agent) "pi"))
+    (should-not (toko-agent-card-choices "c1"))
+    (toko--exec "UPDATE threads SET choices = '[\"A\"]' WHERE card = 'c1'")
+    (should (equal (toko-agent-card-choices "c1") '("A")))))
+
+(ert-deftest toko-send-test-choose ()
+  "Choose: the button, the menu, then a reply card that goes to the agent of the answer."
+  (toko-send-test--with-choice-answer
+    (let* ((card (toko--node-card (rary-node answer)))
+           (menu (toko--context-menu (make-sparse-keymap) (list 'node answer) 0 0))
+           (sub (lookup-key menu [toko-choose])))
+      (should (eq (plist-get (toko--context-button (rary-node answer)) :key) 'toko-choose))
+      (should (equal (nth 2 (assq 'toko-choice-2 sub)) "2. Clean fix, 1 day"))
+      (should (commandp (lookup-key menu [toko-choose toko-choice-1])))
+      (let* ((id (toko-agent-choose answer 1))
+             (new (toko--node-card (rary-node id))))
+        (should (equal (plist-get (toko-card new) :title) "Fast fix, small"))
+        (should (equal (plist-get (toko-card new) :body) ""))
+        (should (equal (plist-get (toko-card new) :tags) ":reply:"))
+        (should (equal (toko-thread-parent new) card))
+        (should (cl-find-if (lambda (e) (equal (rary-edge-from e) answer)) (rary-node-edges id)))
+        ;; The send of the reply runs, to the agent of the answer.
+        (should (cl-find-if (lambda (run) (and (equal (plist-get run :card) new)
+                                               (equal (plist-get run :agent) "choice")))
+                            (hash-table-values toko-agent--runs)))
+        (should (toko-send-test--wait-answers id 1))
+        ;; After a follow-up, the button is Reply again.
+        (should (eq (plist-get (toko--context-button (rary-node answer)) :key) 'toko-reply))))))
+
+(ert-deftest toko-send-test-choices-panel ()
+  "The Choose panel: one row per choice; the digit 2 sends the second choice."
+  (toko-send-test--with-choice-answer
+    (toko-agent-choices-panel answer)
+    (let ((spec (rary-panel)))
+      (should (equal (plist-get spec :title) "Choose"))
+      (should (equal (plist-get spec :subtitle) "choice"))
+      (should (equal (mapcar (lambda (r) (plist-get r :title))
+                             (plist-get (car (plist-get (car (plist-get spec :sections)) :items)) :rows))
+                     '("Fast fix, small" "Clean fix, 1 day")))
+      (should (equal (mapcar (lambda (b) (plist-get b :key)) (plist-get spec :buttons))
+                     '(cancel-button reply choose))))
+    (let ((last-command-event ?2))
+      (rary-panel--set 'choice 2))
+    (should-not (rary-panel))
+    (let ((reply (car (toko-thread-children (toko--node-card (rary-node answer))))))
+      (should (equal (plist-get (toko-card reply) :title) "Clean fix, 1 day"))
+      (should (toko-test--wait (lambda () (toko-thread-children reply)))))))
+
 (provide 'toko-send-test)
 ;;; toko-send-test.el ends here

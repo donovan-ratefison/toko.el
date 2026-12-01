@@ -47,6 +47,10 @@ list is (A B C)."
   "## Question\n\nC title\n\nC body\n\n## Question\n\nA title\n\nA body\n\n## Question\n\nB title\n\nB body"
   "The prompt of the cards of `toko-multi-test--cards', Together.")
 
+(defun toko-multi-test--sent ()
+  "Return the prompt that the agent gets: `toko-multi-test--prompt', then the hint."
+  (concat toko-multi-test--prompt "\n\n" toko-agent-choices-hint))
+
 (ert-deftest toko-multi-test-together ()
   "Together: the prompt in reading order, one run, an edge from each card."
   (toko-test--with-db
@@ -81,7 +85,7 @@ list is (A B C)."
               (should (equal (toko-multi-test--sources answer) (sort (list a b c) #'string<)))
               ;; The fake agent got the whole prompt on its input.
               (should (string-match-p (format "The prompt has %d characters"
-                                              (length toko-multi-test--prompt))
+                                              (length (toko-multi-test--sent)))
                                       (plist-get (toko-card answer) :body))))))))))
 
 (ert-deftest toko-multi-test-dialog ()
@@ -192,17 +196,6 @@ list is (A B C)."
   (toko-stack--make (list :id (toko--new-id "s") :show show
                           :members (mapcar #'toko-multi-test--card nodes))))
 
-(defmacro toko-multi-test--with-prompts (&rest body)
-  "Run BODY; the variable `prompts' gets the prompts that the sends write."
-  (declare (indent 0) (debug t))
-  `(let ((prompts nil)
-         (real (symbol-function 'process-send-string)))
-     (cl-letf (((symbol-function 'process-send-string)
-                (lambda (proc string)
-                  (push string prompts)
-                  (funcall real proc string))))
-       ,@body)))
-
 (ert-deftest toko-multi-test-together-hidden ()
   "A Together send of cards that one stack or two stacks hide runs.
 The prompt has the cards in reading order, each stack collapses again,
@@ -214,7 +207,7 @@ and the answer is on the board."
           (with-current-buffer buf
             (pcase-let* ((`(,a ,b ,c) (toko-multi-test--cards))
                          (toko-agent-notify 'never))
-              (toko-multi-test--with-prompts
+              (toko-test--with-prompts
                 ;; A scheduled send of C A B; then stacks hide A and B.
                 (toko-agent-send (mapcar #'rary-node (list c a b)) "fake" :when (+ (float-time) 1))
                 (let ((stacks (if two
@@ -226,7 +219,7 @@ and the answer is on the board."
                   (should-not (rary-node a))
                   (should-not (rary-node b))
                   (should (toko-test--wait (lambda () (toko-multi-test--answers c)) 20))
-                  (should (equal prompts (list toko-multi-test--prompt)))
+                  (should (equal prompts (list (toko-multi-test--sent))))
                   ;; The stacks hide their cards again.
                   (should-not (rary-node a))
                   (should-not (rary-node b))
@@ -247,7 +240,7 @@ and the answer is on the board."
         (with-current-buffer buf
           (pcase-let* ((`(,a ,b ,c) (toko-multi-test--cards))
                        (toko-agent-notify 'never))
-            (toko-multi-test--with-prompts
+            (toko-test--with-prompts
               (let ((process-environment (cons "FAKE_AGENT_DELAY=1" process-environment)))
                 (toko-agent-send (rary-node q) "fake"))
               (let* ((live (toko-agent-send (mapcar #'rary-node (list c a b)) "fake"))
@@ -256,7 +249,7 @@ and the answer is on the board."
                      (stack (toko-multi-test--stack 'first c a b)))
                 (should (rary-node c))
                 (should (toko-test--wait (lambda () (toko-multi-test--answers c)) 20))
-                (should (member toko-multi-test--prompt prompts))
+                (should (member (toko-multi-test--sent) prompts))
                 (should-not (rary-node a))
                 (should-not (rary-node b))
                 (should (equal (toko-stack-hiding (toko-multi-test--card-id a)) stack))

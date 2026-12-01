@@ -1203,6 +1203,46 @@ agent has moved to another session.
 
 ![A reply continues the conversation of its answer](docs/agent-reply.png)
 
+### Choices
+
+An agent can ask you to choose before it continues. It ends its
+answer with a fenced code block with the language `toko-choices`, one
+choice on each line after `- `:
+
+````markdown
+```toko-choices
+- Fast fix, small
+- Clean fix, 1 day
+- Stop
+```
+````
+
+- Only a block at the end of the answer counts (blank lines can follow
+  it). A block at another place is normal text. toko keeps the first 5
+  choices that are not empty.
+- The answer card shows the text without the block, then the list
+  **Choose:** with the choices. The table `threads` keeps the choices.
+- toko adds the text of `toko-agent-choices-hint` at the end of each
+  prompt to claude and pi: it tells the agent how to write the block.
+  A `plain` agent does not get it. Set the option to nil to remove the
+  text.
+- On an answer with choices and no reply, the contextual button of the
+  action bar is Choose in place of Reply. It shows the panel Choose
+  next to the card: one row for each choice. A click on a row, its key
+  `1` to `5`, or `RET` on the selected row sends that choice. Write a
+  reply (`r`) adds an empty reply card, as Reply does. `Esc` closes the
+  panel. After a reply, the button is Reply again.
+- The context menu of the card has the submenu Choose, with one item
+  for each choice.
+- In the thread view, a line under the last answer shows the choices
+  as buttons: `[1] Fast fix, small   [2] Clean fix, 1 day   [3] Stop`.
+  A click on a button, or its key `1` to `5`, sends that choice.
+
+A choice makes a reply card, with the tag `reply` and an edge from the
+answer. Its title is the choice, cut at 60 characters. Its body is the
+full choice when the title is shorter. toko sends the reply at once to
+the agent of the answer, in the same conversation.
+
 ### Tidy a chain
 
 The answers of a conversation make a column at the right of the first
@@ -1387,6 +1427,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-send-now` | `C-u a`, context menu | Send the selected card at once with the last choices. |
 | `toko-agent-remove` | `M-x` | Remove an agent that you added in toko, after a confirmation. |
 | `toko-agent-reply` | action bar and context menu of an answer | Add a reply card under the answer. |
+| `toko-agent-choices-panel` | Choose in the action bar of an answer with choices | Show the panel Choose of the answer: a choice sends it as the reply. |
 | `toko-agent-clear-context` | context menu of the background | Start a new conversation at the next send. |
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
 | `toko-agent-show-details` | action bar and context menu of a live node of a run | Show the command, the directory, the conversation, the status, the error output and the output of the run. |
@@ -1461,7 +1502,8 @@ machine.
   `hc file`.
 - The agent asks you before a command that deletes or overwrites
   files, restarts a service, or uses `docker` or `sudo`. The question
-  ends with a `toko-choices` block: one choice on each line.
+  ends with a `toko-choices` block: toko.el shows the choices as
+  buttons (see [Choices](#choices)).
 - The agent runs at most 3 jobs at the same time, and gives the
   machine, the folder, the command and the exit code of each step.
 
@@ -1515,6 +1557,7 @@ A thread has one buffer: open it again and you get the same buffer.
 | `RET` | click the heading line, Show on board (header line) | Show the card on its board: reveal and select it. |
 | `n`, `p` | | Go to the next or the previous message. |
 | `r` | Reply (header line), the reply line at the end | Write a reply to the last answer, then send it. |
+| `1` to `5` | a button of the line of choices | Send that choice of the last answer as the reply (see [Choices](#choices)). |
 | `f` | Fork | Write a new question that forks the thread at the message at point, then send it. |
 | `e` | Export | Export the thread to a Markdown or Org file. `C-u e` puts the text in a new buffer. |
 | `o` | Edit | Open the card at point in the card editor of its board. |

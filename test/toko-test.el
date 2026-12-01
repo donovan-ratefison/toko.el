@@ -648,6 +648,17 @@ The variable `log' is the file of the arguments of its runs."
      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
        ,@body)))
 
+(defmacro toko-test--with-prompts (&rest body)
+  "Run BODY; the variable `prompts' gets the prompts that the sends write."
+  (declare (indent 0) (debug t))
+  `(let ((prompts nil)
+         (real (symbol-function 'process-send-string)))
+     (cl-letf (((symbol-function 'process-send-string)
+                (lambda (proc string)
+                  (push string prompts)
+                  (funcall real proc string))))
+       ,@body)))
+
 (defun toko-test--log (log)
   "Return the lines of the fake agent LOG."
   (with-temp-buffer

@@ -554,5 +554,31 @@ It asks first when the composer has text.  The list closes the same way."
         (should (equal (window-list) (list (get-buffer-window board)))))
       (kill-buffer board))))
 
+(ert-deftest toko-thread-test-choices ()
+  "The choices of the last answer show as a line of chips; the key 1 sends the first."
+  (toko-thread-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (let* ((a1 (with-current-buffer buf (toko-test--send q)))
+               (thread (progn (toko--exec "UPDATE threads SET choices = ? WHERE card = ?"
+                                          (list "[\"Fast fix\",\"Stop\"]" a1))
+                              (toko-thread a1))))
+          (with-current-buffer thread
+            (should (equal toko-thread--choices (list a1 "Fast fix" "Stop")))
+            (should (string-match-p "\\[1\\] Fast fix   \\[2\\] Stop" (buffer-string)))
+            (should (eq (keymap-lookup toko-thread-mode-map "1") #'toko-thread-choose))
+            (should-error (toko-thread-choose 3) :type 'user-error)
+            (let ((last-command-event ?1))
+              (call-interactively #'toko-thread-choose)))
+          (should (toko-test--wait (lambda () (= (toko-thread-test--count thread) 4))))
+          (with-current-buffer thread
+            (let ((r (nth 2 (mapcar #'car toko-thread--positions))))
+              (should (equal (plist-get (toko-card r) :title) "Fast fix"))
+              (should (equal (toko-thread-parent r) a1)))
+            ;; The answer has a reply: its choices go.
+            (should-not toko-thread--choices)
+            (should-not (string-match-p "\\[1\\] Fast fix" (buffer-string))))
+          (should (toko-thread-test--logged log "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1")))))))
+
 (provide 'toko-thread-test)
 ;;; toko-thread-test.el ends here

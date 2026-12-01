@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- Choices on an answer: an agent can end its answer with a `toko-choices` block (2 to 5 choices). The card shows them as a Choose list, the action bar has a Choose button (a panel with keys 1 to 5 and Write a reply), the context menu a Choose submenu, and the thread view a line of buttons under the last answer (keys 1 to 5). A choice becomes the reply card and goes to the same agent in the same conversation. `toko-agent-choices-hint` tells claude and pi the format (nil turns it off). Schema step 11 adds the column `threads.choices`.
 - The agent skill toko-machines: claude and pi stay on this computer and run commands on another machine with `hc` (Herdr 2): short commands with `hc exec --on`, long jobs with `hc run --bg`, `hc wait` and `hc read`, and files with `hc file`. The agent asks before a command that deletes, overwrites or restarts something, and runs at most 3 jobs at the same time.
 - Agent skills: `make install-skills` links the skills of `skills/` into `~/.claude/skills` and `~/.pi/agent/skills`. The skill toko-recall lets claude and pi search the past cards (prompts, answers, notes) of the database, read only: a search, one card with its thread, and the recent cards. An agent run gets the path of the database in `TOKO_DB`.
 - The Toko look: the default look of a board, with the colors of the

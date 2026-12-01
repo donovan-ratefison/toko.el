@@ -336,6 +336,8 @@ text ends with a newline only after a code block."
 (defvar-local toko-thread--pending nil
   "(QUESTION . AGENT) of the run of this thread, or nil.")
 (defvar-local toko-thread--failed nil "The error line of the last run, or nil.")
+(defvar-local toko-thread--choices nil
+  "(CARD . CHOICES) when the thread ends with the answer CARD with CHOICES, else nil.")
 (defvar-local toko-thread--end nil
   "The position after the last message: the start of the reply line, or nil.")
 
@@ -353,6 +355,8 @@ text ends with a newline only after a code block."
   "e" #'toko-thread-export
   "g" #'toko-thread-refresh
   "o" #'toko-thread-edit-card
+  "1" #'toko-thread-choose "2" #'toko-thread-choose "3" #'toko-thread-choose
+  "4" #'toko-thread-choose "5" #'toko-thread-choose
   "q" #'toko-thread-close)
 
 (defconst toko-thread--actions
@@ -587,6 +591,23 @@ that shows another branch on a click."
     (let ((prefix (toko-thread--space 21)))
       (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix)))))
 
+(defun toko-thread--insert-choices (choices)
+  "Insert the line of the CHOICES of the last answer: a flat chip for each.
+A click on a chip, or its key 1 to 5, sends it (`toko-thread-choose')."
+  (let ((start (point)))
+    (insert (propertize "\n" 'font-lock-face '(:height 0.4)))
+    (cl-loop for c in choices for i from 1
+             do (let ((n i))
+                  (unless (= n 1)
+                    (insert "   "))
+                  (insert-text-button (format "[%d] %s" n c)
+                                      'type 'toko-thread-chip
+                                      'action (lambda (_) (toko-thread-choose n))
+                                      'help-echo (format "mouse-1: send this choice (%d)" n))))
+    (insert "\n")
+    (let ((prefix (toko-thread--space 21)))
+      (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix)))))
+
 (defvar-keymap toko-thread-composer-map
   :doc "Keymap of the reply line at the end of a thread buffer."
   "<mouse-1>" #'toko-thread-reply
@@ -658,6 +679,14 @@ point stays on its message, or at the end when it was at the end."
              (when (cdr children)
                (toko-thread--insert-branches children (plist-get next :id)))
              (insert "\n"))
+    ;; The last message is an answer with choices: they have no reply yet.
+    (let ((last (plist-get (car (last msgs)) :id)))
+      (setq toko-thread--choices (and (equal (plist-get (car (last msgs)) :role) "answer")
+                                      (when-let* ((choices (toko-agent-card-choices last)))
+                                        (cons last choices))))
+      (when toko-thread--choices
+        (toko-thread--insert-choices (cdr toko-thread--choices))
+        (insert "\n")))
     (setq toko-thread--positions (nreverse toko-thread--positions)
           toko-thread--end (point))
     (cond (toko-thread--pending
@@ -731,6 +760,18 @@ card of the board."
   (interactive)
   (goto-char (or (cl-find-if (lambda (p) (< p (point))) (reverse (mapcar #'cdr toko-thread--positions)))
                  (user-error "No previous message"))))
+
+(defun toko-thread-choose (n)
+  "Send the choice N, from 1, of the last answer of the thread.
+The reply goes on the board of the answer and to its agent: see
+`toko-agent-choose-card'.  Interactively, N is the digit key."
+  (interactive (list (- last-command-event ?0)))
+  (pcase-let ((`(,card . ,choices) (or toko-thread--choices
+                                        (user-error "The last answer has no choices"))))
+    (unless (<= 1 n (length choices))
+      (user-error "The last answer has no choice %d" n))
+    (with-current-buffer (toko-board-buffer (toko-thread--board card))
+      (toko-agent-choose-card card n))))
 
 (defun toko-thread-switch-branch (children)
   "Read one of the CHILDREN cards of a fork point and show its branch."

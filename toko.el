@@ -196,7 +196,9 @@ A link to rary.el (for example in a build directory) leads to its target."
      "ALTER TABLE scheduled ADD COLUMN cards TEXT")
     ;; 10: the statistics of an answer, a JSON object: model, duration,
     ;; tokens and cost (toko-agent.el).
-    ("ALTER TABLE threads ADD COLUMN stats TEXT"))
+    ("ALTER TABLE threads ADD COLUMN stats TEXT")
+    ;; 11: the choices of an answer, a JSON array (toko-agent.el).
+    ("ALTER TABLE threads ADD COLUMN choices TEXT"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -1587,6 +1589,10 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-agent-answer-p "toko-agent" (node))
 (declare-function toko-thread-row "toko-agent" (card))
 (declare-function toko-agent-reply "toko-agent" (answer))
+(declare-function toko-agent-card-choices "toko-agent" (card))
+(declare-function toko-agent-choose "toko-agent" (answer n))
+(declare-function toko-agent-choices-panel "toko-agent" (answer))
+(declare-function toko-thread-children "toko-agent" (card))
 (declare-function toko-stack-chain "toko-stack" (node-id))
 (declare-function toko-stack--archive "toko-stack" (cards))
 (declare-function toko-stack--unarchive "toko-stack" (cards))
@@ -1643,6 +1649,14 @@ This is in `rary-context-menu-functions' of a board of toko."
       '(menu-item "Send later..." toko-send-later :keys "A"))
     (when (toko-agent-answer-p node)
       (define-key-after menu [toko-reply] '(menu-item "Reply" toko-agent-reply)))
+    (when-let* ((choices (toko-agent-card-choices (toko--node-card node))))
+      (let ((sub (make-sparse-keymap)))
+        (cl-loop for c in choices for i from 1
+                 do (let ((n i))
+                      (define-key-after sub (vector (intern (format "toko-choice-%d" n)))
+                        `(menu-item ,(format "%d. %s" n c)
+                                    ,(lambda () (interactive) (toko-agent-choose id n))))))
+        (define-key-after menu [toko-choose] `(menu-item "Choose" ,sub))))
     (when (toko-thread-row (toko--node-card node))
       (define-key-after menu [toko-thread] '(menu-item "View thread" toko-thread :keys "v")))
     (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
@@ -1662,7 +1676,7 @@ This is in `rary-context-menu-functions' of a board of toko."
 ;;; Layout of the context menus
 
 (defconst toko--card-menu
-  '(rary-text-follow rary-text-edit toko-reply toko-thread
+  '(rary-text-follow rary-text-edit toko-choose toko-reply toko-thread
     "--"
     toko-send ("Send" toko-send-now toko-send-later)
     "--"
@@ -1891,11 +1905,16 @@ again."
 
 (defun toko--context-button (node)
   "Return the contextual button of the card NODE, or nil.
-It is Restore on an archived card, else Reply on an answer, else View
-thread on a card of a thread, else Collapse chain on a card with an arrow."
+It is Restore on an archived card, else Choose on an answer with
+choices and no follow-up, else Reply on an answer, else View thread on
+a card of a thread, else Collapse chain on a card with an arrow."
   (cond ((toko--archived-node-p node)
          (list :key 'toko-restore :icon (toko--icon "restore") :tip "Restore (U)"
                :run (toko--on-card #'toko-restore)))
+        ((and (toko-agent-card-choices (toko--node-card node))
+              (null (toko-thread-children (toko--node-card node))))
+         (list :key 'toko-choose :icon (toko--icon "list") :tip "Choose"
+               :run #'toko-agent-choices-panel))
         ((toko-agent-answer-p node)
          (list :key 'toko-reply :icon (toko--icon "reply") :tip "Reply"
                :run (lambda (id) (rary-select (list id)) (toko-agent-reply id))))

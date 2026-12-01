@@ -55,6 +55,7 @@
 (declare-function toko-stack-send-from "toko-stack" (cards fn))
 (declare-function toko-stack-hiding "toko-stack" (card))
 (declare-function toko-stack-chain "toko-stack" (node-id))
+(declare-function toko-stack-follow-up "toko-stack" (card parent title &optional body format))
 
 (defun toko-agent--defaults ()
   "Return the agents of the PATH: claude and pi."
@@ -95,6 +96,14 @@ shell."
 (defcustom toko-agent-answer-format 'markdown
   "Format of the answer cards: `markdown' or `org'."
   :type '(choice (const markdown) (const org))
+  :group 'toko)
+
+(defcustom toko-agent-choices-hint
+  "When you need a choice of the user before you continue, end your answer with a fenced code block with the language toko-choices. Put each choice on its own line, after \"- \". Give 2 to 5 short choices, and use this block only to ask for a choice."
+  "Text that toko adds at the end of the prompt of a send to claude or pi.
+It tells the agent how to ask for a choice: see `toko-agent-choices'.
+nil adds nothing.  A `plain' agent never gets it."
+  :type '(choice (string :tag "Text") (const :tag "None" nil))
   :group 'toko)
 
 (defcustom toko-agent-answer-max-height 480
@@ -440,6 +449,35 @@ input and the output tokens.  A part without a value is left out."
                                      ((< cost 0.01) "<$0.01")
                                      (t (format "$%.2f" cost))))))
      " · ")))
+
+(defun toko-agent-choices (text)
+  "Return (CHOICES . REST) of the answer TEXT.
+CHOICES are the choices of a fenced code block with the language
+toko-choices at the end of TEXT (blank lines can follow it): one
+choice on each line after \"- \", trimmed, the first 5 that are not
+empty.  REST is TEXT without the block.  A block at another place is
+normal text: then the value is (nil . TEXT)."
+  (if-let* (((string-match "\\(?:\\`\\|\n\\)```toko-choices[ \t]*\n\\(\\(?:\\(?:[^`\n].*\\)?\n\\)*\\)```[ \t\n]*\\'"
+                           text))
+            (start (match-beginning 0))
+            (choices (take 5 (cl-loop for line in (split-string (match-string 1 text) "\n")
+                                      for choice = (and (string-prefix-p "- " line)
+                                                        (string-trim (substring line 2)))
+                                      when (and choice (not (string-empty-p choice)))
+                                      collect choice))))
+      (cons choices (string-trim-right (substring text 0 start)))
+    (cons nil text)))
+
+(defun toko-agent--choices-list (choices format)
+  "Return the list of CHOICES that ends the body of an answer in FORMAT."
+  (concat (if (eq format 'org) "*Choose:*" "**Choose:**") "\n\n"
+          (mapconcat (lambda (c) (concat "- " c)) choices "\n")))
+
+(defun toko-agent-card-choices (card)
+  "Return the choices of the answer CARD (an ID), or nil.
+See `toko-agent-choices'."
+  (when-let* ((json (caar (toko--select "SELECT choices FROM threads WHERE card = ?" (list card)))))
+    (json-parse-string json :array-type 'list)))
 
 (defun toko-agent-answer-stats (card)
   "Return the statistics of the answer CARD (an ID), or nil.
@@ -1068,7 +1106,9 @@ again.  Return the ID of the live node."
          (command (cons program (toko-agent-command def session fork model extra)))
          (prompt (progn (unless (cl-every #'toko--card-node cards)
                           (user-error "A card of the send is not on the board"))
-                        (toko-agent-context-prompt card context cards))))
+                        (concat (toko-agent-context-prompt card context cards)
+                                (and (not (eq kind 'plain)) toko-agent-choices-hint
+                                     (concat "\n\n" toko-agent-choices-hint))))))
     (when (and (not now) (toko-agent--busy-p agent))
       (cl-return-from toko-agent--start
         (toko-agent--enqueue question agent model context clear x y extra cards)))
@@ -1413,7 +1453,12 @@ run.  A new session becomes the current session of the agent.  The
 card pops in, with its statistics as footer (`toko-agent-card-footer'),
 and on a visible board a toast says that the answer came; else a
 message says it."
-  (let* ((text (string-trim (ansi-color-filter-apply (plist-get parsed :text))))
+  (let* ((choices (toko-agent-choices (string-trim (ansi-color-filter-apply (plist-get parsed :text)))))
+         ;; The choices show at the end of the body as a list.
+         (text (if (car choices)
+                   (string-trim (concat (cdr choices) "\n\n"
+                                        (toko-agent--choices-list (car choices) toko-agent-answer-format)))
+                 (cdr choices)))
          (agent (plist-get run :agent))
          (session (or (plist-get parsed :session) (plist-get run :session)))
          (lnode (rary-node live))
@@ -1426,6 +1471,9 @@ message says it."
          id)
     (toko-thread-add card (plist-get run :card) "answer" agent session)
     (toko-agent--save-stats card run stats)
+    (when (car choices)
+      (toko--exec "UPDATE threads SET choices = ? WHERE card = ?"
+                  (list (json-serialize (vconcat (car choices))) card)))
     (when (plist-get parsed :session)
       (toko-agent-set-session agent (plist-get parsed :session)))
     (remhash live (toko-agent--runs))
@@ -1597,6 +1645,58 @@ its node ID."
       (rary-select (list id))
       (rary-text-edit id)
       id)))
+
+(defun toko-agent-choose-card (card n)
+  "Reply to the answer CARD (an ID) with its choice N, from 1, and send the reply.
+The board of CARD is the current buffer.  The reply is a follow-up
+card of CARD (see `toko-stack-follow-up'): its title is the choice, cut
+at 60 characters, and its body is the full choice when the title is
+shorter.  The send goes to the agent of CARD and continues its
+conversation.  Return the new card."
+  (let* ((choice (or (nth (1- n) (toko-agent-card-choices card))
+                     (user-error "This answer has no choice %s" n)))
+         (title (substring choice 0 (min 60 (length choice))))
+         (agent (plist-get (toko-thread-row card) :agent))
+         (new (toko-stack-follow-up card card title (and (< (length title) (length choice)) choice))))
+    (toko-stack-send-from new (lambda (node) (toko-send-to-agent (rary-node node) agent)))
+    new))
+
+(defun toko-agent-choose (answer n)
+  "Reply to the answer node ANSWER with its choice N, from 1, and send the reply.
+See `toko-agent-choose-card'.  Return the node ID of the reply, or nil
+when a stack hides it."
+  (when-let* ((node (toko--card-node (toko-agent-choose-card (toko--node-card (rary-node answer)) n))))
+    (rary-node-id node)))
+
+(defun toko-agent-choices-panel (answer)
+  "Show the choices of the answer node ANSWER in a panel next to it.
+A click on a choice, its key 1 to 5, or `RET' on the selected choice
+sends it (`toko-agent-choose').  Write a reply runs `toko-agent-reply'."
+  (interactive (list (rary-node-id (toko--selected-card))))
+  (let* ((card (toko--node-card (rary-node answer)))
+         (choices (or (toko-agent-card-choices card) (user-error "This card has no choices")))
+         (go (lambda (n) (rary-hide-panel) (toko-agent-choose answer n))))
+    (rary-select (list answer))
+    (rary-actions-hide t)
+    (rary-show-panel
+     `(:title "Choose" :subtitle ,(plist-get (toko-thread-row card) :agent) :icon ,(toko--icon "list")
+              :anchor ,answer :width 360
+              :sections ((:items ((:type choice :key choice :value nil :radio nil
+                                         :rows ,(cl-loop for c in choices for i from 1
+                                                         collect (list :value i :title c
+                                                                       :badge (number-to-string i)))))))
+              :buttons ((:key cancel-button :label "Cancel" :hint "Esc")
+                        (:key reply :label "Write a reply" :hint "r")
+                        (:key choose :label "Choose" :hint "RET" :primary t)))
+     (lambda (action values)
+       (let ((n (alist-get 'choice values)))
+         (pcase action
+           ;; The arrows select a choice; a click or its digit sends it.
+           ('change (when (and n (or (mouse-event-p last-input-event)
+                                     (memq last-command-event '(?1 ?2 ?3 ?4 ?5))))
+                      (funcall go n)))
+           ('choose (when n (toko-agent-choose answer n)))
+           ('reply (toko-agent-reply answer))))))))
 
 (defun toko-agent-follow-up (node parent title &optional body format)
   "Add a follow-up card under NODE on the current board.  Return its node ID.
