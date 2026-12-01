@@ -735,14 +735,22 @@ in italic."
           (toko--tag-markup (plist-get (rary-node-data node) :tags)
                             (gethash (toko--node-card node) toko--card-labels))))
 
+(declare-function toko-agent-card-footer "toko-agent" (card))
+
+(defun toko--card-footer (card)
+  "Return the footer of the node of CARD (an ID): see `toko-agent-card-footer'."
+  (and (fboundp 'toko-agent-card-footer) (toko-agent-card-footer card)))
+
 (defun toko--node-plist (card)
-  "Return the node keys :title :text :format :color :style for the CARD plist.
-The style comes from the tags of the card and its archive state
-\(`toko--card-style')."
+  "Return the node keys :title :text :format :color :style :footer for CARD.
+CARD is a card plist.  The style comes from the tags of the card and its
+archive state \(`toko--card-style'), the footer from its answer
+statistics (`toko--card-footer')."
   (list :title (plist-get card :title) :text (plist-get card :body)
         :format (plist-get card :format) :color (plist-get card :color)
         :style (toko--card-style (toko-tags-list (plist-get card :tags)) (plist-get card :archived)
-                                 (toko--dark-p))))
+                                 (toko--dark-p))
+        :footer (toko--card-footer (plist-get card :id))))
 
 (defun toko--card-style (tags archived dark)
   "Return the rary style of a card with the list TAGS.
@@ -784,6 +792,7 @@ come only when `toko--show-archived' is non-nil."
                           (list :title title2 :text body :format (intern format)
                                 :color ccolor
                                 :style (toko--card-style (toko-tags-list tags) (eql archived 1) dark)
+                                :footer (toko--card-footer card)
                                 :data (append (list :card card :tags tags)
                                               (and (eql archived 1) (list :archived t))
                                               (toko--json-data data)))

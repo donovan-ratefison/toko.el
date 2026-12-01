@@ -499,5 +499,27 @@
                 (should (eq (plist-get run :process) (plist-get (gethash live toko-agent--runs) :process)))
                 (toko-agent-stop live)))))))))
 
+(ert-deftest toko-send-test-footer ()
+  "An answer card shows its statistics as footer, after the answer and after a reload."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (let ((toko-agent-notify 'never)
+              (label "claude-fake-1 · 38 s · 12k tokens · $0.04")
+              board card)
+          (with-current-buffer buf
+            (setq board toko--board
+                  card (toko-test--send q))
+            (should (equal (rary-node-footer (toko--card-node card)) label))
+            ;; The question card has no footer.
+            (should-not (rary-node-footer (rary-node q)))
+            (toko-flush)
+            (kill-buffer))
+          (with-current-buffer (toko-open-board board)
+            (should (equal (rary-node-footer (toko--card-node card)) label))
+            ;; A change of the card keeps the footer.
+            (toko-card-update card :title "Answer: new title")
+            (should (equal (rary-node-footer (toko--card-node card)) label))))))))
+
 (provide 'toko-send-test)
 ;;; toko-send-test.el ends here

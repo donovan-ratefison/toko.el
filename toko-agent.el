@@ -448,6 +448,13 @@ not there."
   (when-let* ((json (caar (toko--select "SELECT stats FROM threads WHERE card = ?" (list card)))))
     (json-parse-string json :object-type 'plist)))
 
+(defun toko-agent-card-footer (card)
+  "Return the footer of the node of CARD (an ID), or nil.
+The footer of an answer card is the `toko-agent-stats-label' of its
+statistics.  Other cards have no footer."
+  (let ((label (toko-agent-stats-label (toko-agent-answer-stats card))))
+    (and (not (string-empty-p label)) label)))
+
 ;;; The stream of a run in its live node
 
 (defconst toko-agent--tools
@@ -1355,8 +1362,9 @@ and STATS the value of `toko-agent--stats': see
 `toko-agent-answer-stats'.
 The answer follows the question in its thread, with the session of the
 run.  A new session becomes the current session of the agent.  The
-card pops in, and on a visible board a toast says that the answer
-came; else a message says it."
+card pops in, with its statistics as footer (`toko-agent-card-footer'),
+and on a visible board a toast says that the answer came; else a
+message says it."
   (let* ((text (string-trim (ansi-color-filter-apply (plist-get parsed :text))))
          (agent (plist-get run :agent))
          (session (or (plist-get parsed :session) (plist-get run :session)))
@@ -1377,6 +1385,7 @@ came; else a message says it."
                             :title (format "Answer: %s" (plist-get qcard :title))
                             :text text :format toko-agent-answer-format
                             :style (toko-tag-style-resolve '("answer") (toko--dark-p))
+                            :footer (toko-agent-card-footer card)
                             :data (list :card card :tags ":answer:")))
     (rary-node-fit-height id)
     (when (> (rary-node-h (rary-node id)) toko-agent-answer-max-height)
