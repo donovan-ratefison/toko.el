@@ -75,6 +75,7 @@ Emacs 32 with the canvas image type: the install script builds one.
 - [Command palette](#command-palette)
 - [Archive](#archive)
 - [Board look](#board-look)
+- [Card format](#card-format)
 - [Copy text and Copy image](#copy-text-and-copy-image)
 - [Library](#library)
 - [Tags](#tags)
@@ -258,6 +259,7 @@ minibuffer.
 | `s`, `/` | `toko-library` | Show the library panel on the board: search all cards and put one on the board (see [Library](#library)). |
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
+| `F` | `toko-set-format` | Give the selected cards the other format: Org or Markdown (see [Card format](#card-format)). |
 | `#` | `toko-tags` | Show the tag list: order, color, style and favorite of each tag (see [Tag styles](#tag-styles)). |
 | `C-k` | `toko-palette` | Show the command palette: search the actions, the agents, the boards and the cards (see [Command palette](#command-palette)). |
 | `a` | `toko-send-to-agent` | Show the Send dialog of the selected card, or of the selected cards (see [Send dialog](#send-dialog) and [Several cards](#several-cards)). |
@@ -270,7 +272,7 @@ minibuffer.
 | `V` | `toko-threads` | Show the list of the threads. |
 | `K` | `toko-stack-collapse` | Collapse the chain of the selected card into a stack, or expand the selected stack (see [Stacks](#stacks)). |
 | `y` | `toko-tidy-chain` | Put the chain of the selected card in the column layout of the answers (see [Tidy a chain](#tidy-a-chain)). |
-| `B` | `toko-look` | Show the look panel of the board: appearance, background color and pattern (see [Board look](#board-look)). |
+| `B` | `toko-look` | Show the look panel of the board: appearance, background color, pattern and the format of new cards (see [Board look](#board-look)). |
 | `w` | `toko-copy-text` | Put the text of the selected card (title, empty line, body) in the kill ring and on the clipboard. |
 | `W` | `toko-copy-image` | Put an image of the selected card on the clipboard, as image data (see [Copy text and Copy image](#copy-text-and-copy-image)). |
 | `DEL`, `<delete>` | `toko-archive` | Archive the selected cards and delete the selected edges, as one undo step (see [Archive](#archive)). |
@@ -296,35 +298,63 @@ most, in this order:
    else Reply on an answer, else View thread on a card of a thread,
    else Collapse chain on a card with an arrow to another card. A plain
    card has none.
-6. More.
+6. The format of the card: "Org" or "MD". A click gives the card the
+   other format (see [Card format](#card-format)).
+7. More.
+
+A bar has 6 buttons at most: when a card has 7, Copy image goes (More
+and the context menu have it).
 
 | Card | Action bar |
 |---|---|
-| A plain card | Edit, Send, Copy text, More |
-| A card with an image | Edit, Send, Copy text, Copy image, More |
-| A card with an arrow (no thread) | Edit, Send, Copy text, Collapse chain, More |
-| A card of a thread (a question) | Edit, Send, Copy text, View thread, More |
-| An answer of an agent | Edit, Send, Copy text, Reply, More |
-| An archived card (shown with `H`) | Edit, Send, Copy text, Restore, More |
+| A plain card | Edit, Send, Copy text, Format, More |
+| A card with an image | Edit, Send, Copy text, Copy image, Format, More |
+| A card with an arrow (no thread) | Edit, Send, Copy text, Collapse chain, Format, More |
+| A card of a thread (a question) | Edit, Send, Copy text, View thread, Format, More |
+| An answer of an agent | Edit, Send, Copy text, Reply, Format, More |
+| An archived card (shown with `H`) | Edit, Send, Copy text, Restore, Format, More |
 
 More shows a panel next to the card with all the actions of the card
 and their keys: Edit, Send to agent..., Send later..., Copy text, Copy
 image (dim when the card has no image), Duplicate, Color..., Tags...,
-History, View thread (on a card of a thread), Reply (on an answer),
+Format: Markdown (Format: Org on a Markdown card), History, View thread (on a card of a thread), Reply (on an answer),
 Collapse chain (on a card with an arrow), Archive (Restore on an
 archived card) and Remove from board... (it asks first). A click on a row runs it. The arrow keys move in the list
 and `RET` runs the selected row. `Esc` closes the panel.
 
 An image node has Copy image after View in its action bar.
 
-The context menu of a card adds Send to agent..., Send with the last
-choices, Tags..., History, Copy text, Copy image (when the card has an
-image) and Archive (Restore on an archived card). Its Delete item is
-Remove from board.... A card of a thread also has View thread. A card
-with an arrow to another card also has Collapse chain and Tidy chain.
-The context menu of the background starts with Board look..., and has
-Tags..., Legend... (the legend panel), Library..., Command
-palette..., Show (or Hide) archived cards and Archive done cards.
+The context menus have the layout of the Toko app: the frequent
+actions at the top, in groups, and the other actions in submenus. Each
+item keeps its key hint. The context menu of a card:
+
+| Row | Items |
+|---|---|
+| Edit | Edit the card (`RET`). An answer also has Reply, a card of a thread View thread, a link under the pointer Follow link. |
+| Send to agent... | The Send dialog (`a`). |
+| Send | Send with the last choices (`C-u a`), Send later... (`A`). |
+| Tags... | The tags of the card (`t`). |
+| Color | The colors of the card. |
+| Format | Org and Markdown, the current one marked (`F`). See [Card format](#card-format). |
+| Copy | Copy text (`w`), Copy image (`W`, when the card has an image), Copy card, Cut card, Duplicate. |
+| Arrange | Group, Link to a new node, Fit height to text, Zoom to node, Bring to front, and on a card with an arrow Collapse chain (`K`) and Tidy chain (`y`). |
+| Archive | Archive the card (`DEL`), or Restore an archived card (`U`). |
+| More | Rename..., Edit in side window, Edit at the bottom, History (`h`), Insert image into the card..., Remove from board... (`S-<delete>`), and each other item. |
+
+The context menu of the background:
+
+| Row | Items |
+|---|---|
+| New card here, Paste here | A new card, or the copied cards, at the pointer. |
+| Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live. |
+| Library..., Command palette..., Tags... | The panels (`/`, `C-k`, `#`). |
+| Board look... | The look panel (`B`). |
+| View | Fit view, Select all, Lay out, Minimap, Show (or Hide) archived cards (`H`), Legend..., Appearance, Background. |
+| Agents | Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
+| More | Archive done cards, Undo, Redo. |
+
+An item that another package adds to these menus goes to More. The
+menus of a stack, of a live node and of an edge do not change.
 
 ## Command palette
 
@@ -415,21 +445,25 @@ panels, the toasts and the title pill all use it. In the clean Emacs of
 window borders) has the same colors, so the whole frame is one
 surface. The colors are in `toko-look-colors`.
 
-`B`, the palette button of the toolbar, Board look... at the top of the
-context menu of the background, or Look... in the boards panel shows
-the look panel of the board:
+`B`, the palette button of the toolbar, Board look... in the context
+menu of the background, or Look... in the boards panel shows the look
+panel of the board. Each choice of a color shows a dot of that color:
 
-- Appearance: Toko (the default, light or dark as the Emacs theme),
-  Emacs theme (the colors of the faces of your Emacs theme, with a blue
-  accent when the theme gives a gray one), Light or Dark (the neutral
-  palettes of rary).
+- Appearance: Toko (the default, light or dark as the Emacs theme, with
+  a dot of the stone accent), Emacs theme (the colors of the faces of
+  your Emacs theme, with a blue accent when the theme gives a gray
+  one), Light or Dark (the neutral palettes of rary).
 - Background: Default (the color of the theme), Paper, Slate, Sage,
   Lavender, Rose, or Custom... (it shows the field Custom color and
-  starts its edit). The text is a hex color such as `#e8e4da`: the
+  starts its edit). Each tint has a dot of its light or its dark color,
+  for the appearance of the board; Custom... has a dot of the custom
+  color. The text of the field is a hex color such as `#e8e4da`: the
   board shows it as you type. Another text shows "Use #rrggbb" in red
-  under the field, and the board keeps its color. A tint shows its
-  light or its dark color for the appearance of the board.
-- Pattern: None, Dots, Grid, Cross or Lines.
+  under the field, and the board keeps its color. The row under the
+  colors is the pattern: None, Dots, Grid, Cross or Lines.
+- New cards: Org or Markdown, the format of the new cards (see
+  [Card format](#card-format)), with a line of example markup of that
+  format under it.
 
 Each change shows on the board at once. `RET` (Done) keeps the look.
 `Esc` (Cancel, or a click out of the panel) gives the board the look
@@ -439,7 +473,43 @@ look (from the boards panel, `M-x toko-switch-board`, the capture, the
 import of a Toko export, and the first board "Inbox").
 
 The submenus Background and Appearance of the context menu of the
-background (from rary) also change the look, and toko saves it too.
+background (from rary, in View) also change the look, and toko saves
+it too.
+
+## Card format
+
+A card is Org or Markdown text. The format decides how the card shows
+on the board (the headings, the emphasis, the lists, the code) and the
+major mode of its editor. To see the format of a card:
+
+- the format button of its action bar (rest the pointer on the card)
+  shows "Org" or "MD";
+- the header line of its editor starts with the format, Org or
+  Markdown;
+- the library rows start their detail with Org or MD.
+
+To change the format of a card, use one of these:
+
+- `F` on the board (`toko-set-format`): the selected cards get the
+  other format of the first one;
+- the format button of the action bar;
+- Format in the context menu of the card: Org or Markdown, the current
+  one marked;
+- Format: Markdown (or Format: Org) in the More panel;
+- in the editor, a click on the format in the header line, or `C-c C-x
+  F` (`toko-edit-toggle-format`): the editor gets the major mode of
+  the new format and keeps your text that is not saved.
+
+A change only changes the format: the text stays the same, and the
+card shows with the other format at once. It is one undo step (`C-/`
+gives the format back). toko saves it in the database, and the other
+boards that show the card show it in the new format too.
+
+The format of new cards is `toko-default-format` (Org by default). New
+cards in the look panel (`B`) shows it and changes it for all boards:
+toko saves the choice in the database, and the saved choice wins over
+the customized value when toko opens the database. `Esc` in the look
+panel gives back the format of before.
 
 ## Copy text and Copy image
 
@@ -765,7 +835,9 @@ options):
 The dialog fits in a 1920x1080 screen with all its rows open (Custom
 model, Send at and the row Cards). The fields Custom model and Send at
 have no label: the choice above them ("Custom...", "Pick a time...")
-names them.
+names them. The field Extra arguments has its name in the field
+("Extra arguments: --flag value"). A red dot marks a dangerous choice,
+for example Skip all.
 
 | Key or mouse | Action |
 |---|---|

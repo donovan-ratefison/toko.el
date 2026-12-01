@@ -29,6 +29,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - The Library button in the toolbar of a board, and Library... in the
   context menu of the background.
 
+- The card format shows and changes: the action bar of a card has a
+  format button ("Org" or "MD", a click gives the other format), the
+  header line of the editor starts with the format (a click or `C-c C-x
+  F` changes it), and the library rows start with Org or MD. `F` on the
+  board, Format in the context menu (Org and Markdown, the current one
+  marked) and the More panel change the selected cards. A change keeps
+  the text, is one undo step, goes to the database and shows on all
+  boards of the card.
+- New cards in the look panel shows and sets the format of new cards
+  (`toko-default-format`), with a line of example markup. The database
+  keeps the choice.
+
 ### Changed
 
 - The thread is a chat: the Markdown and the Org of the messages show
@@ -102,6 +114,21 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   library.
 - `RARY_REF` is a rary commit with panel columns, the preview item,
   tiles (chips with a card), icon chips and the buttons item.
+
+- The context menus have the layout of the Toko app: a card menu of
+  10 rows (Edit, Send to agent..., Send, Tags..., Color, Format, Copy,
+  Arrange, Archive, More) and a background menu of 10 rows (New card
+  here, Paste here, Add, Library..., Command palette..., Tags..., Board
+  look..., View, Agents, More), in groups, with the other actions in
+  submenus. Before: 22 rows on a card and 26 on the background.
+- The look panel shows its colors: a dot of each appearance and of each
+  background tint, and the custom color. It has no subtitle, and the
+  pattern is under the colors.
+- The Send dialog marks a dangerous preset (Skip all) with a red dot,
+  and the field Extra arguments has its name in the field: the long
+  dialog is 20 pixels shorter.
+- The panel Add an agent is shorter: the field Models has its hint in
+  the field. The welcome panel has a shorter text and the key `F`.
 
 ### Fixed
 
