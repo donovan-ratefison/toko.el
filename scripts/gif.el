@@ -13,7 +13,9 @@
 ;; answer as it comes (two tool lines, then the text), the answer card
 ;; with its cost footer, the thread of the card with a reply and its
 ;; answer, the chain
-;; of 4 cards collapsed into a stack, and a wide view of the board.
+;; of 4 cards collapsed into a stack, the command palette (C-k, a search,
+;; RET shows the card), the tag panel (#, the tag urgent, a new color on
+;; the card), and a wide view of the board.
 ;; Then it writes $GIF_OUT.mp4 and exits.  The frame has the look of the
 ;; clean frame of `make run' (`toko-demo-frame'), at the size of the
 ;; screen.
@@ -31,6 +33,8 @@
 (require 'toko-thread)
 (require 'toko-stack)
 (require 'toko-demo)
+(require 'toko-palette)
+(require 'toko-tags)
 
 (defvar gif--out (getenv "GIF_OUT") "Path of the video, without the extension.")
 (defvar gif--ffmpeg nil "The ffmpeg process.")
@@ -40,6 +44,14 @@
 (defvar gif--stack nil "Node ID of the stack.")
 (defvar gif--ids nil "Node IDs of the chain, before the collapse.")
 (defvar gif--goal nil "The view (X Y ZOOM) of the last `gif--frame'.")
+(defvar gif--last nil "The last place that `gif--settled' found.")
+
+(defun gif--settled (hit)
+  "Return the screen pixel of HIT when it is at the same place as at the last call.
+A panel that opens moves: a click must wait until it stays."
+  (let ((xy (gif--find-one hit)))
+    (prog1 (and xy (equal xy gif--last) xy)
+      (setq gif--last xy))))
 
 ;; Never the real agents: claude must be the fake agent.
 (unless (string-suffix-p "fake-agent.sh" (file-truename (or (executable-find "claude") "")))
@@ -319,7 +331,7 @@ make install
             (gif--video-start)))
     ;; A world box: the post at the left, with room above it for the
     ;; tips of its action bar and at its right for the live node.
-    (1.6 ,(lambda () (gif--frame [560 -150 1100 660] 1.0 0))
+    (1.6 ,(lambda () (gif--frame [560 -150 1100 660] 0.75 0))
          ,#'gif--still)
     ;; 2. The action bar of the post: the pointer goes along its buttons.
     (0.6 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 0.45 0.55) 0.8))
@@ -369,16 +381,30 @@ make install
                       (setq gif--stack (cl-find-if #'toko-stack--id (mapcar #'rary-node-id (rary-nodes)))))))
     ;; The stack and its last card, near: the pointer shows the bar of the stack.
     (0.8 ,(lambda () (gif--on-board (rary-select nil)
-                                    (gif--frame (list gif--stack (nth 3 gif--ids)) 0.6 140)))
+                                    (gif--frame (list gif--stack (nth 3 gif--ids)) 0.45 140)))
          ,#'gif--still)
     (0.2 ,(lambda () (gif--glide (gif--node-xy gif--stack 0.5 0.5) 0.7))
          ,(lambda () (and (gif--idle) (gif--bar gif--stack))))
-    ;; 6. A calm wide view of the whole board.
-    (1.4 ,(lambda () (gif--on-board (gif--frame nil 1.0 70))
+    ;; 6. The command palette: C-k, a search, RET shows the card of the
+    ;; tag urgent: step 7 changes its color.
+    (0.6 ,(lambda () (gif--on-board (rary-select nil)) (gif--xdo "key" "ctrl+k"))
+         ,(lambda () (and (gif--idle) (gif--find-one '(panel field query)))))
+    (0.3 ,(lambda () (gif--type "refunds")))
+    (0.6 ,(lambda () (gif--xdo "key" "Return"))
+         ,(lambda () (gif--on-board (equal (rary-selected-nodes) (list (gif--card "Refunds count twice"))))))
+    ;; 7. The tag panel: #, the tag urgent, a new color on its card.
+    (1.0 ,(lambda () (gif--on-board (rary-select nil)) (gif--xdo "key" "numbersign"))
+         ,(lambda () (and (gif--idle) (gif--find-one '(panel choice tag "urgent")))))
+    (0.3 ,(lambda () (gif--glide (gif--find-one '(panel choice tag "urgent")) 0.6 "sleep" "0.2" "click" "1"))
+         ,(lambda () (and (gif--idle) (gif--settled '(panel chips color "orange")))))
+    (0.4 ,(lambda () (gif--glide (gif--find-one '(panel chips color "orange")) 0.6 "sleep" "0.2" "click" "1")))
+    (1.2 ,(lambda () (gif--xdo "key" "Return")))
+    ;; 8. A calm wide view of the whole board.
+    (1.4 ,(lambda () (gif--on-board (gif--frame nil 0.35 70))
             (gif--glide (list (- (x-display-pixel-width) 200) (- (x-display-pixel-height) 60)) 0.8))
          ,#'gif--still)
     (0.1 ,(lambda () (gif--glide (gif--world 1150 690) 0.6)))
-    (2.6 ,#'gif--end))
+    (2.0 ,#'gif--end))
   "Steps: (PAUSE FUNCTION UNTIL).
 FUNCTION runs PAUSE seconds after the step before ends.  The step ends
 when UNTIL returns non-nil (default: the last xdotool process ended).")
@@ -413,6 +439,14 @@ and reads the pointer moves and the keys."
                (direction . right) (window-width . 0.5)))
 ;; No message in the echo area: the GIF shows the screen only.
 (setq inhibit-message t)
+;; The search fields of the panels edit in the minibuffer: the GIF shows
+;; the text in the panel only.
+(add-hook 'minibuffer-setup-hook
+          (lambda ()
+            (setq-local cursor-type nil)
+            (let ((bg (face-background 'default nil t)))
+              (face-remap-add-relative 'default :foreground bg)
+              (face-remap-add-relative 'minibuffer-prompt :foreground bg))))
 (setq frame-resize-pixelwise t)
 (toko-demo-frame)
 (set-frame-position nil 0 0)
