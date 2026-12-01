@@ -378,6 +378,96 @@ An empty new card goes with its last placement."
           ;; ponytail: a loose bound for a slow CI machine; the report has the real time.
           (should (< time 0.5)))))))
 
+;;; The column of the answers
+
+(defun toko-test--answer-node (node)
+  "Return the node of the first answer of the card of NODE, or nil."
+  (cl-loop for c in (toko-thread-children (toko--node-card (rary-node node)))
+           when (equal (plist-get (toko-thread-row c) :role) "answer")
+           return (toko--card-node c)))
+
+(defun toko-test--box (id)
+  "Return (X Y RIGHT BOTTOM) of node ID."
+  (let ((n (rary-node id)))
+    (list (rary-node-x n) (rary-node-y n)
+          (+ (rary-node-x n) (rary-node-w n)) (+ (rary-node-y n) (rary-node-h n)))))
+
+(defun toko-test--overlap-p (a b)
+  "Return non-nil when the nodes A and B overlap."
+  (pcase-let ((`(,ax ,ay ,ar ,ab) (toko-test--box a))
+              (`(,bx ,by ,br ,bb) (toko-test--box b)))
+    (and (< ax br) (< bx ar) (< ay bb) (< by ab))))
+
+(ert-deftest toko-test-answer-column ()
+  "The first answer goes at the right of its question; the next one under the reply, past a node."
+  (toko-test--with-db
+    (pcase-let* ((`(,buf ,q) (toko-test--agent-board))
+                 (toko-agents `(("fake" :kind plain :program ,toko-test--fake-agent)))
+                 (toko-agent--confirmed nil)
+                 (rary-animate nil))
+      (with-current-buffer buf
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (pcase-let* ((`(,qx ,qy ,qr ,_) (toko-test--box q))
+                       (live (toko-send-to-agent (rary-node q) "fake")))
+            ;; The live node and then the answer: at the right, at the same top.
+            (should (equal (butlast (toko-test--box live) 2) (list (+ qr 120) qy)))
+            (should (toko-test--wait (lambda () (toko-test--answer-node q))))
+            (let* ((a1 (rary-node-id (toko-test--answer-node q)))
+                   (r1 (toko-agent-follow-up a1 (toko--node-card (rary-node a1)) "Next" "Which first?"))
+                   (blocker (toko-place-card (toko-card-create :title "In the way"))))
+              (should (equal (butlast (toko-test--box a1) 2) (list (+ qr 120) qy)))
+              (should (< qx (+ qr 120)))
+              ;; The reply goes under the answer, in its column.
+              (should (equal (butlast (toko-test--box r1) 2)
+                             (list (+ qr 120) (+ (nth 3 (toko-test--box a1)) 60))))
+              ;; A node in the way of the next answer: the answer goes under it.
+              (rary-move-node blocker (+ qr 200) (+ (nth 3 (toko-test--box r1)) 60))
+              (toko-send-to-agent (rary-node r1) "fake")
+              (should (toko-test--wait (lambda () (toko-test--answer-node r1))))
+              (let ((a2 (rary-node-id (toko-test--answer-node r1))))
+                (should (= (rary-node-x (rary-node a2)) (+ qr 120)))
+                (should (>= (rary-node-y (rary-node a2)) (+ (nth 3 (toko-test--box blocker)) 24)))
+                (dolist (n (rary-nodes))
+                  (unless (equal (rary-node-id n) a2)
+                    (should-not (toko-test--overlap-p a2 (rary-node-id n)))))))))))))
+
+(ert-deftest toko-test-tidy-chain ()
+  "Tidy puts a chain of 3 cards in the column layout as one undo step; a stack stays collapsed."
+  (toko-test--with-db
+    (let ((buf (toko-test--open "A"))
+          (rary-animate nil))
+      (with-current-buffer buf
+        (let* ((ids (cl-loop for (title x y) in '(("Q" 0 0) ("A" 900 400) ("R" 100 700)
+                                                   ("S1" 0 1600) ("S2" 400 1600))
+                             collect (let ((id (toko-place-card (toko-card-create :title title))))
+                                       (rary-move-node id x y)
+                                       id)))
+               (before (mapcar #'toko-test--box ids))
+               stack)
+          (pcase-let ((`(,q ,a ,r ,s1 ,s2) ids))
+            (rary-add-edge q a)
+            (rary-add-edge a r)
+            (rary-add-edge s1 s2)
+            (require 'toko-stack)
+            (setq stack (toko-stack-collapse s1))
+            (setq before (append before (list (toko-test--box s2))))
+            ;; The context menu of a card of the chain has Tidy chain.
+            (should (lookup-key (toko-stack--context-menu (make-sparse-keymap) (list 'node a) 0 0)
+                                [toko-tidy-chain]))
+            (should (= (toko-tidy-chain a) 3))
+            (pcase-let ((`(,qx ,qy ,qr ,_) (toko-test--box q)))
+              (should (equal (list qx qy) '(0 0)))
+              (should (equal (butlast (toko-test--box a) 2) (list (+ qr 120) qy)))
+              (should (equal (butlast (toko-test--box r) 2)
+                             (list (+ qr 120) (+ (nth 3 (toko-test--box a)) 60)))))
+            ;; The stack stays collapsed: S1 hidden, S2 shown at its place.
+            (should (rary-node (car (toko-stack--row stack))))
+            (should-not (rary-node s1))
+            (should (equal (toko-test--box s2) (car (last before))))
+            ;; One undo step brings all cards back.
+            (rary-undo)
+            (should (equal (mapcar #'toko-test--box (list q a r)) (take 3 before)))))))))
+
 ;;; Agents
 
 (defun toko-test--agent-board ()

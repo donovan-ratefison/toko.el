@@ -128,9 +128,11 @@ list is (A B C)."
                                                         :created))
                                  (list c a b))))
               (should (equal times (sort (copy-sequence times) #'<))))
-            ;; C-u a with a selection: Together.
+            ;; C-u a with a selection: Together.  The send runs 1 s: it
+            ;; must still run when the test reads it.
             (rary-select (list a b))
-            (let ((current-prefix-arg '(4)))
+            (let ((current-prefix-arg '(4))
+                  (process-environment (cons "FAKE_AGENT_DELAY=1" process-environment)))
               (call-interactively #'toko-send-to-agent))
             (should-not (rary-panel))
             (should (= (length (plist-get (gethash (plist-get (car (toko-agent-runs)) :live) toko-agent--runs)

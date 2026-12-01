@@ -865,7 +865,10 @@ and Delete.  On a card with a chain, add Collapse chain.  This is in
           (define-key-after menu [toko-stack-collapse]
             `(menu-item ,(format "Collapse chain (%d cards)" n)
                         ,(lambda () (interactive) (toko-stack-collapse node-id))
-                        :keys "K"))))
+                        :keys "K"))
+          (define-key-after menu [toko-tidy-chain]
+            `(menu-item "Tidy chain" ,(lambda () (interactive) (toko-tidy-chain node-id))
+                        :keys "y"))))
       menu)
      (t menu))))
 

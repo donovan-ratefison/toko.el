@@ -54,6 +54,7 @@
 (declare-function toko-send-dialog "toko-ui" (node &optional later))
 (declare-function toko-stack-send-from "toko-stack" (cards fn))
 (declare-function toko-stack-hiding "toko-stack" (card))
+(declare-function toko-stack-chain "toko-stack" (node-id))
 
 (defun toko-agent--defaults ()
   "Return the agents of the PATH: claude and pi."
@@ -1155,14 +1156,56 @@ Stop `toko-agent--clock' when no send runs."
             (when (rary-node (plist-get r :live))
               (toko-agent--show-time (plist-get r :live) (plist-get r :time)))))))))
 
+(defconst toko-agent--column-gap 120
+  "Logical pixels between a question card and the column of its answers.")
+
+(defconst toko-agent--row-gap 60
+  "Logical pixels between two cards of the column of the answers.")
+
+(defun toko-agent--free-below (x y w h &optional ignore)
+  "Return the first Y2 from Y down where the box X, Y2, W, H is free.
+Free means 24 units or more from all nodes but the nodes of the list
+IGNORE (IDs).  The box goes down only: it stays in its column."
+  (let ((boxes (cl-loop for n in (rary-nodes)
+                        unless (member (rary-node-id n) ignore)
+                        collect (list (- (rary-node-x n) 24) (- (rary-node-y n) 24)
+                                      (+ (rary-node-x n) (rary-node-w n) 24)
+                                      (+ (rary-node-y n) (rary-node-h n) 24))))
+        hit)
+    (while (setq hit (cl-find-if (lambda (b) (and (< x (nth 2 b)) (< (nth 0 b) (+ x w))
+                                                  (< y (nth 3 b)) (< (nth 1 b) (+ y h))))
+                                 boxes))
+      (setq y (nth 3 hit)))
+    y))
+
+(defun toko-agent--answer-spot (question w h &optional ignore)
+  "Return (X Y), the place of a new answer box W x H of the node QUESTION.
+The answers of a chain make a column.  The first answer goes at the
+right of its question, at the same top, `toko-agent--column-gap'
+away.  When the question follows a card of the board in its thread
+\(a reply follows an answer), the answer goes in the column of that
+card, `toko-agent--row-gap' under it and under the question when the
+question is in the column too.  Then the box goes down until it
+overlaps no node but the nodes of the list IGNORE."
+  (let* ((q (rary-node question))
+         (bottom (lambda (n) (+ (rary-node-y n) (rary-node-h n))))
+         (prev (when-let* ((card (toko--node-card q))
+                           (parent (toko-thread-parent card)))
+                 (toko--card-node parent)))
+         (x (if prev (rary-node-x prev) (+ (rary-node-x q) (rary-node-w q) toko-agent--column-gap)))
+         (y (if (not prev)
+                (rary-node-y q)
+              (+ toko-agent--row-gap
+                 (if (and (< (rary-node-x q) (+ x w)) (< x (+ (rary-node-x q) (rary-node-w q))))
+                     (max (funcall bottom prev) (funcall bottom q))
+                   (funcall bottom prev))))))
+    (list x (toko-agent--free-below x y w h ignore))))
+
 (defun toko-agent--live-node (question view agent x y)
   "Add the live node of a send of the node QUESTION to AGENT.  Return its ID.
-The node shows the buffer VIEW at X, Y, or at a free place right of
-QUESTION, with a flow edge from QUESTION."
-  (let* ((node (rary-node question))
-         (spot (if x (list x y)
-                 (toko-free-spot (+ (rary-node-x node) (rary-node-w node) 120)
-                                 (rary-node-y node) 440 240)))
+The node shows the buffer VIEW at X, Y, or at the place of the answer
+\(see `toko-agent--answer-spot'), with a flow edge from QUESTION."
+  (let* ((spot (if x (list x y) (toko-agent--answer-spot question 440 240)))
          (rary-inhibit-undo t)
          (live (rary-live-add-buffer view (car spot) (cadr spot))))
     (rary-update-node live :w 440 :h 240
@@ -1390,9 +1433,11 @@ message says it."
     (rary-node-fit-height id)
     (when (> (rary-node-h (rary-node id)) toko-agent-answer-max-height)
       (rary-update-node id :h toko-agent-answer-max-height))
+    ;; The place of the live node, lower when the answer is taller.
     (let ((n (rary-node id)))
-      (apply #'rary-move-node id (toko-free-spot (rary-node-x n) (rary-node-y n)
-                                                 (rary-node-w n) (rary-node-h n) live)))
+      (rary-move-node id (rary-node-x n)
+                      (toko-agent--free-below (rary-node-x n) (rary-node-y n) (rary-node-w n) (rary-node-h n)
+                                              (list live id))))
     (rary-delete-node live)
     (let ((edges (and (rary-node question) (list (rary-add-edge question id :label agent)))))
       ;; A send of several cards: an edge from each other card.  A card
@@ -1557,8 +1602,11 @@ PARENT is non-nil, an edge goes from NODE to the new card."
          (node (rary-node node))
          (card (toko-card-create :title title :body body :format format :tags '("reply")))
          (row (toko-card card))
-         (spot (toko-free-spot (rary-node-x node) (+ (rary-node-y node) (rary-node-h node) 60)
-                               (rary-node-w node) 120))
+         ;; Under NODE, in the column of the answers.
+         (spot (list (rary-node-x node)
+                     (toko-agent--free-below (rary-node-x node)
+                                             (+ (rary-node-y node) (rary-node-h node) toko-agent--row-gap)
+                                             (rary-node-w node) 120)))
          (id (apply #'rary-add-node :x (car spot) :y (cadr spot) :w (rary-node-w node) :h 120
                     :data (list :card card :tags (plist-get row :tags))
                     (toko--node-plist row))))
@@ -1571,6 +1619,52 @@ PARENT is non-nil, an edge goes from NODE to the new card."
     (when parent
       (run-hook-with-args 'toko-agent-follow-up-functions (toko--node-card node) card))
     id))
+
+(defconst toko-agent--tidy-time 0.35 "Seconds of the motion of `toko-tidy-chain'.")
+
+(defun toko-tidy-chain (node-id)
+  "Put the chain of the card NODE-ID in the column layout of the answers.
+The chain is the cards that arrows reach from NODE-ID (see
+`toko-stack-chain'): the question, the answers and the replies.  Its
+first card stays in place.  The other cards make a column at its
+right, at its top and `toko-agent--column-gap' away, in chain order,
+`toko-agent--row-gap' apart; a card goes lower when another node is in
+the way.  The cards glide to their places.  The change is one undo
+step.  A stack stays collapsed: its cards are not in the chain.
+Interactively, use the selected card."
+  (interactive (list (rary-node-id (toko--selected-card))))
+  (let* ((ids (toko-stack-chain node-id))
+         (root (rary-node (car ids)))
+         (x (+ (rary-node-x root) (rary-node-w root) toko-agent--column-gap))
+         (y (rary-node-y root))
+         (moves (cl-loop for id in (cdr ids)
+                         for n = (rary-node id)
+                         for top = (toko-agent--free-below x y (rary-node-w n) (rary-node-h n) ids)
+                         do (setq y (+ top (rary-node-h n) toko-agent--row-gap))
+                         collect (list id (rary-node-x n) (rary-node-y n) x top)))
+         (start (float-time)))
+    (unless (cdr ids)
+      (user-error "This card has no chain"))
+    (rary-run-animation
+     'toko-tidy
+     (lambda (now)
+       (let ((u (if (and now (< now 1.0e+INF)) (min 1.0 (/ (- now start) toko-agent--tidy-time)) 1.0)))
+         (if (< u 1.0)
+             ;; The steps of the motion are no undo steps.
+             (let ((rary-inhibit-undo t)
+                   (e (- 1.0 (expt (- 1.0 u) 3))))
+               (pcase-dolist (`(,id ,x0 ,y0 ,x1 ,y1) moves)
+                 (rary-move-node id (+ x0 (* e (- x1 x0))) (+ y0 (* e (- y1 y0)))))
+               t)
+           ;; The end: one undo step from the start places.
+           (let ((rary-inhibit-undo t))
+             (pcase-dolist (`(,id ,x0 ,y0) moves)
+               (rary-move-node id x0 y0)))
+           (rary-undo-group
+             (pcase-dolist (`(,id ,_ ,_ ,x1 ,y1) moves)
+               (rary-move-node id x1 y1)))
+           nil))))
+    (length ids)))
 
 (defun toko-agent--deleted (type id)
   "Stop the run of node ID when the user deletes it.

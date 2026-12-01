@@ -662,6 +662,7 @@ selected there.  A bad value shows the panel again."
                            ("#" . "Tags: colors and styles")
                            ("v" . "Thread of an answer")
                            ("K" . "Collapse a chain into a stack")
+                           ("y" . "Tidy a chain: answers in a column")
                            ("DEL" . "Archive (H shows the archived cards)")
                            ("?" . "This help"))))))
         :buttons '((:key guide :label "Open the guide")

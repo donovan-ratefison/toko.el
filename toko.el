@@ -1097,6 +1097,7 @@ The library uses it to show the new state.")
   "v" #'toko-thread
   "V" #'toko-threads
   "K" #'toko-stack-collapse
+  "y" #'toko-tidy-chain
   "B" #'toko-look
   "w" #'toko-copy-text
   "W" #'toko-copy-image
@@ -2005,6 +2006,7 @@ centers on the stack, and the editor of the card opens."
 (declare-function toko-ui-update-title "toko-ui" ())
 (autoload 'toko-import "toko-import" "Import a JSON export of the Toko app." t)
 (autoload 'toko-stack-collapse "toko-stack" "Collapse the chain of the selected card into a stack." t)
+(autoload 'toko-tidy-chain "toko-agent" "Put the chain of the selected card in the column layout of the answers." t)
 (autoload 'toko-stack-expand "toko-stack" "Expand a stack: show its cards again." t)
 (autoload 'toko-stack-hiding "toko-stack" "Return the stack of the current board that hides a card.")
 (autoload 'toko-stack-hidden-board "toko-stack" "Return the board where a stack hides a card.")
