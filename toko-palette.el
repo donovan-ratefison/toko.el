@@ -37,6 +37,7 @@
     (toko-find "Find a card...")
     (toko-boards-panel "Boards")
     (toko-look "Board look")
+    (toko-toggle-appearance "Light or dark appearance")
     (toko-thread "View thread")
     (toko-threads "Threads of the agents")
     (toko-runs "Running sends")

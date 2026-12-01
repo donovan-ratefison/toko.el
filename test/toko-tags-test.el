@@ -162,7 +162,7 @@
         (should (eq (plist-get (rary-panel) :focus) 'filter))
         (pcase-let ((`(,todo ,plain) (toko-tags-test--rows 'tag)))
           (should (equal (plist-get todo :title) "#todo"))
-          (should (equal (plist-get todo :color) (toko-tag-hex "todo" (toko--dark-p))))
+          (should (equal (plist-get todo :color) (toko-tag-hex "todo" (toko-dark-p))))
           (should (equal (plist-get todo :detail) "Ticket"))
           (should (equal (plist-get todo :badge) "Favorite · 1 card"))
           (should (equal (plist-get plain :detail) "No style"))

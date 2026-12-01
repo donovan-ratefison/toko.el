@@ -191,7 +191,7 @@ first card comes.
 run. A board is a rary board: all keys and mouse actions of rary work.
 Each change goes to the database 0.4 seconds after the last change, in
 one transaction (`toko-save-delay`): text, title, position, size,
-color, edges, groups, appearance and background. The view is saved
+color, edges, groups, colors and background. The view is saved
 when you change the board, when you kill its buffer and when Emacs
 exits.
 
@@ -256,7 +256,8 @@ minibuffer.
 
 The toolbar at the top right of the board has, in this order: Board
 look (`B`), Tag legend, Library (`/`), Minimap (`m`), Show archived
-cards (`H`) and Help (`?`), then the light and dark switch. Rest the
+cards (`H`) and Help (`?`), then the light and dark switch (`T`): it
+switches all of toko (see [Light and dark](#light-and-dark)). Rest the
 pointer on a button to see its name and its key. A button of a choice
 that is on (Minimap, Show archived cards) has a light fill.
 
@@ -291,7 +292,8 @@ above it.
 | `V` | `toko-threads` | Show the list of the threads. |
 | `K` | `toko-stack-collapse` | Collapse the chain of the selected card into a stack, or expand the selected stack (see [Stacks](#stacks)). |
 | `y` | `toko-tidy-chain` | Put the chain of the selected card in the column layout of the answers (see [Tidy a chain](#tidy-a-chain)). |
-| `B` | `toko-look` | Show the look panel of the board: appearance, background color, pattern and the format of new cards (see [Board look](#board-look)). |
+| `B` | `toko-look` | Show the look panel of the board: the appearance of toko, the colors, background color and pattern of the board, and the format of new cards (see [Board look](#board-look)). |
+| `T` | `toko-toggle-appearance` | Switch all of toko between light and dark: the boards, the threads, the history, the editors and the frame (see [Light and dark](#light-and-dark)). |
 | `w` | `toko-copy-text` | Put the text of the selected card (title, empty line, body) in the kill ring and on the clipboard. |
 | `W` | `toko-copy-image` | Put an image of the selected card on the clipboard, as image data (see [Copy text and Copy image](#copy-text-and-copy-image)). |
 | `DEL`, `<delete>` | `toko-archive` | Archive the selected cards and delete the selected edges, as one undo step (see [Archive](#archive)). |
@@ -370,7 +372,7 @@ The context menu of the background:
 | Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live. |
 | Library..., Command palette..., Tags... | The panels (`/`, `C-k`, `#`). |
 | Board look... | The look panel (`B`). |
-| View | Fit view, Select all, Lay out, Minimap (`m`, checked when it shows), Show (or Hide) archived cards (`H`), Legend..., Appearance, Background. |
+| View | Fit view, Select all, Lay out, Minimap (`m`, checked when it shows), Show (or Hide) archived cards (`H`), Legend..., Appearance (Auto, Light or Dark, for all of toko), Background. |
 | Agents | Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
 | More | Archive done cards, Undo, Redo. |
 
@@ -454,22 +456,22 @@ A board does not fill up: archive the cards that you do not need now.
 
 ## Board look
 
-![The look panel of a board: a preview of a new card at the left, then each appearance, background color and pattern as a small card on a piece of board in that look](docs/board-look.png)
+![The look panel of a board: a preview of a new card at the left, then each appearance, colors, background color and pattern as a small card on a piece of board in that look](docs/board-look.png)
 
-Each board has its own look: an appearance, a background color and a
-pattern. toko saves the look with the board, and the board gets it
-again at the next open.
+Light or dark is one state for all of toko (see [Light and
+dark](#light-and-dark)). Each board has its own colors (Toko or Emacs
+theme), background color and pattern. toko saves them with the board,
+and the board gets them again at the next open.
 
 The default look is the Toko look: the colors of the Toko app. The
 canvas is the paper of the app, the cards and the panels are white,
 the borders and the text are the zinc grays of the app, and the arrows,
 the selection and the primary buttons have the colors of the stones of
-the logo. The Toko look follows the Emacs theme: on a light theme it
-is light, on a dark theme it is dark. The canvas, the cards, the
-panels, the toasts and the title pill all use it. In the clean Emacs of
-`make run` and `make demo`, the frame (its border, the echo area, the
-window borders) has the same colors, so the whole frame is one
-surface. The colors are in `toko-look-colors`.
+the logo. The Toko look has a light and a dark version. The canvas,
+the cards, the panels, the toasts and the title pill all use it. In
+the clean Emacs of `make run` and `make demo`, the frame (its border,
+the echo area, the window borders) has the same colors, so the whole
+frame is one surface. The colors are in `toko-look-colors`.
 
 `B`, the palette button of the toolbar, Board look... in the context
 menu of the background, or Look... in the boards panel shows the look
@@ -482,11 +484,15 @@ two columns and fits a 1920x1080 screen without a scroll:
 - New cards (left): Org or Markdown, the format of the new cards (see
   [Card format](#card-format)), with the same example text in the
   markup of that format under it.
-- Appearance: Toko (the default, light or dark as the Emacs theme),
-  Emacs theme (the colors of the faces of your Emacs theme, with a blue
-  accent when the theme gives a gray one), Light or Dark (the neutral
-  palettes of rary). Each tile shows the card and the board in that
-  appearance, with the background color of the board.
+- Appearance of Toko: Auto, Light or Dark, for all of toko (see [Light
+  and dark](#light-and-dark)). Each tile shows a card in the Toko look
+  of that state.
+- Colors (this board): Toko (the default) or Emacs theme (the colors
+  of the faces of your Emacs theme, with a blue accent when the theme
+  gives a gray one). When the Emacs theme is light and toko is dark (or
+  the reverse), a board with Emacs theme shows the Toko look. Each tile
+  shows the card and the board in these colors, with the background
+  color of the board.
 - Background: Default (the color of the theme), Paper, Slate, Sage,
   Lavender, Rose, or Custom... (it shows the field Custom color and
   starts its edit). Each tile shows its color for the appearance of the
@@ -504,9 +510,36 @@ of the board in the setting `default-look`: each new board gets this
 look (from the boards panel, `M-x toko-switch-board`, the capture, the
 import of a Toko export, and the first board "Inbox").
 
-The submenus Background and Appearance of the context menu of the
-background (from rary, in View) also change the look, and toko saves
-it too.
+The submenu Background of the context menu of the background (from
+rary, in View) also changes the look, and toko saves it too. The
+submenu Appearance sets the state of all of toko.
+
+### Light and dark
+
+![A board and its thread in the dark look, after one click on the moon button of the board](docs/dark.png)
+
+The sun or moon button at the top right of a board, `T`, the
+Appearance submenu of the context menu (in View), the appearance in
+the look panel and the row "Light or dark appearance" of the command
+palette set the light or dark state of all of toko
+(`toko-set-appearance`, `toko-toggle-appearance`):
+
+- Auto (the default): toko follows the Emacs theme, light on a light
+  theme, dark on a dark theme. A new theme changes toko at once.
+- Light or Dark: toko keeps this state, whatever the Emacs theme is.
+
+One click changes all the open boards, the threads and their composer,
+the list of the threads, the history and its diffs, the card editors,
+the capture and the editor of a card in a stack, the panels and the
+toasts. The database keeps the state (the setting `appearance`): toko
+opens in it the next time. Before this version, Light and Dark were
+looks of one board: an old board with them shows the Toko look in the
+state of toko. In the clean Emacs of `make run` and `make
+demo`, the frame follows too, and the Emacs theme changes between
+`modus-operandi` and `modus-vivendi` (`toko-demo-themes`), so the code
+blocks and the echo area have colors for the state. A program can add
+a function to `toko-look-changed-hook`: it runs after each change, and
+`toko-dark-p` gives the state.
 
 ## Card format
 
@@ -1662,9 +1695,9 @@ names the two versions (`Today 14:02 → Current`). The text has the card
 font. Added lines have a soft green tint, removed lines a soft red
 tint, and the words that changed in a line a stronger tint (the refine
 of `diff-mode`). The colors come from the Toko palette, light or dark
-as the Emacs theme. A hunk starts with `Line N`. The buffer text stays a
-unified diff, so the keys of `diff-mode` work. `q` (or Close) kills the
-diff only.
+as toko (see [Light and dark](#light-and-dark)). A hunk starts with
+`Line N`. The buffer text stays a unified diff, so the keys of
+`diff-mode` work. `q` (or Close) kills the diff only.
 
 ![A diff of an old version against the current text](docs/history-diff.png)
 
@@ -1827,7 +1860,11 @@ A second import of the same file makes no duplicates:
   sticker has the color of the ticket tag.
 - An expand restores the places, the sizes and the edges of the cards,
   but not their z-order: the cards come back on top.
-- In the appearance Emacs theme, rary takes the accent color of a
+- Outside the frame of `make run`, the faces of your Emacs theme stay:
+  when toko is dark on a light theme, the syntax colors of a code block
+  and the Org or Markdown colors of an editor are the colors of the
+  light theme.
+- With the colors Emacs theme, rary takes the accent color of a
   board from the face `region`. When that color is a gray (for example
   in `modus-operandi`), a board of toko takes the blue of the Toko app:
   a gray primary button looks disabled.

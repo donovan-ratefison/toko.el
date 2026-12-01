@@ -73,14 +73,15 @@
         ;; The palette button of the toolbar.
         (run-hook-with-args 'rary-toolbar-functions 'toko-look)
         (should (equal (plist-get (rary-panel) :title) "Board look"))
-        (should (equal (toko-ui-test--labels 'appearance) '("Toko" "Emacs theme" "Light" "Dark")))
+        (should (equal (toko-ui-test--labels 'appearance) '("Auto" "Light" "Dark")))
+        (should (equal (toko-ui-test--labels 'colors) '("Toko" "Emacs theme")))
         ;; Each choice is a tile: a card on a piece of board in its look.
-        (should (equal (mapcar (lambda (o) (plist-get (plist-get o :node) :theme))
-                               (cddr (plist-get (toko-ui-test--item 'appearance) :options)))
-                       '(light dark)))
-        ;; Toko and Emacs theme: the theme vectors of the two looks of `auto'.
+        (should (equal (mapcar (lambda (o) (aref (plist-get (plist-get o :node) :theme) 0))
+                               (cdr (plist-get (toko-ui-test--item 'appearance) :options)))
+                       (list #xf6f6f7 #x0d0d0f)))
+        ;; Toko and Emacs theme: the theme vectors of the two colors.
         (pcase-let ((`(,toko ,emacs) (mapcar (lambda (o) (plist-get (plist-get o :node) :theme))
-                                             (plist-get (toko-ui-test--item 'appearance) :options))))
+                                             (plist-get (toko-ui-test--item 'colors) :options))))
           (should (equal toko (let ((toko--emacs-colors nil)) (toko-ui--theme))))
           (should (equal emacs (let ((toko--emacs-colors t)) (toko-ui--theme)))))
         (should (equal (toko-ui-test--labels 'color)
@@ -97,12 +98,16 @@
           (should (eq (plist-get (plist-get preview :node) :format) 'org))
           (should (string-search "=code=" (plist-get (plist-get preview :node) :text))))
         (should (equal (rary-panel-values)
-                       '((format . org) (appearance . auto) (color . default) (pattern . dots))))
+                       '((format . org) (appearance . auto) (colors . toko) (color . default)
+                         (pattern . dots))))
         ;; Each chip shows on the board at once.
         (rary-panel--set 'pattern 'grid)
         (should (eq (plist-get (rary-background) :pattern) 'grid))
+        ;; Light or dark is the state of all of toko: rary stays in `auto'.
         (rary-panel--set 'appearance 'light)
-        (should (eq (rary-appearance) 'light))
+        (should (eq toko-appearance 'light))
+        (should (eq (rary-appearance) 'auto))
+        (should-not (rary-dark-p))
         (rary-panel--set 'color "Sage")
         (should (eql (plist-get (rary-background) :color) #xf0f4f0))
         ;; Custom... shows the field Custom color with the color of the board,
@@ -151,28 +156,32 @@
         ;; Esc gives back the look of the open.
         (rary-panel-cancel)
         (should-not (rary-panel))
-        (should (eq (rary-appearance) 'auto))
+        (should (eq toko-appearance 'auto))
         (should (equal (rary-background) '(:color nil :pattern dots)))
         ;; Use for new boards, then Done.
         (toko-look)
         (rary-panel--set 'appearance 'dark)
+        (rary-panel--set 'colors 'emacs)
         (rary-panel--set 'color "Slate")
         (rary-panel--set 'pattern 'cross)
         (should-not (toko-setting "default-look"))
         (rary-panel--press 'default)
         (should (equal (toko-setting "default-look")
-                       '(:appearance "dark" :background #x181b21 :pattern "cross")))
+                       '(:appearance "emacs" :background #x181b21 :pattern "cross")))
         (should (equal (plist-get (rary-panel) :title) "Board look"))
         (rary-panel-accept)
         (should-not (rary-panel))
-        (should (eq (rary-appearance) 'dark))
+        (should (eq toko-appearance 'dark))
+        (should (rary-dark-p))
+        (should toko--emacs-colors)
         (should (equal (rary-background) '(:color #x181b21 :pattern cross)))
         ;; A new board of the boards panel gets the default look.
         (execute-kbd-macro "b")
         (ert-simulate-keys (kbd "F r e s h RET") (rary-panel--set 'board 'custom)))
       (with-current-buffer (window-buffer)
         (should (equal (toko-board-name toko--board) "Fresh"))
-        (should (eq (rary-appearance) 'dark))
+        (should toko--emacs-colors)
+        (should (rary-dark-p))
         (should (equal (rary-background) '(:color #x181b21 :pattern cross))))
       ;; A new board of the capture too.
       (with-temp-buffer
@@ -183,7 +192,7 @@
           (toko-capture)))
       (should (equal (toko--select "SELECT appearance, background, pattern FROM boards
                                       WHERE name = 'Ideas'")
-                     '(("dark" #x181b21 "cross")))))))
+                     '(("emacs" #x181b21 "cross")))))))
 
 ;; A fake `rary-theme' stands for a light or a dark Emacs
 ;; theme, as a batch Emacs has no faces with colors.
@@ -203,7 +212,7 @@ The chip Emacs theme gives the colors of the Emacs theme, and a reload keeps it.
                 (c (alist-get (if dark 'dark 'light) toko-look-colors)))
             (with-current-buffer buf
               (should (eq (rary-appearance) 'auto))
-              (should (eq (toko--dark-p) dark))
+              (should (eq (toko-dark-p) dark))
               (should (equal (funcall rary-theme-function)
                              (vector (plist-get c :paper) (plist-get c :surface) (plist-get c :border)
                                      (plist-get c :ink) (plist-get c :text) (plist-get c :edge)
@@ -214,8 +223,9 @@ The chip Emacs theme gives the colors of the Emacs theme, and a reload keeps it.
                               (alist-get 'default face-remapping-alist)))
               (toko-look)
               (should (eq (toko-ui-test--value 'appearance) 'auto))
+              (should (eq (toko-ui-test--value 'colors) 'toko))
               ;; Emacs theme: the colors of `rary-theme', saved as "emacs".
-              (rary-panel--set 'appearance 'emacs)
+              (rary-panel--set 'colors 'emacs)
               (rary-panel-accept)
               (should (equal (aref (funcall rary-theme-function) 0) (if dark #x101010 #xfafafa)))
               (toko-flush)
@@ -228,9 +238,9 @@ The chip Emacs theme gives the colors of the Emacs theme, and a reload keeps it.
                 (should toko--emacs-colors)
                 (should (eq (rary-appearance) 'auto))
                 (toko-look)
-                (should (eq (toko-ui-test--value 'appearance) 'emacs))
+                (should (eq (toko-ui-test--value 'colors) 'emacs))
                 ;; Back to Toko.
-                (rary-panel--set 'appearance 'auto)
+                (rary-panel--set 'colors 'toko)
                 (rary-panel-accept)
                 (should-not toko--emacs-colors)
                 (should (equal (aref (funcall rary-theme-function) 0) (plist-get c :paper)))))))))))
@@ -248,7 +258,7 @@ The chip Emacs theme gives the colors of the Emacs theme, and a reload keeps it.
         (should (equal (plist-get (rary-panel) :title) "Board look"))))))
 
 (ert-deftest toko-look-test-two-boards-reload ()
-  "Two boards keep two looks after the save delay and a reload."
+  "Two boards keep two backgrounds and one light or dark state after a reload."
   (toko-test--with-db
     (let* ((rary-animate nil)
            (a (toko-test--open "A"))
@@ -257,21 +267,23 @@ The chip Emacs theme gives the colors of the Emacs theme, and a reload keeps it.
         (rary-set-appearance 'dark)
         (rary-set-background :color #x1f1a1b :pattern 'grid))
       (with-current-buffer b
-        (rary-set-appearance 'light)
+        (should (rary-dark-p))
         (rary-set-background :pattern 'lines))
       (should (toko-test--wait
                (lambda () (equal (mapcar #'cddr (toko--select "SELECT name, view, appearance, background,
                                                                  pattern FROM boards ORDER BY name"))
-                                 '(("dark" #x1f1a1b "grid") ("light" nil "lines"))))))
+                                 '(("auto" #x1f1a1b "grid") ("auto" nil "lines"))))))
       (let ((ids (mapcar (lambda (buf) (buffer-local-value 'toko--board buf)) (list a b))))
         (let ((kill-buffer-query-functions nil))
           (mapc #'kill-buffer (list a b)))
         (toko-close)
+        (setq toko-appearance 'auto)
         (with-current-buffer (toko-board-buffer (car ids))
-          (should (eq (rary-appearance) 'dark))
+          (should (eq toko-appearance 'dark))
+          (should (rary-dark-p))
           (should (equal (rary-background) '(:color #x1f1a1b :pattern grid))))
         (with-current-buffer (toko-board-buffer (cadr ids))
-          (should (eq (rary-appearance) 'light))
+          (should (rary-dark-p))
           (should (equal (rary-background) '(:color nil :pattern lines))))))))
 
 ;;; Action bar and More

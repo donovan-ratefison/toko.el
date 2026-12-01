@@ -56,6 +56,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   minimap".
 - `RARY_REF` is a rary commit where a toast goes up above the minimap
   when they would meet in a narrow window.
+- One light or dark state for all of toko: the sun or moon button of a
+  board, `T` (`toko-toggle-appearance`), the Appearance submenu, the
+  look panel and the command palette change all the open boards, the
+  threads and their composer, the list of the threads, the history and
+  its diffs, the card editors, the capture, the editor of a card in a
+  stack and the frame of `make run`. Auto follows the Emacs theme. The
+  database keeps the state (setting `appearance`). `toko-dark-p` gives
+  it and `toko-look-changed-hook` runs after a change.
 
 ### Changed
 
@@ -175,6 +183,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Close and `q` in the history kill the list, its previews and its
   diffs, and give the windows back to the board. In a diff, they kill
   the diff only.
+- The look panel has Appearance of Toko (Auto, Light, Dark, for all of
+  toko) and Colors (Toko or Emacs theme, for the board) in place of
+  one Appearance of the board. Light and Dark are no longer looks of
+  one board: an old board with them shows the Toko look in the state
+  of toko. The frame of `make run` changes its Emacs theme between
+  `modus-operandi` and `modus-vivendi` with the state
+  (`toko-demo-themes`).
 
 ### Fixed
 

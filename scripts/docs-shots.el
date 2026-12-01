@@ -13,7 +13,8 @@
 ;; stack.png, library.png, palette.png, tag-list.png, tag-panel.png,
 ;; tag-styles.png, history.png, history-diff.png, agent-reply.png,
 ;; tidy-chain.png, thread.png (with the composer of a reply),
-;; agent-failed.png and board-look.png.
+;; agent-failed.png, board-look.png and dark.png (a board and its
+;; thread after a click on the moon button).
 ;; The frame is the clean frame of `make run' (`toko-demo-frame') at
 ;; the top left of the screen.  Each shot is cropped: the dialogs and
 ;; the panels to their box, the other shots to the frame without the
@@ -341,6 +342,22 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
                                            (rary-panel--set 'color "Sage")
                                            (rary-panel--set 'pattern 'grid))))
     (1.2 ,(lambda () (docs-shots--shot "board-look")
+            (docs-shots--key "Return")))
+    ;; Light and dark: the board Inbox and its thread, then one click
+    ;; on the moon button of the board (its action, `rary-toggle-appearance').
+    (0.5 ,(lambda () (docs-shots--size 1920 1064)
+            (toko-switch-board (car (cl-find "Inbox" (toko-boards) :key #'cadr :test #'equal)))
+            (docs-shots--board-only)
+            (let* ((board (car (toko--boards)))
+                   (thread (with-current-buffer board
+                             (toko-thread (toko--node-card (rary-node "answer"))))))
+              (delete-other-windows (get-buffer-window board))
+              (set-window-buffer (split-window (get-buffer-window board) nil 'right) thread))
+            (docs-shots--on-board (rary-select nil)
+                                  (rary-set-view 0 0 0.8)
+                                  (rary-toggle-appearance))))
+    (1.5 ,(lambda () (docs-shots--quiet)
+            (docs-shots--shot "dark")
             (with-current-buffer "*Messages*"
               (write-region nil nil (concat docs-shots--dir "messages.txt")))
             (kill-emacs 0))))

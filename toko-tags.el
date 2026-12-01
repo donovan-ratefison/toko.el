@@ -126,7 +126,7 @@ search field."
          (filter toko-tags--filter)
          (tags (cl-remove-if-not (lambda (tag) (string-search (downcase filter) (downcase tag))) all))
          (counts (toko-tags--counts))
-         (dark (toko--dark-p)))
+         (dark (toko-dark-p)))
     (list :title "Tags"
           :subtitle "The upper tag wins a style slot. Click a tag to edit it."
           :icon toko-tags--icon
@@ -214,7 +214,7 @@ card has no halo, and the style has the color of TAG."
         (setq look (plist-put look :label tag)))
       (when (eq (plist-get look :presence) 'faded)
         (cl-remf look :halo))
-      (if-let* ((hex (toko-tag-hex tag (toko--dark-p))))
+      (if-let* ((hex (toko-tag-hex tag (toko-dark-p))))
           (plist-put look :color hex)
         look))))
 
@@ -289,7 +289,7 @@ shows a name field with the text NAME (default TAG) and ERROR,
          (names (toko-tag-names))
          (pos (cl-position tag names :test #'equal))
          (count (toko-tags--count tag))
-         (dark (toko--dark-p))
+         (dark (toko-dark-p))
          (base (list :title (concat "#" tag)
                      :subtitle (if style (toko-tags--summary style t)
                                  "No style yet. Pick a preset, or a value of each part.")
@@ -550,7 +550,7 @@ tags whose name contains its text, without case."
                                                           (lambda (n) (member tag (toko-tags-list (plist-get (rary-node-data n) :tags))))
                                                           (rary-nodes))))
                                                   (list :value tag :title (concat "#" tag)
-                                                        :color (toko-tag-hex tag (toko--dark-p))
+                                                        :color (toko-tag-hex tag (toko-dark-p))
                                                         :detail (if-let* ((style (plist-get (toko-tag tag) :style)))
                                                                     (toko-tags--summary style t)
                                                                   "No style")

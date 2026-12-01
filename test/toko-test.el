@@ -27,7 +27,8 @@ Kill the board buffers and delete the directory at the end."
           (toko-directory (file-name-as-directory dir))
           (toko--db nil)
           (toko--db-file nil)
-          (toko-default-format toko-default-format))
+          (toko-default-format toko-default-format)
+          (toko-appearance toko-appearance))
      (unwind-protect
          (progn ,@body)
        (dolist (b (toko--boards))
@@ -238,7 +239,10 @@ Kill the board buffers and delete the directory at the end."
           (should (eq (rary-edge-kind e) 'step))
           (should (eql (rary-edge-color e) #x2563eb))
           (should (equal (rary-edge-from e) (rary-node-id a)))
-          (should (eq (rary-appearance) 'dark))
+          ;; The dark appearance of rary is the state of all of toko.
+          (should (eq toko-appearance 'dark))
+          (should (eq (rary-appearance) 'auto))
+          (should (rary-dark-p))
           (should (eq (plist-get (rary-background) :pattern) 'grid)))))))
 
 (ert-deftest toko-test-delete-placement-keeps-card ()

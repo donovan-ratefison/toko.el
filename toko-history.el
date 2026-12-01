@@ -618,5 +618,8 @@ interactive call), ask first."
     (run-hooks 'toko-cards-changed-hook)
     (message "Restored the version of %s." (plist-get version :date))))
 
+;; The faces of this file follow the state of toko, not the Emacs theme.
+(toko--look-faces)
+
 (provide 'toko-history)
 ;;; toko-history.el ends here

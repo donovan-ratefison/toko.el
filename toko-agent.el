@@ -1428,7 +1428,7 @@ message says it."
     (setq id (rary-add-node :x (rary-node-x lnode) :y (rary-node-y lnode) :w 360
                             :title (format "Answer: %s" (plist-get qcard :title))
                             :text text :format toko-agent-answer-format
-                            :style (toko-tag-style-resolve '("answer") (toko--dark-p))
+                            :style (toko-tag-style-resolve '("answer") (toko-dark-p))
                             :footer (toko-agent-card-footer card)
                             :data (list :card card :tags ":answer:")))
     (rary-node-fit-height id)

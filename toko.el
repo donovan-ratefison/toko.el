@@ -63,6 +63,13 @@ The Board look panel (`toko-look') changes it and saves it in the
 database: the saved value wins when toko opens the database."
   :type '(choice (const org) (const markdown)))
 
+(defvar toko-appearance 'auto
+  "The light or dark state of all of toko: `auto', `light' or `dark'.
+`auto' follows the Emacs theme (`toko-look-dark-p').  The boards, the
+threads, the history, the editors, the panels and the frame of `make
+run' show it.  Use `toko-set-appearance' to change it: the setting
+appearance of the database keeps it.")
+
 (defcustom toko-tag-colors nil
   "Alist (TAG . COLOR) of the tag colors on the cards.
 COLOR is a color name or #RRGGBB.  A tag without a color is dim.
@@ -222,6 +229,11 @@ Add a new step at the end; never change an old one.")
               toko--db-file file)
         (when-let* ((format (toko-setting "default-format")))
           (setq toko-default-format (intern format)))
+        (let ((appearance (intern (or (toko-setting "appearance") "auto"))))
+          (if (eq appearance toko-appearance)
+              (toko--look-faces)
+            (setq toko-appearance appearance)
+            (toko--look-changed)))
         ;; Each entry point opens the database first: the scheduled
         ;; sends come back without a board on the screen.
         (toko-scheduled-restore)))
@@ -500,10 +512,6 @@ plist or nil), :position and :favorite.")
 
 (defvar-local toko--dark nil "Non-nil when the styles of this board use the dark colors.")
 
-(defun toko--dark-p ()
-  "Return non-nil when the current buffer is a rary board with a dark look."
-  (and (derived-mode-p 'rary-mode) (rary-dark-p)))
-
 (defconst toko-look-colors
   '((light :paper #xf6f6f7 :surface #xffffff :border #xe4e4e7 :ink #x09090b
            :text #x3f3f46 :muted #x71717a :edge #x8e8471 :accent #x5b5341 :tint #xefeee9)
@@ -522,13 +530,88 @@ surface for the code and the answers of a thread.")
 DARK non-nil gives the color of the dark look.  See `toko-look-colors'."
   (format "#%06x" (plist-get (alist-get (if dark 'dark 'light) toko-look-colors) key)))
 
+(defface toko-paper
+  `((((background dark)) :background ,(toko-look-color :paper t) :foreground ,(toko-look-color :text t))
+    (t :background ,(toko-look-color :paper) :foreground ,(toko-look-color :text)))
+  "Face of the editors of toko: the paper and the text of the Toko look.
+The card editor, the capture and the editor of a card in a stack have
+it (`toko-paper-remap').  It is light or dark as `toko-dark-p'."
+  :group 'toko)
+
+(defun toko-paper-remap ()
+  "Give the current buffer the colors of the face `toko-paper'.
+The text, the fringes and the header line get them."
+  (dolist (face '(default fringe header-line header-line-inactive))
+    (face-remap-add-relative face 'toko-paper)))
+
 (defun toko-look-dark-p ()
   "Return non-nil when the Emacs theme of the selected frame is dark.
-The Toko look uses its dark colors then."
-  (let ((bg (face-background 'default nil t)))
-    (if (color-defined-p bg)
-        (color-dark-p (color-name-to-rgb bg))
-      (eq (frame-parameter nil 'background-mode) 'dark))))
+It is the look of a rary board in the appearance `auto'.  The
+appearance `auto' of toko (`toko-appearance') follows it."
+  (rary-dark-p (rary-theme)))
+
+(defvar toko-look-changed-hook nil
+  "Hook run after a change of the light or dark state of toko.
+The state is `toko-dark-p'.  When it runs, the faces of toko already
+have their new colors.  Each type of buffer gives itself the new state
+from this hook: the boards, the threads, the frame of `make run'.")
+
+(defun toko-dark-p ()
+  "Return non-nil when toko shows its dark look.
+See `toko-appearance'."
+  (pcase toko-appearance
+    ('dark t)
+    ('light nil)
+    (_ (toko-look-dark-p))))
+
+(defun toko--look-faces ()
+  "Give the faces of toko the colors of the state `toko-dark-p'.
+A face of toko with a dark spec first, ((background dark)), and a light
+spec last gets one of the two as its override spec: the face does not
+follow the Emacs theme, but the state of toko."
+  (let ((dark (toko-dark-p)))
+    (dolist (face (face-list))
+      (when-let* (((string-prefix-p "toko-" (symbol-name face)))
+                  (spec (get face 'face-defface-spec))
+                  ((equal (caar spec) '((background dark)))))
+        (face-spec-set face `((t ,@(cdr (if dark (car spec) (car (last spec))))))
+                       'face-override-spec)))))
+
+(defun toko--look-changed ()
+  "Give all of toko the light or dark state of `toko-dark-p'.
+Set the faces of toko, then run `toko-look-changed-hook'."
+  (toko--look-faces)
+  (run-hooks 'toko-look-changed-hook))
+
+(defun toko-set-appearance (appearance)
+  "Set the light or dark state of all of toko to APPEARANCE.
+APPEARANCE is `auto' (follow the Emacs theme), `light' or `dark'.  All
+the boards, the threads, the history, the editors and the frame of
+`make run' change.  The database keeps it (setting appearance).
+Interactively, read the appearance."
+  (interactive (list (intern (completing-read "Appearance: " '("auto" "light" "dark") nil t nil nil
+                                              (symbol-name toko-appearance)))))
+  (unless (memq appearance '(auto light dark))
+    (error "Bad appearance, need auto, light or dark: %S" appearance))
+  (toko-set-setting "appearance" (symbol-name appearance))
+  (unless (eq appearance toko-appearance)
+    (setq toko-appearance appearance)
+    (toko--look-changed)))
+
+(defun toko-toggle-appearance ()
+  "Switch all of toko between its light and its dark look.
+This is the sun or moon button of a board and the key T."
+  (interactive)
+  (toko-set-appearance (if (toko-dark-p) 'light 'dark)))
+
+(defun toko--theme-changed (&rest _)
+  "Follow a new Emacs theme when `toko-appearance' is `auto'.
+This is in `enable-theme-functions' and `disable-theme-functions'."
+  (when (eq toko-appearance 'auto)
+    (toko--look-changed)))
+
+(add-hook 'enable-theme-functions #'toko--theme-changed)
+(add-hook 'disable-theme-functions #'toko--theme-changed)
 
 (defvar-local toko--emacs-colors nil
   "Non-nil when the board takes its colors from the Emacs theme.
@@ -709,7 +792,7 @@ The tag line gets the tag colors again too."
   (with-current-buffer buf
     (let ((rary-inhibit-change-hooks t)
           (rary-inhibit-undo t)
-          (dark (toko--dark-p)))
+          (dark (toko-dark-p)))
       (setq toko--dark dark)
       (dolist (node (rary-nodes))
         (when (toko--node-card node)
@@ -779,7 +862,7 @@ in italic."
     (concat "\n<span size=\"small\">"
             (mapconcat (lambda (tag)
                          (let ((color (and (not (member tag labels))
-                                           (toko-tag-hex tag (toko--dark-p)))))
+                                           (toko-tag-hex tag (toko-dark-p)))))
                            (if color
                                (format "<span foreground=\"%s\"><b>#%s</b></span>"
                                        color (xml-escape-string tag))
@@ -809,7 +892,7 @@ statistics (`toko--card-footer')."
   (list :title (plist-get card :title) :text (plist-get card :body)
         :format (plist-get card :format) :color (plist-get card :color)
         :style (toko--card-style (toko-tags-list (plist-get card :tags)) (plist-get card :archived)
-                                 (toko--dark-p))
+                                 (toko-dark-p))
         :footer (toko--card-footer (plist-get card :id))))
 
 (defun toko--card-style (tags archived dark)
@@ -875,10 +958,9 @@ BOARD is the board of the buffer.  Its stacks show collapsed."
   (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
                (rary-inhibit-change-hooks t)
                (rary-inhibit-undo t)
+               ;; Light or dark is `toko-appearance': the board keeps only its colors.
                (dark (progn (setq toko--emacs-colors (equal appearance "emacs"))
-                            (when appearance
-                              (rary-set-appearance (if toko--emacs-colors 'auto (intern appearance))))
-                            (toko--dark-p))))
+                            (toko-dark-p))))
     (rary-add-nodes (toko--placement-nodes board dark))
     (pcase-dolist (`(,id ,src ,dst ,label ,kind ,color ,data)
                    (toko--select "SELECT id, src, dst, label, kind, color, data FROM edges
@@ -919,11 +1001,37 @@ TYPE is `node' or `edge'.  ID can be a list of IDs."
 
 (defun toko--board-changed ()
   "Mark the board settings dirty.  This is in `rary-board-changed-hook'.
-A change from a light to a dark look gives the tags their other color."
-  (unless (eq toko--dark (toko--dark-p))
+A light or dark appearance of rary (its sun or moon button, its
+Appearance menu) becomes the state of all of toko (`toko-set-appearance'),
+and the board goes back to the appearance `auto' of rary.  A change
+from a light to a dark look gives the tags their other color."
+  (let ((appearance (rary-appearance)))
+    (unless (eq appearance 'auto)
+      (rary-set-appearance 'auto)
+      (toko-set-appearance appearance)))
+  (unless (eq toko--dark (toko-dark-p))
     (toko--restyle (current-buffer)))
   (setq toko--dirty-board t)
   (toko--schedule))
+
+(defun toko--boards-look ()
+  "Give each board the light or dark state of toko (`toko-dark-p').
+The board crossfades to its new colors.  This is in
+`toko-look-changed-hook'."
+  (dolist (buf (toko--boards))
+    (with-current-buffer buf
+      (if (eq (rary-appearance) 'auto)
+          (progn (when (fboundp 'rary-fx-crossfade)
+                   (rary-fx-crossfade))
+                 (rary-refresh-theme))
+        (rary-set-appearance 'auto))
+      (unless (eq toko--dark (toko-dark-p))
+        (toko--restyle buf))
+      (toko--frame-border))))
+
+;; Last: the frame of `make run' takes its colors first, then the
+;; border of a board frame takes the color of its board.
+(add-hook 'toko-look-changed-hook #'toko--boards-look 90)
 
 (defun toko--schedule ()
   "Start the timer of `toko-flush' again."
@@ -944,9 +1052,7 @@ A change from a light to a dark look gives the tags their other color."
     (toko--exec "UPDATE boards SET view = ?, appearance = ?, background = ?, pattern = ?
                    WHERE id = ?"
                   (list (json-serialize (vconcat (rary-view)))
-                        (if (and toko--emacs-colors (eq (rary-appearance) 'auto))
-                            "emacs"
-                          (symbol-name (rary-appearance)))
+                        (if toko--emacs-colors "emacs" "auto")
                         color (symbol-name pattern)
                         toko--board))))
 
@@ -977,7 +1083,7 @@ of the card.  Return the list of the changed card IDs."
                                                          :tags (if row (plist-get row :tags) ""))
                                               :archived nil)
                           :style (toko--card-style (and row (toko-tags-list (plist-get row :tags))) nil
-                                                   (toko--dark-p)))
+                                                   (toko-dark-p)))
         (puthash new id seen)
         nil))
      ((null row)
@@ -1129,6 +1235,7 @@ The library uses it to show the new state.")
   "F" #'toko-set-format
   "y" #'toko-tidy-chain
   "B" #'toko-look
+  "T" #'toko-toggle-appearance
   "m" #'toko-toggle-minimap
   "w" #'toko-copy-text
   "W" #'toko-copy-image
@@ -1490,6 +1597,16 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-stack-edge-ends "toko-stack" (edge))
 (declare-function rary-show-toast "rary-panel" (text &rest props))
 
+(defun toko--appearance-menu ()
+  "Return the Appearance submenu: Auto, Light and Dark, for all of toko."
+  (let ((map (make-sparse-keymap "Appearance")))
+    ;; `define-key' puts a new item first.
+    (pcase-dolist (`(,a ,label) '((dark "Dark") (light "Light") (auto "Auto (Emacs theme)")))
+      (define-key map (vector a)
+        `(menu-item ,label ,(lambda () (interactive) (toko-set-appearance a))
+                    :button (:radio . ,(eq a toko-appearance)))))
+    map))
+
 (defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
 On the background, add the tag list and the legend.
@@ -1509,6 +1626,8 @@ This is in `rary-context-menu-functions' of a board of toko."
       `(menu-item ,(if toko--show-archived "Hide archived cards" "Show archived cards")
                   toko-toggle-archived :keys "H"))
     (define-key-after menu [toko-archive-done] '(menu-item "Archive done cards" toko-archive-done))
+    ;; The Appearance submenu of rary: light or dark is the state of all of toko.
+    (define-key menu [appearance] `(menu-item "Appearance" ,(toko--appearance-menu)))
     ;; The Minimap item of rary: the board keeps the choice.
     (define-key menu [minimap]
       `(menu-item "Minimap" toko-toggle-minimap :keys "m" :button (:toggle . ,rary--minimap))))
@@ -1729,6 +1848,9 @@ The editor gets the major mode of the new format; its text does not change."
 The format is a button: a click gives the card its other format."
   (when (toko--editor-node)
     (toko-card-edit-mode 1)
+    ;; A major mode change empties the remaps: give them again.
+    (unless (assq 'fringe face-remapping-alist)
+      (toko-paper-remap))
     ;; First: the header of rary is wider than a small editor.
     (setq header-line-format
           (list '(:eval (when-let* ((node (toko--editor-node)))
@@ -1947,7 +2069,7 @@ An archived card leaves the board, or fades when the board shows the
 archived cards.  A card back from the archive shows again at its
 placement.  These are model changes: bind `rary-inhibit-change-hooks'
 and `rary-inhibit-undo' for a change of the view only."
-  (let ((dark (toko--dark-p)) gone add)
+  (let ((dark (toko-dark-p)) gone add)
     (dolist (card cards)
       (let ((node (toko--card-node card))
             (archived (plist-get (toko-card card) :archived)))

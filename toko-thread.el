@@ -420,11 +420,23 @@ WIDTH), in their order."
   (let ((e (assoc (nth (mod (sxhash-equal agent) (length toko-thread--agent-colors))
                        toko-thread--agent-colors)
                   toko-tag-palette)))
-    (if (toko-look-dark-p) (nth 2 e) (nth 1 e))))
+    (if (toko-dark-p) (nth 2 e) (nth 1 e))))
 
 (defun toko-thread--agent-face (agent)
   "Return the face of the name AGENT: bold in the color of the agent."
   (list :foreground (toko-thread--agent-color agent) :weight 'bold))
+
+(defun toko-thread--look-changed ()
+  "Show each thread again in the light or dark state of toko.
+The agent colors are in the text of a thread.  This is in
+`toko-look-changed-hook'."
+  (dolist (buf (buffer-list))
+    (with-current-buffer buf
+      ;; A thread of another database (a new `toko-directory') stays.
+      (when (and (derived-mode-p 'toko-thread-mode) (toko-card toko-thread--root))
+        (toko-thread--render)))))
+
+(add-hook 'toko-look-changed-hook #'toko-thread--look-changed)
 
 (defun toko-thread--fit (&optional window)
   "Give WINDOW margins that center the thread in a column of 96 characters at most.
@@ -1197,6 +1209,9 @@ a new buffer."
       (toko-threads-refresh))
     (pop-to-buffer buf)
     buf))
+
+;; The faces of this file follow the state of toko, not the Emacs theme.
+(toko--look-faces)
 
 (provide 'toko-thread)
 ;;; toko-thread.el ends here

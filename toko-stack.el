@@ -197,7 +197,7 @@ of the last card."
 (defun toko-stack--style (tags count)
   "Return the style of a stack of COUNT cards whose first card has TAGS.
 The style of the tags stays; the stack and its badge \"N cards\" win."
-  (let ((style (copy-sequence (toko-tag-style-resolve tags (toko--dark-p)))))
+  (let ((style (copy-sequence (toko-tag-style-resolve tags (toko-dark-p)))))
     (cl-remf style :icon)
     (append (list :stack count :mark 'badge :label (format "%d cards" count))
             (cl-loop for (k v) on style by #'cddr
@@ -396,7 +396,7 @@ Interactively, expand the selected stack.  The change is one undo step."
          (node (plist-get snap :node))
          (hidden (mapcar (lambda (plist)
                            (plist-put plist :data (toko-stack--without (plist-get plist :data) :stack)))
-                         (toko--placement-nodes toko--board (toko--dark-p) id))))
+                         (toko--placement-nodes toko--board (toko-dark-p) id))))
     (rary-undo-group
       (let ((rary-inhibit-undo t))
         (toko--transaction
@@ -612,6 +612,7 @@ This is for a card that a stack hides: the stack stays collapsed."
         (goto-char (point-min))
         (set-buffer-modified-p nil)
         (toko-stack-edit-mode 1)
+        (toko-paper-remap)
         (setq toko-stack--card card
               header-line-format
               (concat " " (toko-capture--button "Save C-c C-c" #'toko-stack-edit-save
