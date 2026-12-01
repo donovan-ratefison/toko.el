@@ -1,27 +1,40 @@
-;;; gif.el --- The GIF of the core loop of toko on a private X server  -*- lexical-binding: t; -*-
+;;; gif.el --- The GIF of toko on a private X server  -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 
 ;; scripts/gif.sh loads this file in a clean Emacs on Xvfb, with HOME in
-;; a temporary directory and the fake agent as claude.  It makes a small
-;; project and a board, records the screen with ffmpeg while it plays
-;; the core loop with real keys (xdotool): capture a region, send it,
-;; the queued then running live node, the answer, a reply, an archive
-;; with its toast.  Then it writes $GIF_OUT.mp4 and exits.
+;; a temporary directory and the fake agent as claude.  It makes the
+;; board Launch (colors, tag styles, Org and Markdown, an image, arrows
+;; and a group), records the screen with ffmpeg and plays this with the
+;; pointer and real keys (xdotool): the camera moves in, the action bar
+;; of a card, the Send dialog with the model opus, the live node and the
+;; answer, the thread of the card with a reply and its answer, the chain
+;; of 4 cards collapsed into a stack, and a wide view of the board.
+;; Then it writes $GIF_OUT.mp4 and exits.
+;;
+;; Each step waits for a condition: a loaded machine makes the fake
+;; agent and the redraws slow.  The pointer moves and the keys come from
+;; xdotool processes that run while Emacs reads its events, so the hover
+;; and the typed text show as they come.
 
 ;;; Code:
 
 (require 'toko)
 (require 'toko-agent)
-(require 'toko-capture)
 (require 'toko-ui)
+(require 'toko-thread)
+(require 'toko-stack)
 
 (defvar gif--out (getenv "GIF_OUT") "Path of the video, without the extension.")
 (defvar gif--ffmpeg nil "The ffmpeg process.")
-(defvar gif--ids nil "Alist (KEY . NODE-ID) of the cards of the board.")
-(defvar gif--reply nil "Node ID of the reply card.")
+(defvar gif--xdo nil "The last xdotool process.")
+(defvar gif--pointer nil "The screen pixel (X Y) of the pointer after the last move.")
+(defvar gif--errors nil "Errors of the steps, newest first.")
+(defvar gif--stack nil "Node ID of the stack.")
+(defvar gif--ids nil "Node IDs of the chain, before the collapse.")
+(defvar gif--goal nil "The view (X Y ZOOM) of the last `gif--frame'.")
 
 ;; Never the real agents: claude must be the fake agent.
 (unless (string-suffix-p "fake-agent.sh" (file-truename (or (executable-find "claude") "")))
@@ -29,187 +42,368 @@
   (kill-emacs 1))
 
 ;; The first run of a command asks a question.  The GIF does not show it.
-(advice-add 'yes-or-no-p :override (lambda (&rest _) t))
+(advice-add 'yes-or-no-p :override #'always)
 
-(defun gif--run (&rest args)
-  "Run xdotool with ARGS and wait for it."
-  (apply #'call-process "xdotool" nil nil nil args))
+;;; Pointer and keys
+
+(defun gif--xdo (&rest args)
+  "Run xdotool with ARGS in the background.
+Emacs reads each move and key while xdotool runs.  The step waits
+for the end of the process (see `gif--idle')."
+  (setq gif--xdo (make-process :name "xdotool" :command (cons "xdotool" args) :noquery t)))
+
+(defun gif--idle ()
+  "Return non-nil when the last xdotool process ended."
+  (not (process-live-p gif--xdo)))
+
+(defun gif--moves (xy &optional seconds)
+  "Return the xdotool arguments of a pointer move to the screen pixel XY.
+The move takes SECONDS (default 0.6) in small steps with an ease-in-out."
+  (let* ((n (max 2 (round (* 40 (or seconds 0.6)))))
+         (x0 (car gif--pointer))
+         (y0 (cadr gif--pointer))
+         args)
+    (dotimes (i n)
+      (let* ((u (/ (1+ i) (float n)))
+             (e (* u u (- 3 (* 2 u)))))
+        (setq args (nconc args (list "mousemove"
+                                     (number-to-string (round (+ x0 (* e (- (car xy) x0)))))
+                                     (number-to-string (round (+ y0 (* e (- (cadr xy) y0)))))
+                                     "sleep" "0.025")))))
+    (setq gif--pointer xy)
+    args))
+
+(defun gif--glide (xy &optional seconds &rest then)
+  "Move the pointer to XY in SECONDS, then run the xdotool arguments THEN."
+  (apply #'gif--xdo (append (gif--moves xy seconds) then)))
+
+(defun gif--type (text)
+  "Type TEXT at a human speed."
+  (gif--xdo "type" "--delay" "75" text))
+
+;;; Board
 
 (defun gif--board ()
   "Return the board buffer."
   (car (toko--boards)))
 
-(defun gif--select (&rest keys)
-  "Select the board window and the cards of KEYS (symbols or node IDs)."
-  (select-window (get-buffer-window (gif--board)))
+(defmacro gif--on-board (&rest body)
+  "Run BODY in the board buffer."
+  `(with-current-buffer (gif--board) ,@body))
+
+(defun gif--screen (px py)
+  "Return the screen pixel (X Y) of the canvas pixel PX, PY of the board."
+  (let ((in (window-inside-pixel-edges (get-buffer-window (gif--board))))
+        (fe (frame-edges nil 'inner-edges)))
+    (list (round (+ (nth 0 fe) (nth 0 in) px)) (round (+ (nth 1 fe) (nth 1 in) py)))))
+
+(defun gif--world (x y)
+  "Return the screen pixel of the world point X, Y of the board."
+  (gif--on-board
+   (pcase-let ((`(,vx ,vy ,z) (rary-view)))
+     (gif--screen (* z (- x vx)) (* z (- y vy))))))
+
+(defun gif--node-xy (id &optional fx fy)
+  "Return the screen pixel of the point FX, FY of node ID.
+FX and FY are parts of the width and the height (default 0.5 and 0.4)."
   (with-current-buffer (gif--board)
-    (rary-select (mapcar (lambda (k) (if (symbolp k) (alist-get k gif--ids) k)) keys))))
+    (pcase-let ((n (rary-node id))
+                (`(,vx ,vy ,z) (rary-view)))
+      (gif--screen (* z (- (+ (rary-node-x n) (* (or fx 0.5) (rary-node-w n))) vx))
+                   (* z (- (+ (rary-node-y n) (* (or fy 0.4) (rary-node-h n))) vy))))))
 
-(defun gif--node-xy (id)
-  "Return the screen pixel (X Y) near the top of node ID."
+(defun gif--find (pred)
+  "Return the screen pixels of the board where `rary-hit' satisfies PRED.
+The value is an alist (HIT X Y) with the center of the pixels of each
+HIT, from left to right.  It reads the last frame: call it when the
+element shows."
   (with-current-buffer (gif--board)
-    (let* ((n (rary-node id))
-           (v (rary-view))
-           (in (window-inside-pixel-edges (get-buffer-window (current-buffer))))
-           (fe (frame-edges nil 'inner-edges)))
-      (list (+ (nth 0 fe) (nth 0 in)
-               (round (* (- (+ (rary-node-x n) (* 0.6 (rary-node-w n))) (nth 0 v)) (nth 2 v))))
-            (+ (nth 1 fe) (nth 1 in)
-               (round (* (- (+ (rary-node-y n) 30) (nth 1 v)) (nth 2 v))))))))
+    (let* ((win (get-buffer-window))
+           (w (window-body-width win t))
+           (h (window-body-height win t))
+           (sums (make-hash-table :test #'equal))
+           out)
+      (cl-loop for py from 2 below h by 5 do
+               (cl-loop for px from 2 below w by 5
+                        for hit = (rary-hit px py)
+                        when (and hit (funcall pred hit))
+                        do (let ((s (gethash hit sums '(0 0 0))))
+                             (puthash hit (list (+ (nth 0 s) px) (+ (nth 1 s) py) (1+ (nth 2 s))) sums))))
+      (maphash (lambda (hit s)
+                 (push (cons hit (gif--screen (/ (nth 0 s) (nth 2 s)) (/ (nth 1 s) (nth 2 s)))) out))
+               sums)
+      (sort out (lambda (a b) (< (cadr a) (cadr b)))))))
 
-(defun gif--point-at (id)
-  "Move the pointer onto node ID."
-  (apply #'gif--run "mousemove" (mapcar #'number-to-string (gif--node-xy id))))
+(defun gif--find-one (hit)
+  "Return the screen pixel (X Y) of the center of HIT, or nil."
+  (cdr (assoc hit (gif--find (lambda (h) (equal h hit))))))
 
-(defun gif--jump (fn &rest args)
-  "Call FN with ARGS without the view animation.
-A view animation changes all pixels of many frames: the GIF gets big."
-  (let ((rary-animate nil))
-    (apply fn args)))
+(defun gif--bar (id)
+  "Return the alist (KEY X Y) of the buttons of the action bar of node ID."
+  (mapcar (lambda (b) (cons (nth 2 (car b)) (cdr b)))
+          (gif--find (lambda (h) (and (eq (car h) 'actions) (equal (cadr h) id) (nth 2 h))))))
 
-(defun gif--answer-of (key)
-  "Return the node ID of the answer card of the card KEY, or nil."
+(defun gif--frame (ids &optional seconds margin)
+  "Move the view to the nodes IDS (all nodes when nil) in SECONDS.
+IDS can also be a world box [X Y W H].  MARGIN is in pixels (default
+40).  The zoom is 1.0 at most."
   (with-current-buffer (gif--board)
-    (when-let* ((card (car (toko-thread-children (toko--node-card (rary-node (alist-get key gif--ids)))))))
-      (rary-node-id (toko--card-node card)))))
+    (let* ((nodes (and (listp ids) (mapcar #'rary-node (or ids (mapcar #'rary-node-id (rary-nodes))))))
+           (x0 (and nodes (apply #'min (mapcar #'rary-node-x nodes))))
+           (y0 (and nodes (apply #'min (mapcar #'rary-node-y nodes))))
+           (x1 (and nodes (apply #'max (mapcar (lambda (n) (+ (rary-node-x n) (rary-node-w n))) nodes))))
+           (y1 (and nodes (apply #'max (mapcar (lambda (n) (+ (rary-node-y n) (rary-node-h n))) nodes))))
+           (box (if nodes (vector x0 y0 (- x1 x0) (- y1 y0)) ids))
+           (m (or margin 40))
+           (win (get-buffer-window))
+           (w (window-body-width win t))
+           (h (window-body-height win t))
+           (z (min 1.0 (/ (- w m m) (float (aref box 2))) (/ (- h m m) (float (aref box 3)))))
+           (view (list (- (+ (aref box 0) (/ (aref box 2) 2.0)) (/ w 2.0 z))
+                       (- (+ (aref box 1) (/ (aref box 3) 2.0)) (/ h 2.0 z))
+                       z)))
+      (setq gif--goal view)
+      (if seconds
+          (rary-animate-view (nth 0 view) (nth 1 view) (nth 2 view) seconds)
+        (apply #'rary-set-view view)))))
 
-(defconst gif--notes "#+title: Invoice app
+(defun gif--still ()
+  "Return non-nil when the view of the board is at `gif--goal'."
+  (gif--on-board (cl-every (lambda (a b) (< (abs (- a b)) 1e-3)) (rary-view) gif--goal)))
 
-* Refunds count twice in the monthly total
-A refund of 40 EUR on invoice 1042 lowers the total by 80 EUR.
-The report of March is wrong by the sum of all refunds.
-Look at =monthly_total= in =report.py=.
+(defun gif--card (title)
+  "Return the node ID of the card with TITLE on the board, or nil."
+  (with-current-buffer (gif--board)
+    (when-let* ((n (cl-find title (rary-nodes) :key #'rary-node-title :test #'equal)))
+      (rary-node-id n))))
 
-* Ideas
-- Export the report as CSV.
-"
-  "The notes file of the project.")
+(defun gif--answer (id)
+  "Return the node ID of the first answer to the card of node ID, or nil."
+  (with-current-buffer (gif--board)
+    (when-let* ((id)
+                (card (car (toko-thread-children (toko--node-card (rary-node id)))))
+                (node (toko--card-node card)))
+      (rary-node-id node))))
+
+(defun gif--chain ()
+  "Return the node IDs of the post, its answer, the reply and its answer."
+  (let* ((post (gif--card "Draft the launch post"))
+         (a1 (gif--answer post))
+         (reply (gif--answer a1)))
+    (list post a1 reply (gif--answer reply))))
+
+;;; The board Launch
+
+(defconst gif--tag-styles
+  '(("todo" "teal" "todo") ("urgent" "rose" "urgent") ("done" "emerald" "done")
+    ("idea" "violet" "idea") ("note" "amber" "note") ("waiting" "orange" "waiting")
+    ("ref" "blue" "ref") ("answer" "violet" nil) ("reply" "violet" "reply"))
+  "Tag styles: (TAG COLOR PRESET).  PRESET nil keeps the default style.")
 
 (defconst gif--cards
-  '((plan "Plan: release 0.3" org ("todo")
-          "- [X] Fix the date filter
-- [ ] Refunds in the report
-- [ ] Update the changelog")
-    (csv "CSV export" markdown ("idea")
-         "One row per invoice: number, date, customer, total.
+  '(("Launch plan" org ("todo") 0 0 300 #xfef3c7
+     "- [X] Freeze the features
+- [X] Write the release notes
+- [ ] Record the demo
+- [ ] Tag v2.0")
+    ("Refunds count twice" org ("urgent") 0 250 300 nil
+     "A refund of 40 EUR lowers the total by *80 EUR*.
+Look at =monthly_total= in =report.py=.")
+    ("Release notes" markdown ("note") 0 470 300 nil
+     "## Version 2.0
+- CSV export of the invoices
+- Reports **3x faster**")
+    ("Landing page" markdown ("idea") 380 0 300 #xfce7f3
+     "**Invoices in one click.**
 
-Use `;` as the separator for the accounting tool."))
-  "Cards of the board: (KEY TITLE FORMAT TAGS BODY).")
+No setup. No spreadsheet.")
+    ("The mark" org ("done") 380 190 300 nil
+     "[[file:assets/logo.svg][The rary mark]]")
+    ("Legal review" org ("waiting") 380 530 300 nil
+     "Terms of use v2: the lawyer reads them this week.")
+    ("Draft the launch post" markdown ("prompt") 760 0 320 #xdbeafe
+     "Write a short post for the **2.0** release:
+
+- the new CSV export
+- the faster reports")
+    ("Install guide" org ("ref") 780 310 280 #xdcfce7
+     "#+begin_src sh
+make install
+#+end_src")
+    ("API reference" markdown ("ref") 780 480 280 nil
+     "`GET /invoices?month=3` returns the invoices of March."))
+  "Cards of the board: (TITLE FORMAT TAGS X Y W COLOR BODY).")
 
 (defun gif--setup ()
-  "Make the project, the database and the board.  Show the notes and the board."
-  (let* ((project (expand-file-name "~/invoice-app/"))
-         (notes (expand-file-name "notes.org" project)))
+  "Make the project, the database and the board Launch, and show the board."
+  (let ((project (expand-file-name "~/invoice-app/")))
     (make-directory project t)
-    (with-temp-file notes (insert gif--notes))
     (setq toko-directory (expand-file-name "~/toko-data/"))
     (toko-close)
-    (toko-tag-set "todo" :color "teal" :style (nth 2 (assoc "todo" toko-tag-presets)))
-    (toko-tag-set "idea" :color "violet" :style (nth 2 (assoc "idea" toko-tag-presets)))
+    (make-directory (expand-file-name "assets" toko-directory) t)
+    (copy-file (expand-file-name "docs/logo.svg" (toko-rary-directory))
+               (expand-file-name "assets/logo.svg" toko-directory) t)
+    (pcase-dolist (`(,tag ,color ,preset) gif--tag-styles)
+      (toko-tag-set tag :color color :style (or (nth 2 (assoc preset toko-tag-presets))
+                                                (plist-get (toko-tag tag) :style))))
     (toko-set-setting "welcome-seen" t)
-    (with-current-buffer (toko-open-board (toko-board-create "Inbox"))
+    (with-current-buffer (toko-open-board (toko-board-create "Launch"))
       (toko-set-board-directory project)
-      (pcase-dolist (`(,key ,title ,format ,tags ,body) gif--cards)
-        (let ((id (toko-place-card (toko-card-create :title title :format format
-                                                     :tags tags :body body))))
-          (push (cons key id) gif--ids)))
-      (pcase-dolist (`(,key ,x ,y) '((plan 0 420) (csv 960 0)))
-        (rary-move-node (alist-get key gif--ids) x y)
-        (rary-node-fit-height (alist-get key gif--ids)))
+      (pcase-dolist (`(,title ,format ,tags ,x ,y ,w ,color ,body) gif--cards)
+        (let* ((card (toko-card (toko-card-create :title title :format format :tags tags :body body)))
+               (id (apply #'rary-add-node :x x :y y :w w :h 120
+                          :data (list :card (plist-get card :id) :tags (plist-get card :tags))
+                          (append (toko--node-plist card) (and color (list :color color))))))
+          (rary-node-fit-height id)))
+      (rary-add-edge (gif--card "Refunds count twice") (gif--card "Release notes") :label "fixed in")
+      (rary-add-edge (gif--card "Landing page") (gif--card "The mark"))
+      (rary-group (list (gif--card "Install guide") (gif--card "API reference")) "Docs")
       (toko-flush))
     (delete-other-windows)
-    (find-file notes)
-    (let ((board-window (split-window-right (floor (* 0.42 (window-total-width))))))
-      (set-window-buffer board-window (gif--board)))
-    (goto-char (point-min))
-    (search-forward "* Refunds")
-    (beginning-of-line)
-    (message nil)))
+    (switch-to-buffer (gif--board))))
+
+;;; Video
+
+(defvar gif--t0 nil "The time of the start of the video.")
 
 (defun gif--video-start ()
-  "Start the video of the screen."
+  "Start the video of the screen, with the pointer."
+  (setq gif--t0 (float-time))
   (setq gif--ffmpeg
         (make-process :name "ffmpeg" :buffer " *ffmpeg*" :connection-type 'pipe
                       :command (list "ffmpeg" "-y" "-loglevel" "error" "-f" "x11grab"
-                                     "-framerate" "25" "-video_size"
+                                     "-draw_mouse" "1" "-framerate" "25" "-video_size"
                                      (format "%dx%d" (x-display-pixel-width) (x-display-pixel-height))
                                      "-i" (getenv "DISPLAY") "-c:v" "libx264" "-preset" "veryfast"
-                                     "-pix_fmt" "yuv420p" (concat gif--out ".mp4")))))
+                                     "-crf" "18" "-pix_fmt" "yuv444p" (concat gif--out ".mp4")))))
 
-(defun gif--video-stop ()
-  "Stop the video and wait for the file."
+(defun gif--end ()
+  "Stop the video, write the messages and exit.  Exit 1 after an error."
   (when (process-live-p gif--ffmpeg)
     (process-send-string gif--ffmpeg "q")
     (while (process-live-p gif--ffmpeg)
-      (accept-process-output gif--ffmpeg 0.1))))
+      (accept-process-output gif--ffmpeg 0.1)))
+  (with-current-buffer "*Messages*"
+    (write-region nil nil (concat gif--out "-messages.txt")))
+  (kill-emacs (if gif--errors 1 0)))
+
+;;; Steps
+
+(defun gif--log (format &rest args)
+  "Keep the error FORMAT with ARGS in *Messages*, not in the echo area."
+  (let ((inhibit-message t))
+    (push (apply #'message format args) gif--errors)))
 
 (defconst gif--steps
-  `((0.5 ,#'gif--setup)
-    (0.8 ,(lambda () (gif--run "mousemove" "1270" "790")
+  `(;; 1. The board, wide, then the camera moves in to the post.
+    (0.3 ,#'gif--setup)
+    (0.8 ,(lambda ()
             ;; Without a window manager, the keys go where the focus is.
             (x-focus-frame nil)
-            (with-selected-window (get-buffer-window (gif--board))
-              (gif--jump #'rary-fit-view 1.0))))
-    (0.8 ,#'gif--video-start)
-    ;; Capture: the region of the bug report becomes a card.
-    (0.7 ,(lambda () (gif--run "key" "ctrl+space")
-            (gif--run "key" "--delay" "150" "Down" "Down" "Down" "Down")))
-    (0.9 ,(lambda () (gif--run "key" "ctrl+c" "n")))
-    (0.6 ,(lambda () (with-current-buffer (gif--board)
-                       (push (cons 'bug (rary-node-id (cl-find "Refunds count twice in the monthly total"
-                                                               (rary-nodes) :key #'rary-node-title
-                                                               :test #'equal)))
-                             gif--ids)
-                       (gif--select 'bug))))
-    (1.3 ,(lambda () (gif--select 'bug)
-            (delete-other-windows)))
-    (0.1 ,(lambda () (with-current-buffer (gif--board) (gif--jump #'rary-fit-view 1.0))))
-    ;; The plan goes to claude at once (C-u a): claude runs.
-    (1.0 ,(lambda () (gif--select 'plan)
-            (gif--run "key" "ctrl+u" "a")))
-    ;; The Send dialog of the bug card: the send waits in the queue.
-    (0.6 ,(lambda () (gif--select 'bug)
-            (gif--run "key" "a")))
-    (1.2 ,(lambda () (gif--run "key" "Return")))
-    ;; Answer of the plan, then the bug card runs and gets its answer.
-    ;; Show the bug card and its answer large.
-    (5.5 ,(lambda () (gif--select 'bug (gif--answer-of 'bug))
-            (with-current-buffer (gif--board) (gif--jump #'rary-zoom-to-selection))))
-    ;; Reply on the answer of the bug card.
-    (1.0 ,(lambda () (gif--point-at (gif--answer-of 'bug))))
-    (1.0 ,(lambda () (gif--select (gif--answer-of 'bug))
-            (setq gif--reply (toko-agent-reply (gif--answer-of 'bug)))))
-    (0.8 ,(lambda () (gif--run "type" "--delay" "45" "Add a test for invoice 1042 first.")))
-    (2.0 ,(lambda () (gif--run "key" "ctrl+c" "ctrl+c")))
-    ;; r (rary) renames the reply card.
-    (0.8 ,(lambda () (gif--select gif--reply)
-            (gif--run "key" "r")))
-    (0.5 ,(lambda () (gif--run "key" "ctrl+a" "ctrl+k")
-            (gif--run "type" "--delay" "45" "Test first")))
-    (1.0 ,(lambda () (gif--run "key" "Return")))
-    ;; Archive the plan and its answer: the toast offers Undo.
-    (1.0 ,(lambda () (gif--run "mousemove" "1270" "790")
-            (with-current-buffer (gif--board) (gif--jump #'rary-fit-view 1.0))))
-    (0.8 ,(lambda () (gif--select 'plan (gif--answer-of 'plan))))
-    (0.8 ,(lambda () (gif--run "key" "Delete")))
-    (2.5 ,(lambda () (gif--video-stop)
-            (with-current-buffer "*Messages*"
-              (write-region nil nil (concat gif--out "-messages.txt")))
-            (kill-emacs 0))))
-  "Steps: (SECONDS FUNCTION).  Each function runs SECONDS after the last one.")
+            ;; The fit needs the size of the window: it shows now.  The
+            ;; margin keeps the cards out of the title and the toolbar.
+            (gif--frame nil nil 70)
+            ;; The pointer starts on an empty place, below the answers.
+            (setq gif--pointer (gif--world 1150 690))
+            (apply #'call-process "xdotool" nil nil nil "mousemove"
+                   (mapcar #'number-to-string gif--pointer))
+            (let ((inhibit-message nil))
+              (message nil))
+            (gif--video-start)))
+    ;; A world box: the post in the middle, with room above it for the
+    ;; tips of its action bar and at its right for the answer.
+    (1.6 ,(lambda () (gif--frame [380 -150 1140 660] 1.0 0))
+         ,#'gif--still)
+    ;; 2. The action bar of the post: the pointer goes along its buttons.
+    (0.6 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 0.45 0.55) 0.8))
+         ,(lambda () (and (gif--idle) (gif--bar (gif--card "Draft the launch post")))))
+    (0.3 ,(lambda ()
+            (let ((bar (gif--bar (gif--card "Draft the launch post"))))
+              (apply #'gif--xdo
+                     (append (cl-loop for (_key . xy) in bar
+                                      nconc (append (gif--moves xy 0.25) (list "sleep" "0.4")))
+                             (gif--moves (cdr (assq 'toko-send bar)) 0.5)
+                             (list "sleep" "0.3" "click" "1"))))))
+    ;; 3. The Send dialog: the model opus, then Send.
+    (0.5 ignore ,(lambda () (gif--find-one '(panel chips model "opus"))))
+    (0.4 ,(lambda () (gif--glide (gif--find-one '(panel chips model "opus")) 0.6 "sleep" "0.2" "click" "1")))
+    (0.5 ,(lambda () (gif--glide (gif--find-one '(panel button send)) 0.6 "sleep" "0.2" "click" "1")))
+    ;; The live node runs, then the answer comes.
+    (0.2 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 1.15 1.6) 0.5))
+         ,(lambda () (gif--answer (gif--card "Draft the launch post"))))
+    (1.4 ,(lambda () (gif--on-board (gif--frame (take 2 (gif--chain)) 0.6 60)))
+         ,#'gif--still)
+    ;; 4. The thread of the post: View thread on its action bar.
+    (0.6 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 0.4 0.6) 0.7))
+         ,(lambda () (and (gif--idle) (assq 'toko-thread (gif--bar (gif--card "Draft the launch post"))))))
+    (0.5 ,(lambda () (gif--glide (cdr (assq 'toko-thread (gif--bar (gif--card "Draft the launch post"))))
+                                 0.5 "sleep" "0.5" "click" "1"))
+         ,(lambda () (with-current-buffer (window-buffer) (derived-mode-p 'toko-thread-mode))))
+    ;; The pointer leaves the board: the toolbar is under it now.
+    (0.2 ,(lambda () (let ((e (window-pixel-edges)))
+                       (gif--glide (list (+ (nth 0 e) 260) (- (nth 3 e) 120)) 0.6))
+            (gif--frame (take 2 (gif--chain)) nil 40)))
+    (1.2 ,(lambda () (gif--xdo "key" "r"))
+         ,(lambda () (with-current-buffer (window-buffer) toko-thread-compose-mode)))
+    (0.4 ,(lambda () (gif--type "Make it shorter, one tweet.")))
+    (0.6 ,(lambda () (gif--xdo "key" "ctrl+c" "ctrl+c"))
+         ,(lambda () (nth 3 (gif--chain))))
+    (1.6 ,(lambda () (gif--xdo "key" "q"))
+         ,(lambda () (eq (window-buffer) (gif--board))))
+    ;; 5. The chain of 4 cards becomes one stack.
+    (0.3 ,(lambda () (gif--on-board (gif--frame (setq gif--ids (gif--chain)) nil 50)))
+         ,#'gif--still)
+    (0.5 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 0.3 0.5) 0.7
+                                 "sleep" "0.3" "click" "1")))
+    (0.6 ,(lambda () (gif--xdo "key" "K"))
+         ,(lambda () (gif--on-board
+                      (setq gif--stack (cl-find-if #'toko-stack--id (mapcar #'rary-node-id (rary-nodes)))))))
+    ;; The stack and its last card, near: the pointer shows the bar of the stack.
+    (0.8 ,(lambda () (gif--on-board (rary-select nil)
+                                    (gif--frame (list gif--stack (nth 3 gif--ids)) 0.6 140)))
+         ,#'gif--still)
+    (0.2 ,(lambda () (gif--glide (gif--node-xy gif--stack 0.5 0.5) 0.7))
+         ,(lambda () (and (gif--idle) (gif--bar gif--stack))))
+    ;; 6. A calm wide view of the whole board.
+    (1.4 ,(lambda () (gif--on-board (gif--frame nil 1.0 70))
+            (gif--glide (list (- (x-display-pixel-width) 200) (- (x-display-pixel-height) 60)) 0.8))
+         ,#'gif--still)
+    (0.1 ,(lambda () (gif--glide (gif--world 1150 690) 0.6)))
+    (2.6 ,#'gif--end))
+  "Steps: (PAUSE FUNCTION UNTIL).
+FUNCTION runs PAUSE seconds after the step before ends.  The step ends
+when UNTIL returns non-nil (default: the last xdotool process ended).")
 
 (defun gif--play (steps)
-  "Run the first of STEPS after its delay, then the others."
-  (when steps
-    (run-with-timer (caar steps) nil
-                    (lambda ()
-                      (gif--play (cdr steps))
-                      (condition-case err
-                          (funcall (cadar steps))
-                        (error (message "gif: %S" err)))))))
+  "Run the first of STEPS, wait for its end, then run the others.
+A timer checks the end every 50 ms: between two checks, Emacs redraws
+and reads the pointer moves and the keys."
+  (pcase-let ((`(,pause ,fn ,until) (car steps)))
+    (run-with-timer
+     pause nil
+     (lambda ()
+       (let ((inhibit-message t))
+         (message "gif: step %d at %.1f s" (- (length gif--steps) (length steps))
+                  (- (float-time) (or gif--t0 (float-time)))))
+       (condition-case err
+           (funcall fn)
+         (error (gif--log "gif: step %d: %S" (- (length gif--steps) (length steps)) err)))
+       (let ((end (+ (float-time) 30)))
+         (named-let wait ()
+           (cond ((condition-case nil (funcall (or until #'gif--idle)) (error nil))
+                  (gif--play (cdr steps)))
+                 ((> (float-time) end)
+                  (gif--log "gif: step %d did not end" (- (length gif--steps) (length steps)))
+                  (gif--end))
+                 (t (run-with-timer 0.05 nil #'wait)))))))))
 
-(keymap-global-set "C-c n" #'toko-capture)
 (blink-cursor-mode -1)
+;; The thread goes at the right of the board, half of the frame.
+(add-to-list 'display-buffer-alist
+             '("\\*toko thread" (display-buffer-reuse-window display-buffer-in-direction)
+               (direction . right) (window-width . 0.5)))
+;; No message in the echo area: the GIF shows the screen only.
+(setq inhibit-message t)
 (setq frame-resize-pixelwise t)
 (set-frame-position nil 0 0)
 (set-frame-size nil (x-display-pixel-width) (x-display-pixel-height) t)

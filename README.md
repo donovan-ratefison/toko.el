@@ -3,15 +3,17 @@
 Cards, boards and command line agents in Emacs: Toko in Emacs, on the
 rary canvas.
 
-![The core loop: a region of notes becomes a card, the card goes to claude and waits in the queue, the answer comes back as a linked card, a reply follows it, and two cards go to the archive with Undo in the toast](docs/toko.gif)
+![A board with colored cards and tag styles: the action bar of a card, the Send dialog with the model opus, the running agent and its answer card, the thread of the card with a reply and its answer, and the chain of 4 cards collapsed into one stack](docs/toko.gif)
 
 [![CI](https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml/badge.svg)](https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-In the GIF: `C-c n` makes a card from a region of a notes file, `a`
-sends it to claude (the send waits in the queue while claude answers
-another card), the answer comes back as a linked card, Reply adds a
-follow-up, and `DEL` archives two cards with Undo in the toast.
+In the GIF: the pointer goes along the action bar of a card and
+clicks Send, the Send dialog sends the card to claude with the model
+opus, the live node runs and the answer comes back as a linked card.
+View thread shows the conversation as a chat: a reply goes to claude
+with `C-c C-c` and its answer comes into the thread. Then `K` collapses
+the chain of 4 cards into one stack with the badge "4 cards".
 
 toko.el is a card workspace. You write cards (Org or Markdown text with
 tags), you put them on boards, you find them again in a library with a
@@ -1397,7 +1399,7 @@ From the checkout, after `scripts/install.sh`:
 | `make check` | Compiles with warnings as errors, runs the ERT tests and looks for the em dash character. The tests run in batch: they need no display. Each test uses a new temporary database. |
 | `make test` | Runs the ERT tests only. |
 | `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. `SHOTS_EL=scripts/docs-shots.el make shots` writes all the screenshots of this file in `out/`, with the fake agent (crop the dialogs, the panels and `board-look.png` before they go to `docs/`, see the commentary of the script). |
-| `make gif` | Records the GIF of the core loop on a private X server and copies it to `docs/toko.gif`. The run uses a temporary home directory and the fake agent `scripts/fake-agent.sh` as claude and pi. It needs Xvfb, xdotool and ffmpeg. |
+| `make gif` | Records the GIF of the README on a private X server and copies it to `docs/toko.gif`. The run uses a temporary home directory and the fake agent `scripts/fake-agent.sh` as claude and pi. It needs Xvfb, xdotool and ffmpeg. |
 
 `make` reads the paths of Emacs and rary in `config.mk` (written by
 `scripts/install.sh`, not in git). Without it, the defaults are
