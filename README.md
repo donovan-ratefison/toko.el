@@ -1443,6 +1443,30 @@ The script reads `$TOKO_DB`, else `toko.db` in the default
 The script opens the database read only: it never changes your cards.
 It needs the `sqlite3` program.
 
+### toko-machines
+
+The agent stays on your computer and runs commands on another machine
+through `hc` (Herdr 2). It keeps its context and your files on your
+computer. It uses the skill when you ask for work on a machine by its
+name, for example "Run the tests of myproject on tower", or when you
+ask to move a build, a long test run or a Docker image to another
+machine.
+
+- The agent uses only a machine with the state `connected` in
+  `hc machine ls`. Add a machine with `hc machine add` first.
+- A command of less than 10 minutes runs with `hc exec`. A longer job
+  runs in a terminal on the machine (`hc run --bg`). The agent waits
+  for its end, reads its output and removes the terminal.
+- The agent reads and writes the files of the other machine with
+  `hc file`.
+- The agent asks you before a command that deletes or overwrites
+  files, restarts a service, or uses `docker` or `sudo`. The question
+  ends with a `toko-choices` block: one choice on each line.
+- The agent runs at most 3 jobs at the same time, and gives the
+  machine, the folder, the command and the exit code of each step.
+
+The skill has no script: it needs only `hc` on your `PATH`.
+
 ## Threads
 
 `v` on a card (or View thread in its action bar or its context menu, or

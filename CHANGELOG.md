@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- The agent skill toko-machines: claude and pi stay on this computer and run commands on another machine with `hc` (Herdr 2): short commands with `hc exec --on`, long jobs with `hc run --bg`, `hc wait` and `hc read`, and files with `hc file`. The agent asks before a command that deletes, overwrites or restarts something, and runs at most 3 jobs at the same time.
 - Agent skills: `make install-skills` links the skills of `skills/` into `~/.claude/skills` and `~/.pi/agent/skills`. The skill toko-recall lets claude and pi search the past cards (prompts, answers, notes) of the database, read only: a search, one card with its thread, and the recent cards. An agent run gets the path of the database in `TOKO_DB`.
 - The Toko look: the default look of a board, with the colors of the
   Toko app (the paper canvas, white cards and panels, zinc borders and
