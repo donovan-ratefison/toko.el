@@ -1,7 +1,10 @@
 # toko.el
 
-Cards, boards and command line agents in Emacs: Toko in Emacs, on the
-rary canvas.
+A prompt board for coding agents, in Emacs. You write prompts as cards,
+you send them to Claude Code, pi or another command line agent, and the
+answers come back as cards on the same board. Each send continues the
+conversation of the agent, so the board becomes the map of your work
+with your agents.
 
 ![A board with colored cards and tag styles: the action bar of a card, the Send dialog with the model opus, the running agent and its answer card, the thread of the card with a reply and its answer, and the chain of 4 cards collapsed into one stack](docs/toko.gif)
 
@@ -15,11 +18,27 @@ View thread shows the conversation as a chat: a reply goes to claude
 with `C-c C-c` and its answer comes into the thread. Then `K` collapses
 the chain of 4 cards into one stack with the badge "4 cards".
 
-toko.el is a card workspace. You write cards (Org or Markdown text with
-tags), you put them on boards, you find them again in a library with a
-full text search, and you send a card to a command line agent (claude,
-pi or another program). The answer comes back as a new card, linked to
-the first one. The data is in one SQLite file.
+## What it does
+
+- **Your agents, on a board.** toko.el runs the agent program that you
+  already use (`claude -p`, `pi -p` or another program), with your login
+  and your settings, in the project directory that you choose. toko.el
+  needs no API key.
+- **Conversations that continue.** A send resumes the session of the
+  agent (`--resume` for claude, `--session-id` for pi). Reply on an
+  answer card, or read the whole exchange as a chat in the thread view,
+  with Fork and an export to Markdown or Org.
+- **Control before each send.** The Send dialog sets the agent, the
+  model, the context (this card, the last exchange or the whole chain),
+  the permissions of claude (Ask, Plan, Accept edits, Skip all) and the time of
+  the send (now, in 1 hour, at a time you give).
+- **A queue for each agent.** An agent runs one send at a time. The
+  other sends wait in order, also after a restart of Emacs. A
+  notification tells you when an answer comes.
+- **Prompts that you keep.** Cards are Org or Markdown text with tags,
+  a full text search and a history. You capture a region from any
+  buffer, fold a finished conversation into a stack, and archive what
+  you do not need. The data is in one SQLite file.
 
 toko.el is a client of [rary](https://github.com/donovan-ratefison/rary),
 a node canvas for Emacs. The boards, the card editor, the images in
