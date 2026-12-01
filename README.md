@@ -1163,7 +1163,8 @@ A scheduled send (Send later), a queued send or Run again of a card
 that a stack hides runs: the stack stays collapsed. A send of several
 cards (Together) runs too when one or more stacks hide some of its
 cards. The live node shows with a flow edge from the stack of the
-question card. The answer joins the stack at the end of the chain, with
+question card. The answer gets an arrow from each card of the send: the
+stack of a hidden card shows it. The answer joins the stack at the end of the chain, with
 the arrow from its question, whatever the Show choice: with Show: Last
 it becomes the shown card.
 
@@ -1383,8 +1384,6 @@ A second import of the same file makes no duplicates:
   that color is a gray (for example in `modus-operandi`), a board of
   toko takes the blue of the Toko app: a gray primary button looks
   disabled.
-- The answer of a Together send has no arrow from another card (not
-  the first) that a stack hides when the answer comes.
 - Only GNU/Linux was tested.
 
 ## Development

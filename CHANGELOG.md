@@ -105,7 +105,8 @@ The first release: Toko in Emacs, on rary boards.
   answer joins the stack.
 - A Together send, a queued or scheduled send and Run again run when one
   or more stacks hide cards of the send: each stack expands for the
-  start and collapses again.
+  start and collapses again. The answer gets an arrow from each card,
+  also from a card that a stack hides.
 
 ### Archive
 

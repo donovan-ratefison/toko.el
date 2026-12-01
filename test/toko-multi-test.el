@@ -288,5 +288,35 @@ and the answer is on the board."
               (should (equal (car (last (toko-stack-members stack)))
                              (car (toko-multi-test--answers-of card)))))))))))
 
+(ert-deftest toko-multi-test-answer-hidden ()
+  "The answer of a Together send gets an edge from a card that a stack hides."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,_q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (pcase-let* ((`(,a ,b ,c) (toko-multi-test--cards))
+                       (toko-agent-notify 'never)
+                       (live (let ((process-environment (cons "FAKE_AGENT_DELAY=1" process-environment)))
+                               (toko-agent-send (mapcar #'rary-node (list c a b)) "fake")))
+                       ;; The 2nd and the 3rd card go into a stack while the send runs.
+                       (stack (toko-multi-test--stack 'none a b)))
+            (should (rary-node live))
+            (should (toko-test--wait (lambda () (toko-multi-test--answers c)) 20))
+            (let ((answer (rary-node-id (toko--card-node (car (toko-multi-test--answers c))))))
+              (toko-flush)
+              (should (equal (sort (mapcar #'car (toko--select "SELECT src FROM edges WHERE dst = ?"
+                                                               (list answer)))
+                                   #'string<)
+                             (sort (list a b c) #'string<)))
+              ;; The stack node shows the edges of its cards.
+              (should-not (rary-node a))
+              (should (cl-find-if (lambda (e) (and (equal (rary-edge-from e) stack)
+                                                   (equal (rary-edge-to e) answer)))
+                                  (rary-edges)))
+              ;; After an expand, the edges go from the cards.
+              (toko-stack-expand stack)
+              (should (equal (toko-multi-test--sources (toko--node-card (rary-node answer)))
+                             (sort (list a b c) #'string<))))))))))
+
 (provide 'toko-multi-test)
 ;;; toko-multi-test.el ends here

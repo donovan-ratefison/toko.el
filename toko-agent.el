@@ -52,6 +52,7 @@
                                                          &optional extra cards))
 (declare-function toko-send-dialog "toko-ui" (node &optional later))
 (declare-function toko-stack-send-from "toko-stack" (cards fn))
+(declare-function toko-stack-hiding "toko-stack" (card))
 
 (defun toko-agent--defaults ()
   "Return the agents of the PATH: claude and pi."
@@ -1148,10 +1149,13 @@ run.  A new session becomes the current session of the agent."
     (rary-delete-node live)
     (when (rary-node question)
       (rary-add-edge question id :label agent))
-    ;; A send of several cards: an edge from each other card.
-    (dolist (c (cdr (plist-get run :cards)))
-      (when-let* ((node (toko--card-node c)))
-        (rary-add-edge (rary-node-id node) id)))
+    ;; A send of several cards: an edge from each other card.  A card
+    ;; that a stack hides gets it too: the stack shows it.
+    (when-let* ((others (cl-remove-if-not (lambda (c) (or (toko--card-node c) (toko-stack-hiding c)))
+                                          (cdr (plist-get run :cards)))))
+      (toko-stack-send-from others (lambda (nodes)
+                                     (dolist (n nodes)
+                                       (rary-add-edge n id)))))
     (toko-agent--kill run)
     (toko-flush)
     (when (get-buffer-window (current-buffer))
