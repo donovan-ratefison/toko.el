@@ -32,7 +32,7 @@
 (require 'toko-agent)
 (require 'toko-capture)
 
-(declare-function toko-stack-send-from "toko-stack" (card fn))
+(declare-function toko-stack-send-from "toko-stack" (cards fn))
 (declare-function toko-send-dialog "toko-ui" (node &optional later))
 (declare-function notifications-notify "notifications" (&rest params))
 
@@ -72,18 +72,72 @@ order of their times."
     (puthash key (run-at-time (seconds-to-time at) nil #'toko-queue--due (car key) id)
              toko-queue--timers)))
 
+(defun toko-queue--waiting ()
+  "Return the rows of the table queued of the sends that wait in memory."
+  (mapcar (lambda (r) (plist-get (toko-agent--queued-run (car r) (cdr r)) :row))
+          toko-agent--queue))
+
+(defun toko-queue--held ()
+  "Return the saved sends of the last session with a dangerous preset.
+Each one is (TABLE ID ARGS LABEL): TABLE is \"queued\" or \"scheduled\",
+ARGS and LABEL are the arguments and the label of the preset (see
+`toko-agent--danger').  The sends of this session (a queued send in
+memory, a scheduled send with a timer) are not in the list: the user
+accepted them."
+  (let ((file (toko-queue--file))
+        (waiting (toko-queue--waiting)))
+    (cl-loop
+     for table in '("queued" "scheduled")
+     nconc (cl-loop
+            for (id agent extra) in (toko--select (format "SELECT id, agent, extra FROM %s ORDER BY id"
+                                                          table))
+            for kind = (plist-get (ignore-errors (toko-agent--def agent)) :kind)
+            for args = (and kind
+                            (not (if (equal table "queued") (memql id waiting)
+                                   (gethash (cons file id) toko-queue--timers)))
+                            (toko-agent--danger kind (toko-agent--unjson extra)))
+            when args
+            collect (list table id args
+                          (car (cl-find args (toko-agent--presets kind) :key #'cadr :test #'equal)))))))
+
+(defun toko-queue--ask-held (held)
+  "Ask once if the dangerous sends HELD of the last session can run.
+HELD is a list of `toko-queue--held'.  Yes: arm the scheduled sends of
+HELD; the queued ones resume.  No: remove the sends of HELD."
+  (let ((n (length held)))
+    (if (yes-or-no-p (format "%d %s from the last session use %s. Keep them? "
+                             n (if (= n 1) "send" "sends")
+                             (string-join (delete-dups (mapcar (lambda (h) (string-join (nth 2 h) " "))
+                                                               held))
+                                          ", ")))
+        (pcase-dolist (`(,table ,id) held)
+          (when (equal table "scheduled")
+            (toko-queue--arm id (caar (toko--select "SELECT at FROM scheduled WHERE id = ?"
+                                                    (list id))))))
+      (pcase-dolist (`(,table ,id) held)
+        (let ((card (caar (toko--select (format "SELECT card FROM %s WHERE id = ?" table) (list id)))))
+          (toko--exec (format "DELETE FROM %s WHERE id = ?" table) (list id))
+          (toko-queue--show-labels card)))
+      (toko-queue--scheduled-changed)
+      (message "toko: %d %s with %s removed" n (if (= n 1) "send" "sends")
+               (string-join (delete-dups (mapcar (lambda (h) (nth 3 h)) held)) " or ")))))
+
 (defun toko-scheduled-restore ()
   "Start the timers of the scheduled sends of the open database.
 A send whose time passed while Emacs was closed starts at once.  Then
 the queued sends of the table queued come back (`toko-queue-resume').
-The database calls this function each time it opens."
-  (when (toko--select "SELECT 1 FROM queued LIMIT 1")
-    ;; Not inside the open of the database: the sends open board buffers.
-    (run-at-time 0 nil #'toko-queue-resume (toko-queue--file)))
-  (clrhash toko--card-labels)
-  (pcase-dolist (`(,id ,card ,at) (toko--select "SELECT id, card, at FROM scheduled ORDER BY at"))
-    (toko-queue--arm id at)
-    (push (toko-queue--label at) (gethash card toko--card-labels)))
+A saved send of the last session with a dangerous preset waits: the
+resume asks first (`toko-queue--ask-held').  The database calls this
+function each time it opens."
+  (let ((held (toko-queue--held)))
+    (when (or held (toko--select "SELECT 1 FROM queued LIMIT 1"))
+      ;; Not inside the open of the database: the sends open board buffers.
+      (run-at-time 0 nil #'toko-queue-resume (toko-queue--file) held))
+    (clrhash toko--card-labels)
+    (pcase-dolist (`(,id ,card ,at) (toko--select "SELECT id, card, at FROM scheduled ORDER BY at"))
+      (unless (cl-find-if (lambda (h) (and (equal (car h) "scheduled") (eql (cadr h) id))) held)
+        (toko-queue--arm id at))
+      (push (toko-queue--label at) (gethash card toko--card-labels))))
   (maphash (lambda (card labels) (puthash card (nreverse labels) toko--card-labels))
            toko--card-labels))
 
@@ -130,10 +184,11 @@ window.  A card that a stack hides sends from the stack (see
 not ask again.  Return the ID of the live node, or signal an error."
   (with-current-buffer (toko-board-buffer board)
     (toko-stack-send-from
-     card (lambda (node)
-            (toko-agent--start node agent :model model :context (intern context) :clear (eql clear 1)
-                               :extra (toko-agent--unjson extra) :cards (toko-agent--unjson cards)
-                               :asked t)))))
+     (or (toko-agent--unjson cards) card)
+     (lambda (nodes)
+       (toko-agent--start (car (ensure-list nodes)) agent :model model :context (intern context)
+                          :clear (eql clear 1) :extra (toko-agent--unjson extra)
+                          :cards (toko-agent--unjson cards) :asked t)))))
 
 (defun toko-queue--due (file id)
   "Start the scheduled send ID of the database FILE.
@@ -157,19 +212,22 @@ order.  Each send goes through the queue of its agent (see
         (error (message "The scheduled send to %s did not start: %s"
                         agent (error-message-string err)))))))
 
-(defun toko-queue-resume (file)
+(defun toko-queue-resume (file &optional held)
   "Bring back the queued sends of the table queued of the database FILE.
-Do nothing when FILE is not the database of `toko-directory'.  The
-sends come back in their order: each one opens its board buffer
+Do nothing when FILE is not the database of `toko-directory'.  HELD is
+the list of the dangerous sends of the last session
+\(`toko-queue--held'): one question first keeps or removes them all.
+The sends come back in their order: each one opens its board buffer
 without a window and goes through the queue of its agent, so the first
 send of each agent starts.  A send whose card is not on its board goes,
 with a message.  The database calls this function when it opens."
   (when (equal file (toko-queue--file))
+    (when held
+      (toko-queue--ask-held held))
     (let ((n 0)
           ;; The database can open again in the same session: the sends
           ;; that still wait in memory do not come twice.
-          (waiting (mapcar (lambda (r) (plist-get (toko-agent--queued-run (car r) (cdr r)) :row))
-                           toko-agent--queue)))
+          (waiting (toko-queue--waiting)))
       (pcase-dolist (`(,id ,card ,board ,agent ,model ,context ,clear ,extra ,cards)
                      (toko--select "SELECT id, card, board, agent, model, context, clear, extra, cards
                                       FROM queued ORDER BY id"))

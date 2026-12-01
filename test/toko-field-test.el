@@ -90,6 +90,21 @@
           (rary-panel--press 'send)
           (should (= (caar (toko--select "SELECT count(*) FROM scheduled")) 2)))))))
 
+(ert-deftest toko-field-test-prompt ()
+  "The edit of a field without a label shows the clear name of the value."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-ui-test--with-agents
+        (with-current-buffer buf
+          (rary-select (list q))
+          (call-interactively #'toko-send-to-agent)
+          (let (prompt)
+            (cl-letf (((symbol-function 'read-from-minibuffer)
+                       (lambda (p &rest _) (setq prompt p) "opus-9")))
+              (rary-panel--set 'model 'custom))
+            (should (equal prompt "Custom model: "))
+            (should (equal (toko-ui-test--value 'custom-model) "opus-9"))))))))
+
 (ert-deftest toko-field-test-boards ()
   "The search of the boards panel, its RET, and the panel of a board name."
   (toko-test--with-db

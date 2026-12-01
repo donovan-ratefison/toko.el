@@ -51,7 +51,7 @@
 (declare-function toko-queue-schedule "toko-queue" (card agent time model context clear
                                                          &optional extra cards))
 (declare-function toko-send-dialog "toko-ui" (node &optional later))
-(declare-function toko-stack-send-from "toko-stack" (card fn))
+(declare-function toko-stack-send-from "toko-stack" (cards fn))
 
 (defun toko-agent--defaults ()
   "Return the agents of the PATH: claude and pi."
@@ -1041,11 +1041,11 @@ Return non-nil when the send runs.  An error shows as a message."
            (y (and node (rary-node-y node))))
       (toko-agent--forget live)
       (condition-case err
-          ;; A stack can hide the card since the send went in the queue.
+          ;; A stack can hide a card since the send went in the queue.
           (progn (toko-stack-send-from
-                  (plist-get run :card)
-                  (lambda (question)
-                    (toko-agent--start question (plist-get run :agent)
+                  (or (plist-get run :cards) (plist-get run :card))
+                  (lambda (nodes)
+                    (toko-agent--start (car (ensure-list nodes)) (plist-get run :agent)
                                        :model (plist-get run :model) :context (plist-get run :context)
                                        :clear (plist-get run :clear) :extra (plist-get run :extra)
                                        :cards (plist-get run :cards) :x x :y y :now t :asked t)))
@@ -1192,19 +1192,18 @@ output, or nil."
 (defun toko-agent-run-again (live)
   "Run the agent of the LIVE node again, at the same place, with the same options."
   (interactive (list (car (rary-selected-nodes))))
-  (let ((run (or (gethash live (toko-agent--runs)) (user-error "Not an agent run")))
-        (node (rary-node live)))
-    (unless (and (rary-node (plist-get run :question))
-                 (cl-every #'toko--card-node (plist-get run :cards)))
-      (user-error "The question card is not on the board"))
-    (let ((x (rary-node-x node)) (y (rary-node-y node)))
-      (toko-agent--forget live)
-      (toko-agent-send (if (plist-get run :cards)
-                           (mapcar #'toko--card-node (plist-get run :cards))
-                         (rary-node (plist-get run :question)))
-                       (plist-get run :agent)
-                       :model (plist-get run :model) :context (plist-get run :context)
-                       :clear (plist-get run :clear) :extra (plist-get run :extra) :x x :y y))))
+  (let* ((run (or (gethash live (toko-agent--runs)) (user-error "Not an agent run")))
+         (node (rary-node live))
+         (x (rary-node-x node)) (y (rary-node-y node)))
+    ;; A stack can hide a card since the send: it sends from the stack.
+    (toko-stack-send-from
+     (or (plist-get run :cards) (plist-get run :card))
+     (lambda (nodes)
+       (toko-agent--forget live)
+       (toko-agent-send (if (consp nodes) (mapcar #'rary-node nodes) (rary-node nodes))
+                        (plist-get run :agent)
+                        :model (plist-get run :model) :context (plist-get run :context)
+                        :clear (plist-get run :clear) :extra (plist-get run :extra) :x x :y y)))))
 
 (defun toko-agent-stop (live)
   "Stop the run of the LIVE node and remove the node.

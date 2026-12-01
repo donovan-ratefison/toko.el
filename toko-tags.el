@@ -345,7 +345,7 @@ tags whose name contains its text, without case."
           :sections
           (list (list :items
                       (append
-                       (and filter (list (list :type 'field :key 'filter :value filter
+                       (and filter (list (list :type 'field :key 'filter :prompt "Filter tags" :value filter
                                                :placeholder "Filter tags")))
                        (list (if tags
                                  (list :type 'choice :key 'tag :radio nil

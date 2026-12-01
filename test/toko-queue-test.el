@@ -394,6 +394,8 @@ resume, the newest first, after the queued sends came back."
         (when (buffer-live-p b)
           (kill-buffer b))))
     (setq toko-agent--queue nil)
+    (maphash (lambda (_key timer) (cancel-timer timer)) toko-queue--timers)
+    (clrhash toko-queue--timers)
     (toko-close)
     (cl-letf (((symbol-function 'message)
                (lambda (fmt &rest args) (when fmt (push (apply #'format fmt args) messages)))))
@@ -557,6 +559,56 @@ resume, the newest first, after the queued sends came back."
                            nodes)))
         (should (equal times (sort (copy-sequence times) #'<))))
       (should-not (toko--select "SELECT 1 FROM scheduled")))))
+
+;;; Dangerous sends after a restart
+
+(defun toko-queue-test--held (buf q extra answer)
+  "Queue and schedule a send with EXTRA, restart, and give ANSWER.
+BUF is the board buffer and Q the node of a card: its send runs.
+Return (PROMPTS MESSAGES): the questions and the messages of the restart."
+  (let ((q2 (toko-queue-test--card "Second card"))
+        (q3 (toko-queue-test--card "Third card"))
+        (prompts nil))
+    (toko-send-to-agent (rary-node q) "fake")
+    (should (plist-get (gethash (toko-agent-send (rary-node q2) "fake" :extra extra)
+                                toko-agent--runs)
+                       :queued))
+    (toko-agent-send (rary-node q3) "fake" :extra extra :when (+ (float-time) 3600))
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (p) (push p prompts) answer)))
+      (let ((messages (toko-queue-test--restart buf)))
+        (list prompts messages)))))
+
+(ert-deftest toko-queue-test-held-yes ()
+  "After a restart, the sends with Skip all ask once; yes keeps them."
+  (toko-queue-test--with-agent
+    (pcase-let ((`(,prompts ,messages) (toko-queue-test--held buf q '("--dangerously-skip-permissions") t)))
+      (should (equal prompts '("2 sends from the last session use --dangerously-skip-permissions. Keep them? ")))
+      (should (member "toko: 1 queued send resumed" messages))
+      (should (= (length (toko-agent-runs)) 1))
+      (let ((id (caar (toko--select "SELECT id FROM scheduled"))))
+        (should (gethash (cons (toko-queue--file) id) toko-queue--timers))))))
+
+(ert-deftest toko-queue-test-held-no ()
+  "After a restart, no to the question removes the sends with Skip all."
+  (toko-queue-test--with-agent
+    (pcase-let ((`(,prompts ,messages) (toko-queue-test--held buf q '("--dangerously-skip-permissions") nil)))
+      (should (= (length prompts) 1))
+      (should (member "toko: 2 sends with Skip all removed" messages))
+      (should-not (cl-find-if (lambda (m) (string-match-p "resumed" m)) messages))
+      (should-not (toko-agent-runs))
+      (should-not (toko--select "SELECT 1 FROM queued"))
+      (should-not (toko--select "SELECT 1 FROM scheduled"))
+      (should-not (cl-loop for key being the hash-keys of toko-queue--timers
+                           thereis (equal (car key) (toko-queue--file)))))))
+
+(ert-deftest toko-queue-test-held-none ()
+  "After a restart, sends without a dangerous preset resume with no question."
+  (toko-queue-test--with-agent
+    (pcase-let ((`(,prompts ,messages) (toko-queue-test--held buf q '("--effort" "high") t)))
+      (should-not prompts)
+      (should (member "toko: 1 queued send resumed" messages))
+      (let ((id (caar (toko--select "SELECT id FROM scheduled"))))
+        (should (gethash (cons (toko-queue--file) id) toko-queue--timers))))))
 
 (provide 'toko-queue-test)
 ;;; toko-queue-test.el ends here

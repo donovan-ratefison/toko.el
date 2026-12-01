@@ -871,7 +871,8 @@ goes to the queue of the agent.
   whose card is not on its board any more goes, with the message
   "toko: the queued send to AGENT was dropped: The card is not on its
   board". A card that a stack hides sends from the stack. A send that
-  runs when Emacs stops is not saved: start it again.
+  runs when Emacs stops is not saved: start it again. A send with a
+  dangerous preset asks first (see [Safety rules](#safety-rules)).
 - A queued send leaves the table when it starts, when you remove it
   from the queue (context menu, Stop in `toko-runs`, a delete of its
   live node), when you kill the buffer of its board, and when you
@@ -965,6 +966,12 @@ place. A notification error never stops a run.
   in DIR? The agent can run any command without asking." A queued send
   asks when you send it, and a send later asks when you schedule it,
   not again when it starts.
+- After a restart of Emacs, the queued and the scheduled sends with a
+  dangerous preset wait, and toko asks one question for all of them:
+  "2 sends from the last session use --dangerously-skip-permissions.
+  Keep them?". Yes keeps them in the queue and in the schedule. No
+  removes them, with the message "toko: 2 sends with Skip all removed".
+  The other sends come back with no question.
 - The directory is an option of the agent or of the board
   (`toko-set-board-directory`). The default is `~/`.
 - Nothing runs when a board opens: the live nodes of the agents are not
@@ -1152,11 +1159,13 @@ a Reply card, a follow-up of the thread buffer. The badge counts it.
 With First and None, the new card stays out of the stack; Collapse
 chain adds it later.
 
-A scheduled send (Send later) or a queued send of a card that a stack
-hides runs when it is due: the stack does not expand. Its live node
-shows with a flow edge from the stack. The answer joins the stack at
-the end of the chain, with the arrow from its question, whatever the
-Show choice: with Show: Last it becomes the shown card.
+A scheduled send (Send later), a queued send or Run again of a card
+that a stack hides runs: the stack stays collapsed. A send of several
+cards (Together) runs too when one or more stacks hide some of its
+cards. The live node shows with a flow edge from the stack of the
+question card. The answer joins the stack at the end of the chain, with
+the arrow from its question, whatever the Show choice: with Show: Last
+it becomes the shown card.
 
 ### Search
 
@@ -1374,12 +1383,8 @@ A second import of the same file makes no duplicates:
   that color is a gray (for example in `modus-operandi`), a board of
   toko takes the blue of the Toko app: a gray primary button looks
   disabled.
-- A Together send whose other cards (not the first) a stack hides is
-  refused ("A card of the send is not on the board"): expand the stack
-  first.
-- Run again of a send whose question card a stack hid after the send
-  fails ("The question card is not on the board"): expand the stack
-  first.
+- The answer of a Together send has no arrow from another card (not
+  the first) that a stack hides when the answer comes.
 - Only GNU/Linux was tested.
 
 ## Development

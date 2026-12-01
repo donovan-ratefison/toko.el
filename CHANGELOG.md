@@ -64,6 +64,8 @@ The first release: Toko in Emacs, on rary boards.
 - Safety: no shell, the card text on the standard input only, a
   question before the first run of a command and before each
   dangerous preset.
+- After a restart, the queued and scheduled sends with a dangerous
+  preset (Skip all) wait for one question: keep them or remove them.
 
 ### Queue
 
@@ -101,6 +103,9 @@ The first release: Toko in Emacs, on rary boards.
   is taken at the nearest free place.
 - A scheduled or queued send of a card that a stack hides runs, and its
   answer joins the stack.
+- A Together send, a queued or scheduled send and Run again run when one
+  or more stacks hide cards of the send: each stack expands for the
+  start and collapses again.
 
 ### Archive
 
@@ -126,6 +131,8 @@ The first release: Toko in Emacs, on rary boards.
 - Text fields in the panels: Custom model, Extra arguments, Send at,
   board names, custom colors and filters, with the error under the
   field.
+- The minibuffer edit of a field without a label shows the name of its
+  value: "Custom model: ", "Send at: ", "Search boards: ", "Filter tags: ".
 - The welcome panel at the first run and with `?`.
 
 [0.1.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.1.0

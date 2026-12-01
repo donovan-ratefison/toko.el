@@ -688,31 +688,41 @@ from FROM.  This is in `toko-agent-answer-functions' and
                        :label (plist-get (toko-thread-row new) :agent)))
       (toko-stack--make (plist-put snap :members (append (plist-get snap :members) (list new)))))))
 
-(defun toko-stack-send-from (card fn)
-  "Call FN with the node ID of CARD on the current board.  Return its value.
-A scheduled or a queued send calls FN to start the send of CARD.  When
-a stack of the board hides CARD, the stack expands for the call and
-collapses again after it, with no undo step.  The edges from CARD to a
-live node (the send) then go from the stack node, and the answer joins
-the stack (`toko-stack--grow').  Signal a `user-error' when CARD is not
-on the board."
-  (if-let* ((node (toko--card-node card)))
-      (funcall fn (rary-node-id node))
-    (let* ((id (or (toko-stack-hiding card) (user-error "The card is not on its board")))
-           (rary-inhibit-undo t)
-           (snap (toko-stack-expand id))
-           (node (rary-node-id (toko--card-node card)))
-           runs)
-      (unwind-protect
-          (prog1 (funcall fn node)
-            (dolist (edge (rary-node-edges node))
+(defun toko-stack-send-from (cards fn)
+  "Call FN with the node ID of CARDS on the current board.  Return its value.
+CARDS is a card, or a list of cards: then FN gets the list of their
+node IDs, in the same order.  A send that the user started before (a
+scheduled or a queued send, Run again) calls FN to start the send.
+Each stack of the board that hides one of CARDS expands for the call
+and collapses again after it, with no undo step.  The edges from a
+hidden card to a live node (the send) then go from its stack node, and
+the answer joins the stack (`toko-stack--grow').  Signal a `user-error'
+when a card is not on the board."
+  (let* ((list (ensure-list cards))
+         (rary-inhibit-undo t)
+         ;; (CARD . STACK) of each hidden card.
+         (hidden (cl-loop for c in list
+                          unless (toko--card-node c)
+                          collect (cons c (or (toko-stack-hiding c)
+                                              (user-error "The card is not on its board")))))
+         (snaps (mapcar #'toko-stack-expand (delete-dups (mapcar #'cdr hidden))))
+         (nodes (mapcar (lambda (c) (rary-node-id (toko--card-node c))) list))
+         runs)
+    (unwind-protect
+        (prog1 (funcall fn (if (consp cards) nodes (car nodes)))
+          ;; The edges from a hidden card to a live node, with its stack node.
+          (pcase-dolist (`(,c . ,id) hidden)
+            (dolist (edge (rary-node-edges (rary-node-id (toko--card-node c))))
               (when (plist-get (rary-node-data (rary-node (rary-edge-to edge))) :toko-run)
-                (push edge runs))))
-        (toko-stack--make snap)
-        (dolist (edge runs)
-          (when (rary-node (rary-edge-to edge))
-            (rary-add-edge (plist-get snap :node) (rary-edge-to edge) :kind (rary-edge-kind edge)
-                           :label (rary-edge-label edge))))))))
+                (push (cons (plist-get (cl-find id snaps :key (lambda (s) (plist-get s :id))) :node)
+                            edge)
+                      runs)))))
+      (dolist (snap (reverse snaps))
+        (toko-stack--make snap))
+      (pcase-dolist (`(,stack . ,edge) runs)
+        (when (rary-node (rary-edge-to edge))
+          (rary-add-edge stack (rary-edge-to edge) :kind (rary-edge-kind edge)
+                         :label (rary-edge-label edge)))))))
 
 (add-hook 'toko-agent-answer-functions #'toko-stack--grow)
 (add-hook 'toko-agent-follow-up-functions #'toko-stack--grow)

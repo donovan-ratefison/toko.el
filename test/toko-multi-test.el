@@ -16,6 +16,7 @@
 (require 'ert-x)
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-ui-test (expand-file-name "toko-ui-test" (file-name-directory (macroexp-file-name))))
+(require 'toko-stack)
 
 (defun toko-multi-test--cards ()
   "Add three cards to the current board and return their node IDs.
@@ -175,6 +176,117 @@ list is (A B C)."
             (should (equal (toko-multi-test--sources (car (toko-multi-test--answers c)))
                            (sort (list a b c) #'string<)))
             (should-not (toko--select "SELECT 1 FROM scheduled"))))))))
+
+;;; Sends of cards that a stack hides
+
+(defun toko-multi-test--card (node)
+  "Return the card of NODE, a node ID of the current board."
+  (toko--node-card (rary-node node)))
+
+(defun toko-multi-test--stack (show &rest nodes)
+  "Collapse the cards of NODES into a stack with SHOW.  Return its ID."
+  (toko-stack--make (list :id (toko--new-id "s") :show show
+                          :members (mapcar #'toko-multi-test--card nodes))))
+
+(defmacro toko-multi-test--with-prompts (&rest body)
+  "Run BODY; the variable `prompts' gets the prompts that the sends write."
+  (declare (indent 0) (debug t))
+  `(let ((prompts nil)
+         (real (symbol-function 'process-send-string)))
+     (cl-letf (((symbol-function 'process-send-string)
+                (lambda (proc string)
+                  (push string prompts)
+                  (funcall real proc string))))
+       ,@body)))
+
+(ert-deftest toko-multi-test-together-hidden ()
+  "A Together send of cards that one stack or two stacks hide runs.
+The prompt has the cards in reading order, each stack collapses again,
+and the answer is on the board."
+  (dolist (two '(nil t))
+    (toko-test--with-db
+      (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+        (toko-test--with-fake-claude
+          (with-current-buffer buf
+            (pcase-let* ((`(,a ,b ,c) (toko-multi-test--cards))
+                         (toko-agent-notify 'never))
+              (toko-multi-test--with-prompts
+                ;; A scheduled send of C A B; then stacks hide A and B.
+                (toko-agent-send (mapcar #'rary-node (list c a b)) "fake" :when (+ (float-time) 1))
+                (let ((stacks (if two
+                                  (list (toko-multi-test--stack 'none a q)
+                                        ;; Show: First shows D and hides B.
+                                        (toko-multi-test--stack
+                                         'first (toko-place-card (toko-card-create :title "D")) b))
+                                (list (toko-multi-test--stack 'none a b)))))
+                  (should-not (rary-node a))
+                  (should-not (rary-node b))
+                  (should (toko-test--wait (lambda () (toko-multi-test--answers c)) 20))
+                  (should (equal prompts (list toko-multi-test--prompt)))
+                  ;; The stacks hide their cards again.
+                  (should-not (rary-node a))
+                  (should-not (rary-node b))
+                  (should (equal (toko-stack-hiding (toko-multi-test--card-id a)) (car stacks)))
+                  (should (equal (toko-stack-hiding (toko-multi-test--card-id b)) (car (last stacks))))
+                  (should (toko--card-node (car (toko-multi-test--answers c)))))))))))))
+
+(defun toko-multi-test--card-id (node)
+  "Return the card of the placement NODE of the current board, also a hidden one."
+  (caar (toko--select "SELECT card FROM placements WHERE board = ? AND node = ?"
+                      (list toko--board node))))
+
+(ert-deftest toko-multi-test-queued-hidden ()
+  "A queued Together send whose cards went into a stack runs."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (pcase-let* ((`(,a ,b ,c) (toko-multi-test--cards))
+                       (toko-agent-notify 'never))
+            (toko-multi-test--with-prompts
+              (let ((process-environment (cons "FAKE_AGENT_DELAY=1" process-environment)))
+                (toko-agent-send (rary-node q) "fake"))
+              (let* ((live (toko-agent-send (mapcar #'rary-node (list c a b)) "fake"))
+                     (_ (should (plist-get (gethash live toko-agent--runs) :queued)))
+                     ;; Show: First shows C (the question) and hides A and B.
+                     (stack (toko-multi-test--stack 'first c a b)))
+                (should (rary-node c))
+                (should (toko-test--wait (lambda () (toko-multi-test--answers c)) 20))
+                (should (member toko-multi-test--prompt prompts))
+                (should-not (rary-node a))
+                (should-not (rary-node b))
+                (should (equal (toko-stack-hiding (toko-multi-test--card-id a)) stack))
+                (should (toko--card-node (car (toko-multi-test--answers c))))))))))))
+
+(defun toko-multi-test--answers-of (card)
+  "Return the answer cards of CARD, the oldest first."
+  (cl-remove-if-not (lambda (c) (equal (plist-get (toko-thread-row c) :role) "answer"))
+                    (toko-thread-children card)))
+
+(ert-deftest toko-multi-test-run-again-hidden ()
+  "Run again of a failed send whose question card went into a stack runs at the same place."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (let* ((toko-agent-notify 'never)
+                 (card (toko-multi-test--card q))
+                 (live (let ((process-environment (cons "FAKE_AGENT_FAIL=1" process-environment)))
+                         (toko-agent-send (rary-node q) "fake")))
+                 (other (toko-place-card (toko-card-create :title "Other"))))
+            (should (toko-test--wait
+                     (lambda () (not (process-live-p (plist-get (gethash live toko-agent--runs) :process))))))
+            (let* ((x (rary-node-x (rary-node live)))
+                   (y (rary-node-y (rary-node live)))
+                   (stack (toko-multi-test--stack 'last q other))
+                   (again (progn (should-not (rary-node q))
+                                 (toko-agent-run-again live))))
+              (should (equal (list (rary-node-x (rary-node again)) (rary-node-y (rary-node again)))
+                             (list x y)))
+              (should-not (rary-node q))
+              (should (toko-test--wait (lambda () (toko-multi-test--answers-of card))))
+              (should (equal (car (last (toko-stack-members stack)))
+                             (car (toko-multi-test--answers-of card)))))))))))
 
 (provide 'toko-multi-test)
 ;;; toko-multi-test.el ends here

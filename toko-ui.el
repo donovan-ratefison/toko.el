@@ -259,7 +259,7 @@ in the section Options, and the preview has 2 lines."
                                    (when (memq (plist-get a :kind) '(claude pi))
                                      '((:value custom :label "Custom...")))))
                 ,@(and (eq model 'custom)
-                       `((:type field :key custom-model
+                       `((:type field :key custom-model :prompt "Custom model"
                           :value ,(alist-get 'custom-model values) :placeholder "A model name"
                           :history toko-ui--model-history
                           :error ,(toko-ui--error #'toko-ui--model values))))))
@@ -295,7 +295,7 @@ in the section Options, and the preview has 2 lines."
                               (:value tomorrow :label "Tomorrow 9:00")
                               (:value pick :label "Pick a time...")))
                    ,@(and (eq when 'pick)
-                          `((:type field :key at :value ,(alist-get 'at values)
+                          `((:type field :key at :prompt "Send at" :value ,(alist-get 'at values)
                              :placeholder "+1h, 18:00, tomorrow 9:00"
                              :error ,(toko-ui--error #'toko-ui--parse-time (alist-get 'at values))))))))
        ;; The context makes the prompt: its preview and the command line
@@ -754,7 +754,7 @@ first match while the search has a text."
           :width 440
           :focus 'search
           :sections
-          `((:items ((:type field :key search :value ,toko-ui--boards-search
+          `((:items ((:type field :key search :prompt "Search boards" :value ,toko-ui--boards-search
                       :placeholder "Search boards" :submit t)
                      (:type choice :key board
                       :value ,(cond ((string-empty-p search) toko--board)

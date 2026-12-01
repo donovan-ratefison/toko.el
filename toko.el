@@ -808,15 +808,13 @@ come only when `toko--show-archived' is non-nil."
                        :data (toko--json-data data))))
     ;; A new node or edge must not take the ID of a placement or an edge
     ;; that does not show (a stack or the archive hides it).
-    ;; ponytail: `rary--counter' is private; use a public call when rary has one.
-    (setq rary--counter
-          (max rary--counter
-               (or (caar (toko--select "SELECT max(CAST(substr(id, 2) AS INTEGER))
-                                          FROM (SELECT node AS id FROM placements WHERE board = ?
-                                                UNION ALL SELECT id FROM edges WHERE board = ?)
-                                        WHERE id GLOB '[a-z][0-9]*'"
-                                       (list board board)))
-                   0)))
+    (rary-reserve-ids
+     (or (caar (toko--select "SELECT max(CAST(substr(id, 2) AS INTEGER))
+                                FROM (SELECT node AS id FROM placements WHERE board = ?
+                                      UNION ALL SELECT id FROM edges WHERE board = ?)
+                              WHERE id GLOB '[a-z][0-9]*'"
+                             (list board board)))
+         0))
     (setq toko--dark dark)
     (rary-set-background :color background :pattern (and pattern (intern pattern)))
     (pcase (and view (toko--json-data view))
