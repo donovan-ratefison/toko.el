@@ -490,9 +490,72 @@ not there."
 (defun toko-agent-card-footer (card)
   "Return the footer of the node of CARD (an ID), or nil.
 The footer of an answer card is the `toko-agent-stats-label' of its
-statistics.  Other cards have no footer."
-  (let ((label (toko-agent-stats-label (toko-agent-answer-stats card))))
-    (and (not (string-empty-p label)) label)))
+statistics, then \"N files changed\" when its run changed files (see
+`toko-agent-card-changes').  Other cards have no footer."
+  (let* ((files (plist-get (toko-agent-card-changes card) :files))
+         (parts (delete "" (list (toko-agent-stats-label (toko-agent-answer-stats card))
+                                 (if files (format "%d %s changed" files (if (= files 1) "file" "files"))
+                                   "")))))
+    (and parts (string-join parts " · "))))
+
+;;; The changes of a run in its folder
+
+(defun toko-agent--git (&rest args)
+  "Run git with ARGS in `default-directory'.  Return its trimmed output, or nil.
+nil when git fails.  The error output goes."
+  (with-temp-buffer
+    (and (zerop (apply #'call-process "git" nil '(t nil) nil args))
+         (string-trim (buffer-string)))))
+
+(defun toko-agent--snapshot (dir)
+  "Return (TOP . TREE): the git tree of the work tree of DIR, or nil.
+TOP is the top folder of the work tree.  TREE has the tracked files
+and the new files that .gitignore does not exclude, as they are now.
+nil when DIR is remote, is not in a git work tree, or git fails.  The
+index and the work tree do not change: git adds the files to a copy of
+the index."
+  (ignore-errors
+    (when-let* (((and dir (not (file-remote-p dir)) (file-directory-p dir)))
+                (top (let ((default-directory (file-name-as-directory dir)))
+                       (toko-agent--git "rev-parse" "--show-toplevel"))))
+      (let* ((default-directory (file-name-as-directory top))
+             (index (expand-file-name (toko-agent--git "rev-parse" "--git-path" "index")))
+             (copy (make-temp-file "toko-index-"))
+             (process-environment (cons (concat "GIT_INDEX_FILE=" copy) process-environment)))
+        (unwind-protect
+            (progn
+              ;; The copy keeps the stat data of the index: git reads
+              ;; only the files that changed.
+              (if (file-exists-p index)
+                  (copy-file index copy t t)
+                (delete-file copy))
+              (when-let* (((toko-agent--git "add" "-A"))
+                          (tree (toko-agent--git "write-tree")))
+                (cons top tree)))
+          (when (file-exists-p copy)
+            (delete-file copy)))))))
+
+(defun toko-agent--save-changes (card run)
+  "Save the changes of RUN in its folder for its answer CARD, when there are some.
+They are the difference between the snapshot of the start of RUN and a
+snapshot now (`toko-agent--snapshot')."
+  (pcase-let ((`(,top . ,before) (plist-get run :before)))
+    (when-let* ((before)
+                (after (cdr (toko-agent--snapshot (plist-get run :dir))))
+                ((not (equal before after)))
+                (names (let ((default-directory (file-name-as-directory top)))
+                         (toko-agent--git "diff" "--name-only" before after))))
+      (toko--exec "INSERT OR REPLACE INTO changes (card, dir, before, after, files) VALUES (?, ?, ?, ?, ?)"
+                  (list card top before after (length (split-string names "\n" t)))))))
+
+(defun toko-agent-card-changes (card)
+  "Return the changes of the run of the answer CARD (an ID), or nil.
+The value is a plist: :dir the top folder of the git work tree, :before
+and :after the git trees at the start and at the end of the run, and
+:files the number of the changed files."
+  (when-let* ((row (car (toko--select "SELECT dir, before, after, files FROM changes WHERE card = ?"
+                                      (list card)))))
+    (cl-mapcan #'list '(:dir :before :after :files) row)))
 
 ;;; The stream of a run in its live node
 
@@ -1122,6 +1185,8 @@ again.  Return the ID of the live node."
            (out (if plain view (generate-new-buffer (format " *toko %s stdout*" agent))))
            (err (generate-new-buffer (format " *toko %s stderr*" agent)))
            (board (current-buffer))
+           ;; The folder before the run: see `toko-review-changes'.
+           (before (toko-agent--snapshot dir))
            (proc (progn
                    (unless plain
                      (with-current-buffer view
@@ -1143,7 +1208,7 @@ again.  Return the ID of the live node."
       (set-process-sentinel (get-buffer-process err) #'ignore)
       (puthash live (list :agent agent :kind kind :question question :card card :process proc
                           :view view :out out :err err :start 1 :session session :fork fork
-                          :command command :dir dir
+                          :command command :dir dir :before before
                           :model model :context context :clear clear :extra extra :cards cards
                           :time (float-time))
                (toko-agent--runs))
@@ -1474,6 +1539,7 @@ message says it."
     (when (car choices)
       (toko--exec "UPDATE threads SET choices = ? WHERE card = ?"
                   (list (json-serialize (vconcat (car choices))) card)))
+    (toko-agent--save-changes card run)
     (when (plist-get parsed :session)
       (toko-agent-set-session agent (plist-get parsed :session)))
     (remhash live (toko-agent--runs))

@@ -563,6 +563,15 @@ of the heading line."
         (insert text)
         (unless (string-suffix-p "\n" text)
           (insert "\n"))))
+    (when-let* ((answer)
+                (id (plist-get msg :id))
+                (files (plist-get (toko-agent-card-changes id) :files)))
+      (insert (propertize "\n" 'font-lock-face '(:height 0.4)))
+      (insert-text-button "[Review changes]" 'type 'toko-thread-chip
+                          'action (lambda (_) (toko-review-changes id))
+                          'help-echo "mouse-1: show the files that this run changed")
+      (insert (propertize (format "   %d %s changed\n" files (if (= files 1) "file" "files"))
+                          'font-lock-face 'toko-thread-meta)))
     (when answer
       (insert (propertize "\n" 'font-lock-face '(:height 0.5))))
     (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix))

@@ -1243,6 +1243,32 @@ answer. Its title is the choice, cut at 60 characters. Its body is the
 full choice when the title is shorter. toko sends the reply at once to
 the agent of the answer, in the same conversation.
 
+### Review changes
+
+toko shows the files that an agent changed in one send. Before the
+send starts, toko takes a snapshot of the folder of the agent; when the
+answer comes, it takes a second snapshot. A snapshot is a git tree of
+the work tree: the tracked files and the new files that `.gitignore`
+does not exclude. toko adds the files to a copy of the git index:
+your index and your files do not change.
+
+- The folder must be in a git work tree on this computer. A remote
+  folder (TRAMP) or a folder without git gives no snapshot.
+- When the two snapshots differ, the table `changes` keeps them, and
+  the footer of the answer card ends with the count, for example
+  "opus · 38 s · 12k tokens · $0.04 · 2 files changed".
+- Open the changes with Review changes in the context menu or the More
+  panel of the answer, with the row "Review changes of the selected
+  answer" of the command palette, with `M-x toko-review-changes`, or
+  with the `[Review changes]` button under the answer in the thread
+  view.
+- The buffer `*toko changes: TITLE*` shows `git diff --stat`, then the
+  `git diff` of the two snapshots, in the look of the history. Its
+  folder is the top folder of the work tree.
+- `C-u C-c C-a` (or Undo a hunk in the header line) undoes the hunk at
+  point in its file: Emacs changes the buffer of the file, then you
+  save it. `q` closes the buffer.
+
 ### Tidy a chain
 
 The answers of a conversation make a column at the right of the first
@@ -1428,6 +1454,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-agent-remove` | `M-x` | Remove an agent that you added in toko, after a confirmation. |
 | `toko-agent-reply` | action bar and context menu of an answer | Add a reply card under the answer. |
 | `toko-agent-choices-panel` | Choose in the action bar of an answer with choices | Show the panel Choose of the answer: a choice sends it as the reply. |
+| `toko-review-changes` | context menu, More panel, command palette, thread view | Show the files that the send of the selected answer changed, as a diff (see [Review changes](#review-changes)). |
 | `toko-agent-clear-context` | context menu of the background | Start a new conversation at the next send. |
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
 | `toko-agent-show-details` | action bar and context menu of a live node of a run | Show the command, the directory, the conversation, the status, the error output and the output of the run. |
@@ -1918,6 +1945,9 @@ A second import of the same file makes no duplicates:
   placement data. The shown card of Show: Last keeps its own place as
   `stack-home` in its placement data, for the expand. A trigger takes a
   card out of its stack when it leaves the board.
+- The table `changes` has one row per answer whose send changed files:
+  the top folder of the git work tree, the git trees before and after
+  the send, and the number of the changed files.
 - The table `imports` has the Toko ID of each imported board, card
   and board image, and its ID in toko.el (see
   [Import from Toko](#import-from-toko)).
@@ -1970,6 +2000,13 @@ A second import of the same file makes no duplicates:
   board from the face `region`. When that color is a gray (for example
   in `modus-operandi`), a board of toko takes the blue of the Toko app:
   a gray primary button looks disabled.
+- A failed run makes no answer card, so it shows no changes.
+- Review changes compares the whole folder: when a second agent (or
+  you) works in the same folder during the send, its changes are in
+  the diff too.
+- The snapshots are git objects that no commit keeps. `git gc` can
+  delete them after 2 weeks (the default of `gc.pruneExpire`): then
+  Review changes says that git does not have them any more.
 - Only GNU/Linux was tested.
 
 ## Development

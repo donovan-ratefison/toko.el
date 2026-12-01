@@ -198,7 +198,11 @@ A link to rary.el (for example in a build directory) leads to its target."
     ;; tokens and cost (toko-agent.el).
     ("ALTER TABLE threads ADD COLUMN stats TEXT")
     ;; 11: the choices of an answer, a JSON array (toko-agent.el).
-    ("ALTER TABLE threads ADD COLUMN choices TEXT"))
+    ("ALTER TABLE threads ADD COLUMN choices TEXT")
+    ;; 12: the files that the run of an answer changed: two git trees
+    ;; of its folder (toko-agent.el).
+    ("CREATE TABLE changes (card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+        dir TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, files INTEGER NOT NULL)"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -1590,6 +1594,7 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-thread-row "toko-agent" (card))
 (declare-function toko-agent-reply "toko-agent" (answer))
 (declare-function toko-agent-card-choices "toko-agent" (card))
+(declare-function toko-agent-card-changes "toko-agent" (card))
 (declare-function toko-agent-choose "toko-agent" (answer n))
 (declare-function toko-agent-choices-panel "toko-agent" (answer))
 (declare-function toko-thread-children "toko-agent" (card))
@@ -1657,6 +1662,8 @@ This is in `rary-context-menu-functions' of a board of toko."
                         `(menu-item ,(format "%d. %s" n c)
                                     ,(lambda () (interactive) (toko-agent-choose id n))))))
         (define-key-after menu [toko-choose] `(menu-item "Choose" ,sub))))
+    (when (toko-agent-card-changes (toko--node-card node))
+      (define-key-after menu [toko-review-changes] '(menu-item "Review changes" toko-review-changes)))
     (when (toko-thread-row (toko--node-card node))
       (define-key-after menu [toko-thread] '(menu-item "View thread" toko-thread :keys "v")))
     (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
@@ -1676,7 +1683,7 @@ This is in `rary-context-menu-functions' of a board of toko."
 ;;; Layout of the context menus
 
 (defconst toko--card-menu
-  '(rary-text-follow rary-text-edit toko-choose toko-reply toko-thread
+  '(rary-text-follow rary-text-edit toko-choose toko-reply toko-review-changes toko-thread
     "--"
     toko-send ("Send" toko-send-now toko-send-later)
     "--"
@@ -2014,6 +2021,8 @@ node ID, HINT the key of the action or nil."
                      (list 'thread "View thread" "v" (toko--on-card #'toko-thread)))
                 (and (toko-agent-answer-p node)
                      (list 'reply "Reply" nil (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
+                (and (toko-agent-card-changes card)
+                     (list 'changes "Review changes" nil (toko--on-card #'toko-review-changes)))
                 (and (cdr (toko-stack-chain id))
                      (list 'collapse "Collapse chain" "K" #'toko-stack-collapse))
                 (if (toko--archived-node-p node)
@@ -2025,7 +2034,7 @@ node ID, HINT the key of the action or nil."
 (defconst toko--more-icons
   '((edit . "edit") (send . "send") (later . "clock") (copy-text . "copy") (copy-image . "image")
     (duplicate . "duplicate") (color . "color") (tags . "tag") (history . "history")
-    (thread . "thread") (reply . "reply") (collapse . "layers") (restore . "restore")
+    (thread . "thread") (reply . "reply") (changes . "view") (collapse . "layers") (restore . "restore")
     (archive . "archive") (remove . "delete"))
   "The icon name of each row of the More panel, by action key (see `toko--icon').
 The row Format has the icon of the format that it gives.")
@@ -2435,6 +2444,7 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-thread "toko-thread" "Show the thread of a card as a chat." t)
 (autoload 'toko-threads "toko-thread" "Show the list of the threads of the agents." t)
 (autoload 'toko-history "toko-history" "Show the versions of a card: view, compare, restore." t)
+(autoload 'toko-review-changes "toko-history" "Show the files that the run of an answer changed." t)
 (autoload 'toko-send-later "toko-queue" "Send the selected card to an agent at a later time." t)
 (autoload 'toko-scheduled "toko-queue" "Show the list of the scheduled sends." t)
 (autoload 'toko-runs "toko-queue" "Show the list of the running and the queued sends." t)

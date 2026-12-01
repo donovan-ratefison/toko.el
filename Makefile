@@ -35,7 +35,7 @@ elc:
 # a stale .elc file never hides a newer .el file.
 compile: elc
 	$(EMACS) -Q --batch $(LOAD) --eval "(setq byte-compile-error-on-warn t)" \
-	  -f batch-byte-compile $(EL) test/toko-test.el test/toko-capture-test.el test/toko-thread-test.el test/toko-history-test.el test/toko-queue-test.el test/toko-import-test.el test/toko-tags-test.el test/toko-stack-test.el test/toko-send-test.el test/toko-ui-test.el test/toko-look-test.el test/toko-args-test.el test/toko-archive-test.el test/toko-field-test.el test/toko-multi-test.el test/toko-chrome-test.el test/toko-palette-test.el test/toko-format-test.el test/toko-minimap-test.el test/toko-dark-test.el; \
+	  -f batch-byte-compile $(EL) test/toko-test.el test/toko-capture-test.el test/toko-thread-test.el test/toko-history-test.el test/toko-queue-test.el test/toko-import-test.el test/toko-tags-test.el test/toko-stack-test.el test/toko-send-test.el test/toko-ui-test.el test/toko-look-test.el test/toko-args-test.el test/toko-archive-test.el test/toko-field-test.el test/toko-multi-test.el test/toko-chrome-test.el test/toko-palette-test.el test/toko-format-test.el test/toko-minimap-test.el test/toko-dark-test.el test/toko-changes-test.el; \
 	  status=$$?; rm -f *.elc test/*.elc; exit $$status
 
 # A demo database in a new temporary directory: your data does not change.

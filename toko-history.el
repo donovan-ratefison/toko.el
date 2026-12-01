@@ -31,6 +31,8 @@
 (require 'toko-thread)
 
 (declare-function markdown-mode "markdown-mode" ())
+(declare-function toko-agent-card-changes "toko-agent" (card))
+(declare-function toko-agent--git "toko-agent" (&rest args))
 (declare-function ediff-setup-windows-plain "ediff-wind" (a b c control))
 (defvar ediff-window-setup-function)
 
@@ -617,6 +619,74 @@ interactive call), ask first."
     ;; The hook also refreshes the history buffers.
     (run-hooks 'toko-cards-changed-hook)
     (message "Restored the version of %s." (plist-get version :date))))
+
+;;; The changes of an agent run
+
+;; `toko-review-changes' shows the files that the run of an answer
+;; changed: the git diff of the two snapshots of its folder (see
+;; `toko-agent--snapshot').  The buffer is a diff in the look of the
+;; history, with the code in a fixed font.  `C-u C-c C-a' undoes the
+;; hunk at point in its file.
+
+(defun toko-changes-undo-hunk ()
+  "Undo the hunk at point in its file: `diff-apply-hunk' in reverse.
+The buffer of the file changes; save it to write the file."
+  (interactive)
+  (diff-apply-hunk t))
+
+(defconst toko-changes--actions
+  '(("Undo a hunk  C-u C-c C-a" toko-changes-undo-hunk "Undo the hunk at point in its file (C-u C-c C-a)")
+    ("Close  q" toko-history-close "Close this buffer (q)"))
+  "The text actions of the header line of the changes of a run.")
+
+(define-derived-mode toko-changes-mode toko-history-diff-mode "Changes"
+  "Major mode of the changes of an agent run: a git diff with the history look.
+The code has a fixed font.  \\[universal-argument] \\[diff-apply-hunk] undoes the hunk at point
+in its file.
+
+\\{toko-changes-mode-map}"
+  (face-remap-add-relative 'default 'fixed-pitch))
+
+;;;###autoload
+(defun toko-review-changes (card)
+  "Show the files that the run of the answer CARD changed, as a diff.
+The buffer *toko changes: TITLE* has `git diff --stat', then `git diff'
+of the snapshots of the folder at the start and at the end of the run.
+Its folder is the top folder of the git work tree, so that
+\\[universal-argument] \\[diff-apply-hunk] undoes a hunk in its file.  Interactively, use the
+selected card.  Return the buffer."
+  (interactive (list (toko--node-card (toko--selected-card))))
+  (require 'toko-agent)
+  (let* ((changes (or (toko-agent-card-changes card) (user-error "This card has no changes")))
+         (dir (file-name-as-directory (plist-get changes :dir)))
+         (before (plist-get changes :before))
+         (after (plist-get changes :after))
+         (files (plist-get changes :files))
+         (title (let ((title (plist-get (toko-card card) :title)))
+                  (if (string-empty-p title) "(no title)" title))))
+    (unless (file-directory-p dir)
+      (user-error "The folder %s is not there any more" dir))
+    (let ((default-directory dir))
+      (unless (and (toko-agent--git "cat-file" "-e" (concat before "^{tree}"))
+                   (toko-agent--git "cat-file" "-e" (concat after "^{tree}")))
+        (user-error "Git does not have the snapshots of this run any more")))
+    (with-current-buffer (get-buffer-create (format "*toko changes: %s*" title))
+      (let ((inhibit-read-only t)
+            (coding-system-for-read 'utf-8))
+        (erase-buffer)
+        (setq default-directory dir)
+        (call-process "git" nil t nil "diff" "--no-color" "--stat" before after)
+        (insert "\n")
+        (call-process "git" nil t nil "diff" "--no-color" before after))
+      (toko-changes-mode)
+      (setq-local toko-history--card card
+                  header-line-format (toko-history--header-line
+                                      title (format "%d %s" files (if (= files 1) "file" "files"))
+                                      toko-changes--actions))
+      (setq buffer-read-only t)
+      (goto-char (point-min))
+      (pop-to-buffer (current-buffer))
+      (current-buffer))))
 
 ;; The faces of this file follow the state of toko, not the Emacs theme.
 (toko--look-faces)

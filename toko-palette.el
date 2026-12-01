@@ -43,6 +43,7 @@
     (toko-runs "Running sends")
     (toko-scheduled "Scheduled sends")
     (toko-history "History of the card")
+    (toko-review-changes "Review changes of the selected answer")
     (toko-stack-collapse "Collapse the chain into a stack")
     (toko-copy-text "Copy text")
     (toko-copy-image "Copy image")
