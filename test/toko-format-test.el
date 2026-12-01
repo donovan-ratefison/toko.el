@@ -117,7 +117,13 @@
                   (should (equal (buffer-string) "New Text"))
                   (should (string-match-p "Org" (toko-format-test--header)))
                   (should (eq (with-current-buffer buf (rary-node-format (rary-node id))) 'org))
-                  (should (equal (toko-format-test--db-format card) "org")))
+                  (should (equal (toko-format-test--db-format card) "org"))
+                  ;; A major mode change by hand keeps the format in the header, once.
+                  (text-mode)
+                  (should toko-card-edit-mode)
+                  (should (string-match-p "Org" (toko-format-test--header)))
+                  ;; The toko part, then the header of rary.
+                  (should (= (length header-line-format) 2)))
               (let ((kill-buffer-query-functions nil))
                 (kill-buffer editor)))))))))
 

@@ -10,7 +10,7 @@ answers come back as cards on the same board. Each send continues the
 conversation of the agent, so the board becomes the map of your work
 with your agents.
 
-![A board with colored cards and tag styles: the action bar of a card, the Send dialog with the model opus, the live node with the answer as it comes and two tool lines, the answer card with its cost footer, the thread of the card with a reply and its answer, and the chain of 4 cards collapsed into one stack](docs/toko.gif)
+![A board with colored cards and tag styles: the action bar of a card, the Send dialog with the model opus, the live node with the answer as it comes and two tool lines, the answer card with its cost footer, the thread of the card with a reply and its answer, the chain of 4 cards collapsed into one stack, the command palette, and the tag panel with its preview, color swatches and style tiles](docs/toko.gif)
 
 [![CI](https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml/badge.svg)](https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
@@ -24,8 +24,9 @@ View thread shows the conversation as a chat: a reply goes to claude
 with `C-c C-c` and its answer comes into the thread. Then `K` collapses
 the chain of 4 cards into one stack with the badge "4 cards". `C-k`
 opens the command palette: a search and `RET` show a card. `#` opens
-the tag list: a click on the tag urgent opens its panel next to its
-card, and a click on a color changes the card at once.
+the tag list with its search field: "urg" and `RET` open the panel of
+the tag urgent, and a click on a color and on the outline Double change
+the preview of the panel and the card at once.
 
 ## What it does
 
@@ -171,11 +172,12 @@ The first `M-x toko` on a new database (no card yet) shows the welcome
 panel once: what toko.el is, the first keys, and the buttons Open the
 guide (this file, read only), Import from Toko and Close. `?` on a
 board, the help button (a question mark) at the top right of the
-board, or `M-x toko-help` shows it again. Its key list shows the key of
-`toko-capture` when you bound one (`make run` binds `C-c n`), else
-`M-x toko-capture`.
+board, or `M-x toko-help` shows it again. The keys are in two columns,
+Cards and Boards and search, so the panel is low and wide. The key list
+shows the key of `toko-capture` when you bound one (`make run` binds
+`C-c n`), else `M-x toko-capture`.
 
-![The welcome panel](docs/welcome.png)
+![The welcome panel: a short text, the keys of the cards at the left and the keys of the boards and the search at the right](docs/welcome.png)
 
 A board without cards shows "This board is empty", with the keys `n`
 (new card), the capture key and `?` (help). The text goes when the
@@ -282,7 +284,8 @@ minibuffer.
 
 Other commands: `toko-archive-done` (archive the cards of the board
 with the tag done), `toko-card-more`
-(the More panel of the selected card), `toko-rename-board`,
+(the More panel of the selected card: each action with its icon and
+its key), `toko-rename-board`,
 `toko-delete-board` (it asks
 first; the cards stay in the library), `toko-set-board-directory`
 (the directory of the agents of the board).
@@ -360,17 +363,19 @@ menus of a stack, of a live node and of an edge do not change.
 
 `C-k` on a board (or Command palette... in the context menu of the
 board background) shows a panel with a search field. The rows come in
-groups, in this order:
+groups, in this order. A row is one line (its title and a badge), so
+12 rows show at a time; only a card has a second line.
 
 1. Actions: the commands of the board, for example New card, Send to
    agent..., Tags: colors and styles, Library, Board look, Archive.
    The badge is the key of the command on the board, in words for a
    modified key ("Shift Del" for `S-<delete>`).
 2. Agents: "Send to claude" sends the selected cards to that agent at
-   once, with its default model. Without a selected card, the row is
-   off.
-3. Boards: open the board. The detail gives its number of cards, and
-   the board that shows has the badge Open.
+   once, with its default model. The badge gives the number of selected
+   cards. Without a selected card, the row is off and its badge says
+   "Select a card first".
+3. Boards: open the board. The badge gives its number of cards, and
+   "Open" for the board that shows ("6 cards · Open").
 4. Cards: the cards that match the text, with the full text search of
    the library (8 cards at most). The detail is an excerpt of the
    match. `RET` on a card selects it when it is on this board ("On this
@@ -378,7 +383,7 @@ groups, in this order:
    plain text: the marks of Markdown and Org (emphasis, code, lists,
    check boxes, headings and links) do not show.
 
-![The command palette with a search: actions with their keys, a board and cards with an excerpt](docs/palette.png)
+![The command palette with a search: actions with their keys, a board with its card count and cards with an excerpt](docs/palette.png)
 
 Each word that you type must start a word of the row (for example "tag
 col" finds "Tags: colors and styles"). The case does not matter. With
@@ -428,7 +433,7 @@ A board does not fill up: archive the cards that you do not need now.
 
 ## Board look
 
-![The look panel of a board](docs/board-look.png)
+![The look panel of a board: a preview of a new card at the left, then each appearance, background color and pattern as a small card on a piece of board in that look](docs/board-look.png)
 
 Each board has its own look: an appearance, a background color and a
 pattern. toko saves the look with the board, and the board gets it
@@ -447,23 +452,29 @@ surface. The colors are in `toko-look-colors`.
 
 `B`, the palette button of the toolbar, Board look... in the context
 menu of the background, or Look... in the boards panel shows the look
-panel of the board. Each choice of a color shows a dot of that color:
+panel of the board. You see each choice before you pick it: each one
+is a tile, a small card on a piece of board in that look. The panel has
+two columns and fits a 1920x1080 screen without a scroll:
 
-- Appearance: Toko (the default, light or dark as the Emacs theme, with
-  a dot of the stone accent), Emacs theme (the colors of the faces of
-  your Emacs theme, with a blue accent when the theme gives a gray
-  one), Light or Dark (the neutral palettes of rary).
+- Preview (left): a new card on the board, in the look of the board
+  and in the format of new cards. It changes with each choice.
+- New cards (left): Org or Markdown, the format of the new cards (see
+  [Card format](#card-format)), with the same example text in the
+  markup of that format under it.
+- Appearance: Toko (the default, light or dark as the Emacs theme),
+  Emacs theme (the colors of the faces of your Emacs theme, with a blue
+  accent when the theme gives a gray one), Light or Dark (the neutral
+  palettes of rary). Each tile shows the card and the board in that
+  appearance, with the background color of the board.
 - Background: Default (the color of the theme), Paper, Slate, Sage,
   Lavender, Rose, or Custom... (it shows the field Custom color and
-  starts its edit). Each tint has a dot of its light or its dark color,
-  for the appearance of the board; Custom... has a dot of the custom
-  color. The text of the field is a hex color such as `#e8e4da`: the
-  board shows it as you type. Another text shows "Use #rrggbb" in red
-  under the field, and the board keeps its color. The row under the
-  colors is the pattern: None, Dots, Grid, Cross or Lines.
-- New cards: Org or Markdown, the format of the new cards (see
-  [Card format](#card-format)), with a line of example markup of that
-  format under it.
+  starts its edit). Each tile shows its color for the appearance of the
+  board; the tile Custom... shows the custom color. The text of the
+  field is a hex color such as `#e8e4da`: the board shows it as you
+  type. Another text shows "Use #rrggbb" in red under the field, and
+  the board keeps its color.
+- Pattern: None, Dots, Grid, Cross or Lines, each tile with its
+  pattern at its real size.
 
 Each change shows on the board at once. `RET` (Done) keeps the look.
 `Esc` (Cancel, or a click out of the panel) gives the board the look
@@ -495,7 +506,8 @@ To change the format of a card, use one of these:
 - the format button of the action bar;
 - Format in the context menu of the card: Org or Markdown, the current
   one marked;
-- Format: Markdown (or Format: Org) in the More panel;
+- Format: Markdown (or Format: Org) in the More panel, with the icon
+  of that format ("MD" or "Org");
 - in the editor, a click on the format in the header line, or `C-c C-x
   F` (`toko-edit-toggle-format`): the editor gets the major mode of
   the new format and keeps your text that is not saved.
@@ -814,14 +826,15 @@ once. `C-u a` sends at once with the same choices, without the dialog.
 
 More options shows the same dialog with all the choices of a send:
 the options, the time and the context, with the preview of the prompt
-and the command line. Fewer options hides them again. The next dialog
+and the command line. It has two columns: the agents and the models at
+the left, the options and the context at the right. Fewer options hides them again. The next dialog
 of the Emacs session opens the way that you left it. The hidden
 choices keep their values: a time that you set in More options still
 counts in the short dialog (the button says Schedule and the bottom
 left gives the time). Send later (`A`) and a field with a problem
 (Extra arguments, Send at) show the long dialog.
 
-![The Send dialog with More options: the agents, the models, the options with the permissions, the extra arguments and the time, the context with the prompt and the command line](docs/send-options.png)
+![The Send dialog with More options: the agents and the models at the left; at the right the options with the permissions, the extra arguments and the time, then the context with the prompt and the command line](docs/send-options.png)
 
 The parts of the dialog (Options and Context are the parts of More
 options):
@@ -837,7 +850,10 @@ model, Send at and the row Cards). The fields Custom model and Send at
 have no label: the choice above them ("Custom...", "Pick a time...")
 names them. The field Extra arguments has its name in the field
 ("Extra arguments: --flag value"). A red dot marks a dangerous choice,
-for example Skip all.
+for example Skip all. The other permissions have an icon (a question
+mark for Ask, a list for Plan, a pencil for Accept edits), and each
+context has an icon of the cards that it sends: one card, two linked
+cards, a chain of three.
 
 | Key or mouse | Action |
 |---|---|
@@ -877,7 +893,9 @@ on that field.
   cannot read shows "Cannot read this time" under the field. A time in
   the past is refused.
 
-"Add an agent..." shows the panel Add an agent in place of the dialog:
+"Add an agent..." shows the panel Add an agent in place of the dialog,
+in two columns (the kind and the name at the left, the models and the
+directory at the right):
 
 - Kind: `claude`, `pi` or `plain`, with a line about the kind.
 - Program (`plain` only): a program on the `PATH`.

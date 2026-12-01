@@ -40,6 +40,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - New cards in the look panel shows and sets the format of new cards
   (`toko-default-format`), with a line of example markup. The database
   keeps the choice.
+- The look panel shows each choice before you pick it: each
+  appearance, background color and pattern is a tile (a small card on
+  a piece of board in that look), and a preview shows a new card in the
+  look of the board and in the format of new cards.
+- Icons in the dialogs: the permissions Ask, Plan and Accept edits and
+  the three contexts of the Send dialog, and each action of the More
+  panel (Format has the icon of the format that it gives).
 
 ### Changed
 
@@ -129,6 +136,21 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   dialog is 20 pixels shorter.
 - The panel Add an agent is shorter: the field Models has its hint in
   the field. The welcome panel has a shorter text and the key `F`.
+- The long Send dialog has two columns (the agents and the models at
+  the left, the options and the context at the right): 572 pixels high,
+  before 830. The welcome panel has its keys in two columns (406, before
+  618), the panel Add an agent has two columns (310, before 480), and
+  the rows of the command palette are one line, except the cards (612,
+  before 756).
+- The editor of a card adds its format button with the hook
+  `rary-text-edit-functions` of rary in place of an advice on
+  `rary-text-edit`, and a major mode change by hand (for example
+  `M-x org-mode`) keeps the button.
+- The GIF shows the tag list search and the tag panel with its preview
+  and its tiles. A panel that is wider than the board shows smaller
+  (rary), so the tag panel fits the 1024x640 screen of the GIF.
+- `RARY_REF` pins rary with the look keys of a sample, the hook of the
+  editor and the panels that fit the width of the board.
 
 ### Fixed
 

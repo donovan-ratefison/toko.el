@@ -9,8 +9,10 @@
 ;; context menu of the board background) shows a panel with a search
 ;; field over the actions of the board, the boards, the cards and the
 ;; agents.  The rows come in groups in a fixed order: actions, agents,
-;; boards, then cards.  Each row has its kind in its detail line.  The
-;; field filters as you type, the arrows move, RET runs, Esc closes.
+;; boards, then cards.  A row has its title and a badge (the key of an
+;; action, the card count of a board); a card also has its excerpt under
+;; it.  The field filters as you type, the arrows move, RET runs, Esc
+;; closes.
 ;;
 ;; The cards come from the FTS5 search of toko (`toko-search').
 
@@ -89,17 +91,17 @@ value is (KIND . X): (action . COMMAND), (agent . NAME),
     (append
      (cl-loop for (command title) in toko-palette-commands
               when (toko-palette--match query title)
-              collect (list :value (cons 'action command) :title title :detail "Action"
+              collect (list :value (cons 'action command) :title title
                             :badge (when-let* ((keys (where-is-internal command toko-board-mode-map t)))
                                      (toko-palette--key-label keys))))
      (cl-loop for (name) in (toko-agent-list)
               for title = (concat "Send to " name)
               when (toko-palette--match query title)
               collect (list :value (cons 'agent name) :title title
-                            :detail (if (> selected 0)
-                                        (format "Agent · Send the %d selected %s now" selected
-                                                (if (= selected 1) "card" "cards"))
-                                      "Agent · Select a card first")
+                            ;; No detail: the rows of the list stay one line high.
+                            :badge (if (> selected 0)
+                                       (format "%d %s" selected (if (= selected 1) "card" "cards"))
+                                     "Select a card first")
                             :disabled (= selected 0)))
      (cl-loop for (id name count)
               in (toko--select "SELECT b.id, b.name, count(p.card) FROM boards b
@@ -107,18 +109,16 @@ value is (KIND . X): (action . COMMAND), (agent . NAME),
                                 GROUP BY b.id ORDER BY b.opened DESC, b.id")
               when (toko-palette--match query name)
               collect (list :value (cons 'board id) :title name
-                            :detail (format "Board · %d %s" count (if (= count 1) "card" "cards"))
-                            :badge (and (eql id toko--board) "Open")))
+                            :badge (concat (format "%d %s" count (if (= count 1) "card" "cards"))
+                                           (and (eql id toko--board) " · Open"))))
      (unless (string-blank-p query)
        (mapcar (lambda (c)
                  (let ((excerpt (toko-excerpt c))
                        (tags (toko-tags-list (plist-get c :tags))))
                    (list :value (cons 'card (plist-get c :id))
                          :title (if (string-empty-p (plist-get c :title)) "(no title)" (plist-get c :title))
-                         :detail (concat "Card"
-                                         (cond ((not (string-empty-p excerpt)) (concat " · " excerpt))
-                                               (tags (concat " · " (mapconcat (lambda (tag) (concat "#" tag))
-                                                                              tags " ")))))
+                         :detail (cond ((not (string-empty-p excerpt)) excerpt)
+                                       (tags (mapconcat (lambda (tag) (concat "#" tag)) tags " ")))
                          :badge (and (toko--card-node (plist-get c :id)) "On this board"))))
                (toko-search query :limit toko-palette-card-limit))))))
 

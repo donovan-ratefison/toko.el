@@ -1669,11 +1669,11 @@ The editor gets the major mode of the new format; its text does not change."
         (modified (buffer-modified-p)))
     (with-current-buffer rary-text--edit-board
       (toko-set-format (list node) (if (eq (rary-node-format node) 'markdown) 'org 'markdown)))
+    ;; The major mode change gives the editor the header line of rary,
+    ;; then `rary-text-edit-functions' adds the format again.
     (if (eq (rary-node-format node) 'markdown)
         (if (fboundp 'markdown-mode) (markdown-mode) (text-mode))
       (org-mode))
-    ;; The major mode change gives the editor the header line of rary.
-    (toko--editor-header)
     (set-buffer-modified-p modified)))
 
 (defvar-keymap toko-card-edit-mode-map
@@ -1703,18 +1703,14 @@ The format is a button: a click gives the card its other format."
                                   "  ")))
                 header-line-format))))
 
-(defun toko--editor-opened (editor)
-  "Add the format of the card to the EDITOR that `rary-text-edit' returns.
-Return EDITOR."
-  (when (buffer-live-p editor)
-    (with-current-buffer editor
-      (unless toko-card-edit-mode
-        (toko--editor-header))))
-  editor)
+(defun toko--editor-opened (_editor _id)
+  "Add the format of the card to the header line of the current editor.
+This is in `rary-text-edit-functions': it runs in a new editor and
+after each major mode change in it, which sets the header line of rary
+again."
+  (toko--editor-header))
 
-;; ponytail: an advice, because rary has no hook when an editor opens.
-;; Use that hook when rary gets one.
-(advice-add 'rary-text-edit :filter-return #'toko--editor-opened)
+(add-hook 'rary-text-edit-functions #'toko--editor-opened)
 
 ;;; Action bar
 
@@ -1848,6 +1844,14 @@ node ID, HINT the key of the action or nil."
                 (list 'remove "Remove from board..." "S-DEL"
                       (toko--on-card #'toko-remove-from-board))))))
 
+(defconst toko--more-icons
+  '((edit . "edit") (send . "send") (later . "clock") (copy-text . "copy") (copy-image . "image")
+    (duplicate . "duplicate") (color . "color") (tags . "tag") (history . "history")
+    (thread . "thread") (reply . "reply") (collapse . "layers") (restore . "restore")
+    (archive . "archive") (remove . "delete"))
+  "The icon name of each row of the More panel, by action key (see `toko--icon').
+The row Format has the icon of the format that it gives.")
+
 (defun toko-card-more (id)
   "Show the More panel of the card node ID, next to the card.
 It lists all the actions of the card; a click on a row or `RET' runs it."
@@ -1858,7 +1862,12 @@ It lists all the actions of the card; a click on a row or `RET' runs it."
     (toko--pick (list :title (truncate-string-to-width (or (rary-node-title node) "") 36 nil nil "...")
                       :icon (toko--icon "ellipsis") :anchor id :width 300)
                 (mapcar (lambda (a)
-                          (list :value (car a) :title (nth 1 a) :badge (nth 2 a) :disabled (nth 4 a)))
+                          (list :value (car a) :title (nth 1 a) :badge (nth 2 a) :disabled (nth 4 a)
+                                :icon (toko--icon
+                                       (if (eq (car a) 'format)
+                                           ;; The icon of the format that the row gives.
+                                           (if (eq (rary-node-format node) 'markdown) "format-org" "format-md")
+                                         (alist-get (car a) toko--more-icons)))))
                         actions)
                 (lambda (key) (funcall (nth 3 (assq key actions)) id)))))
 

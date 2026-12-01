@@ -84,6 +84,21 @@ The Send dialog shows all options (More options).
           (should (equal (toko-ui-test--labels 'model) '("Default model" "opus" "sonnet" "haiku" "Custom...")))
           (should (equal (toko-ui-test--labels 'context) '("This card" "Last exchange" "Whole chain")))
           (should (plist-get (nth 1 (plist-get (toko-ui-test--item 'context) :options)) :disabled))
+          ;; Two columns: the agent at the left, the options and the context at the right.
+          (should (equal (plist-get (rary-panel) :columns) '(460 440)))
+          (should (equal (mapcar (lambda (s) (plist-get s :column)) (plist-get (rary-panel) :sections))
+                         '(nil 2 2)))
+          ;; Icons: each context, and the presets of `toko-ui--preset-icons'; a
+          ;; dangerous preset has its red dot.
+          (should (equal (mapcar (lambda (o) (file-name-base (plist-get o :icon)))
+                                 (plist-get (toko-ui-test--item 'context) :options))
+                         '("context-card" "context-exchange" "context-chain")))
+          (should (cl-every (lambda (o) (file-exists-p (plist-get o :icon)))
+                            (plist-get (toko-ui-test--item 'context) :options)))
+          (should (equal (mapcar (lambda (o) (list (and (plist-get o :icon) (file-name-base (plist-get o :icon)))
+                                                   (plist-get o :color)))
+                                 (plist-get (toko-ui-test--item 'group:Permissions) :options))
+                         '(("question" nil) ("list" nil) ("edit" nil) (nil "#dc2626"))))
           (should (equal (toko-ui-test--command) (concat toko-test--fake-agent " -p --output-format stream-json --verbose --include-partial-messages")))
           (should (equal (toko-ui-test--button 'send) "Send"))
           ;; A change of agent changes the model chips.
@@ -150,6 +165,8 @@ The Send dialog shows all options (More options).
             ;; Short: the agent, the model, and the context in the footer.
             (should (equal (rary-panel-values) '((agent . "fake") (model . default))))
             (should (string-match-p "\\`This card · ~[0-9]+ tokens\\'" (plist-get (rary-panel) :footer)))
+            ;; One column, as wide as before.
+            (should-not (plist-get (rary-panel) :columns))
             (should (equal (mapcar (lambda (b) (plist-get b :key)) (plist-get (rary-panel) :buttons))
                            '(more cancel-button send)))
             (should (equal (toko-ui-test--button 'more) "More options"))
@@ -199,6 +216,8 @@ The Send dialog shows all options (More options).
             (rary-panel--set 'agent 'custom)
             (should (equal (plist-get (rary-panel) :title) "Add an agent"))
             (should (equal (mapcar #'car (rary-panel-values)) '(kind name models directory)))
+            ;; The kind and the name at the left, the models and the directory at the right.
+            (should (equal (plist-get (rary-panel) :columns) '(340 340)))
             (should (equal (plist-get (toko-ui-test--item 'name) :placeholder) "claude"))
             (should (equal (toko-ui-test--value 'directory) (abbreviate-file-name (toko-board-directory))))
             (should (equal (plist-get (toko-ui-test--item 'directory) :detail)
@@ -251,7 +270,11 @@ The Send dialog shows all options (More options).
     (let ((rary-animate nil))
       (with-current-buffer (toko)
         (should (equal (plist-get (rary-panel) :title) "Welcome to toko.el"))
-        (should (assoc "/" (plist-get (toko-ui-test--item-of-type 'keys) :rows)))
+        ;; Two columns of keys.
+        (should (equal (plist-get (rary-panel) :columns) '(360 420)))
+        (should (assoc "RET" (plist-get (toko-ui-test--item-of-type 'keys) :rows)))
+        (let ((second (cl-find 2 (plist-get (rary-panel) :sections) :key (lambda (s) (plist-get s :column)))))
+          (should (assoc "/" (plist-get (car (plist-get second :items)) :rows))))
         (rary-panel-accept)
         (should-not (rary-panel))
         (should (eq (toko-setting "welcome-seen") t)))

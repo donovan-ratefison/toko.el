@@ -78,12 +78,12 @@ agent program runs: `toko-agents' has one agent and the table none."
     (rary-hide-panel)))
 
 (ert-deftest toko-palette-test-rows ()
-  "Each kind of row has its detail and its badge."
+  "Each kind of row has its badge; only a card has a detail."
   (toko-palette-test--with-board
     ;; An action: its key as the badge.
     (let ((row (toko-palette-test--row '(action . toko-tags))))
       (should (equal (plist-get row :title) "Tags: colors and styles"))
-      (should (equal (plist-get row :detail) "Action"))
+      (should-not (plist-get row :detail))
       (should (equal (plist-get row :badge) "#")))
     (should (equal (plist-get (toko-palette-test--row '(action . toko-remove-from-board)) :badge)
                    "Shift Del"))
@@ -92,17 +92,17 @@ agent program runs: `toko-agents' has one agent and the table none."
     (let ((row (toko-palette-test--row '(agent . "fake"))))
       (should (equal (plist-get row :title) "Send to fake"))
       (should (plist-get row :disabled))
-      (should (equal (plist-get row :detail) "Agent · Select a card first")))
+      (should-not (plist-get row :detail))
+      (should (equal (plist-get row :badge) "Select a card first")))
     ;; A board: its card count, and Open for this board.
     (let ((row (toko-palette-test--row (cons 'board toko--board))))
-      (should (equal (plist-get row :detail) "Board · 1 card"))
-      (should (equal (plist-get row :badge) "Open")))
+      (should-not (plist-get row :detail))
+      (should (equal (plist-get row :badge) "1 card · Open")))
     ;; A card: the excerpt of the match, and a badge when it is on this board.
     (rary-panel--set 'query "parser")
     (pcase-let ((`(,a ,b) (toko-palette-test--rows)))
       (should (equal (mapcar (lambda (r) (plist-get r :title)) (list a b))
                      '("Parser notes" "Refactor the parser")))
-      (should (string-prefix-p "Card · " (plist-get a :detail)))
       (should (string-match-p "parser of Org" (plist-get a :detail)))
       (should-not (plist-get a :badge))
       (should (equal (plist-get b :badge) "On this board")))
@@ -111,7 +111,7 @@ agent program runs: `toko-agents' has one agent and the table none."
     (rary-panel--set 'query "fake")
     (let ((row (toko-palette-test--row '(agent . "fake"))))
       (should-not (plist-get row :disabled))
-      (should (equal (plist-get row :detail) "Agent · Send the 1 selected card now")))
+      (should (equal (plist-get row :badge) "1 card")))
     (rary-hide-panel)))
 
 (ert-deftest toko-palette-test-run ()

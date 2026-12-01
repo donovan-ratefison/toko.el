@@ -14,7 +14,8 @@
 ;; with its cost footer, the thread of the card with a reply and its
 ;; answer, the chain
 ;; of 4 cards collapsed into a stack, the command palette (C-k, a search,
-;; RET shows the card), the tag panel (#, the tag urgent, a new color on
+;; RET shows the card), the tag panel (#, "urg" in the search field of
+;; the tag list, RET, a new color and a new outline on the preview and
 ;; the card), and a wide view of the board.
 ;; Then it writes $GIF_OUT.mp4 and exits.  The frame has the look of the
 ;; clean frame of `make run' (`toko-demo-frame'), at the size of the
@@ -392,13 +393,17 @@ make install
     (0.3 ,(lambda () (gif--type "refunds")))
     (0.6 ,(lambda () (gif--xdo "key" "Return"))
          ,(lambda () (gif--on-board (equal (rary-selected-nodes) (list (gif--card "Refunds count twice"))))))
-    ;; 7. The tag panel: #, the tag urgent, a new color on its card.
+    ;; 7. The tag panel: # shows the tag list with its search field, "urg"
+    ;; and RET open the panel of the tag urgent, then a color swatch and an
+    ;; outline tile change the preview and the card.
     (1.0 ,(lambda () (gif--on-board (rary-select nil)) (gif--xdo "key" "numbersign"))
-         ,(lambda () (and (gif--idle) (gif--find-one '(panel choice tag "urgent")))))
-    (0.3 ,(lambda () (gif--glide (gif--find-one '(panel choice tag "urgent")) 0.6 "sleep" "0.2" "click" "1"))
+         ,(lambda () (and (gif--idle) (gif--settled '(panel field filter)))))
+    (0.3 ,(lambda () (gif--type "urg")))
+    (0.5 ,(lambda () (gif--xdo "key" "Return"))
          ,(lambda () (and (gif--idle) (gif--settled '(panel chips color "orange")))))
     (0.4 ,(lambda () (gif--glide (gif--find-one '(panel chips color "orange")) 0.6 "sleep" "0.2" "click" "1")))
-    (1.2 ,(lambda () (gif--xdo "key" "Return")))
+    (0.6 ,(lambda () (gif--glide (gif--find-one '(panel chips :outline double)) 0.6 "sleep" "0.2" "click" "1")))
+    (1.4 ,(lambda () (gif--xdo "key" "Return")))
     ;; 8. A calm wide view of the whole board.
     (1.4 ,(lambda () (gif--on-board (gif--frame nil 0.35 70))
             (gif--glide (list (- (x-display-pixel-width) 200) (- (x-display-pixel-height) 60)) 0.8))

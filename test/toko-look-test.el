@@ -74,15 +74,30 @@
         (run-hook-with-args 'rary-toolbar-functions 'toko-look)
         (should (equal (plist-get (rary-panel) :title) "Board look"))
         (should (equal (toko-ui-test--labels 'appearance) '("Toko" "Emacs theme" "Light" "Dark")))
-        ;; A tint has a dot of its color.
+        ;; Each choice is a tile: a card on a piece of board in its look.
+        (should (equal (mapcar (lambda (o) (plist-get (plist-get o :node) :theme))
+                               (cddr (plist-get (toko-ui-test--item 'appearance) :options)))
+                       '(light dark)))
+        ;; Toko and Emacs theme: the theme vectors of the two looks of `auto'.
+        (pcase-let ((`(,toko ,emacs) (mapcar (lambda (o) (plist-get (plist-get o :node) :theme))
+                                             (plist-get (toko-ui-test--item 'appearance) :options))))
+          (should (equal toko (let ((toko--emacs-colors nil)) (toko-ui--theme))))
+          (should (equal emacs (let ((toko--emacs-colors t)) (toko-ui--theme)))))
         (should (equal (toko-ui-test--labels 'color)
                        '("Default" "Paper" "Slate" "Sage" "Lavender" "Rose" "Custom...")))
-        (should (equal (mapcar (lambda (o) (plist-get o :color))
-                               (cdr (plist-get (toko-ui-test--item 'color) :options)))
-                       '("#f7f5f0" "#f1f4f8" "#f0f4f0" "#f4f3f9" "#f8f2f2" nil)))
+        (should (equal (mapcar (lambda (o) (plist-get (plist-get o :node) :background))
+                               (plist-get (toko-ui-test--item 'color) :options))
+                       '(nil #xf7f5f0 #xf1f4f8 #xf0f4f0 #xf4f3f9 #xf8f2f2 nil)))
         (should (equal (toko-ui-test--labels 'pattern) '("None" "Dots" "Grid" "Cross" "Lines")))
+        (should (equal (mapcar (lambda (o) (plist-get (plist-get o :node) :pattern))
+                               (plist-get (toko-ui-test--item 'pattern) :options))
+                       '(none dots grid cross lines)))
+        ;; The preview: a new card in the format of new cards.
+        (let ((preview (toko-ui-test--item-of-type 'preview)))
+          (should (eq (plist-get (plist-get preview :node) :format) 'org))
+          (should (string-search "=code=" (plist-get (plist-get preview :node) :text))))
         (should (equal (rary-panel-values)
-                       '((appearance . auto) (color . default) (pattern . dots) (format . org))))
+                       '((format . org) (appearance . auto) (color . default) (pattern . dots))))
         ;; Each chip shows on the board at once.
         (rary-panel--set 'pattern 'grid)
         (should (eq (plist-get (rary-background) :pattern) 'grid))
@@ -107,9 +122,10 @@
         (should (equal (toko-ui-test--value 'custom-color) "#123456"))
         (should (equal (plist-get (toko-ui-test--item 'custom-color) :placeholder) "#rrggbb"))
         (should-not (plist-get (toko-ui-test--item 'custom-color) :error))
-        ;; Custom... shows the custom color as its dot.
-        (should (equal (plist-get (car (last (plist-get (toko-ui-test--item 'color) :options))) :color)
-                       "#123456"))
+        ;; The tile Custom... shows the custom color.
+        (should (eql (plist-get (plist-get (car (last (plist-get (toko-ui-test--item 'color) :options))) :node)
+                                :background)
+                     #x123456))
         ;; A bad color shows the error and the board keeps its color.
         (dolist (bad '("#12" "123456" "#12345g" "red"))
           (rary-panel--set 'custom-color bad)
@@ -300,6 +316,9 @@ a card of a thread and an answer; a row runs its action."
             (let ((rows (plist-get (car (plist-get (car (plist-get (rary-panel) :sections)) :items))
                                    :rows)))
               (should (equal (plist-get (nth 3 rows) :badge) "w"))
+              ;; Each row has an icon file; Format has the icon of the format it gives.
+              (should (cl-every (lambda (r) (file-exists-p (plist-get r :icon))) rows))
+              (should (equal (file-name-base (plist-get (nth 8 rows) :icon)) "format-md"))
               ;; No image: Copy image is there, but disabled.
               (should (plist-get (nth 4 rows) :disabled)))
             ;; A click on a row runs it and closes the panel.
