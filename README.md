@@ -1397,7 +1397,7 @@ From the checkout, after `scripts/install.sh`:
 | `make demo` | Opens a clean Emacs with a demo database in a new temporary directory: two boards, cards with tags, a card on both boards, a group, an image in a card and an answer card. Your data does not change. Select a card and press `a` to send it to the demo agent (a small script). |
 | `make check` | Compiles with warnings as errors, runs the ERT tests and looks for the em dash character. The tests run in batch: they need no display. Each test uses a new temporary database. |
 | `make test` | Runs the ERT tests only. |
-| `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. `SHOTS_EL=scripts/docs-shots.el make shots` writes the screenshots of this file in place (crop them before they go to `docs/`). |
+| `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. `SHOTS_EL=scripts/docs-shots.el make shots` writes all the screenshots of this file in `out/`, with the fake agent (crop the dialogs, the panels and `board-look.png` before they go to `docs/`, see the commentary of the script). |
 | `make gif` | Records the GIF of the core loop on a private X server and copies it to `docs/toko.gif`. The run uses a temporary home directory and the fake agent `scripts/fake-agent.sh` as claude and pi. It needs Xvfb, xdotool and ffmpeg. |
 
 `make` reads the paths of Emacs and rary in `config.mk` (written by

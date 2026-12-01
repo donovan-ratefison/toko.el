@@ -8,8 +8,13 @@
 ;; It puts links claude and pi to the fake agent first on the PATH,
 ;; opens the demo and writes the full screen to $SHOTS_DIR (out/):
 ;; board.png, send-options.png (the Send dialog of one card),
-;; send-dialog.png (the Send dialog of 3 cards), legend.png and
-;; stack.png.  Crop the dialogs and the panels before they go to docs/.
+;; send-dialog.png (the Send dialog of 3 cards), legend.png, stack.png,
+;; library.png, tag-styles.png, history.png, history-diff.png,
+;; agent-reply.png, thread.png, agent-failed.png and board-look.png.
+;; Crop the dialogs and the panels before they go to docs/, and
+;; board-look.png to its smaller frame:
+;;   convert board-look.png -crop 1303x720+0+0 +repage board-look.png
+;; The other shots go as they are.
 
 ;;; Code:
 
@@ -37,11 +42,56 @@
   "Press KEYS with xdotool."
   (apply #'call-process "xdotool" nil nil nil "key" "--delay" "80" keys))
 
+(defun docs-shots--board-only ()
+  "Show the board alone in the frame."
+  (delete-other-windows (frame-first-window))
+  (set-window-buffer (frame-first-window) (car (toko--boards))))
+
 (defmacro docs-shots--on-board (&rest body)
   "Run BODY in the board buffer, with its window selected."
   `(let ((board (car (toko--boards))))
      (select-window (get-buffer-window board))
      (with-current-buffer board ,@body)))
+
+(defvar docs-shots--stack nil "The ID of the stack of the stack shot.")
+(defvar docs-shots--reply nil "The node ID of the reply card.")
+
+(defun docs-shots--send (node)
+  "Send the card of NODE to the agent claude (the fake agent), with no question."
+  (cl-letf (((symbol-function 'yes-or-no-p) #'always))
+    (toko-agent-send (rary-node node) "claude")))
+
+(defun docs-shots--show (nodes)
+  "Zoom the board to NODES, then select the last one."
+  (rary-select nodes)
+  (rary-zoom-to-selection)
+  (rary-select (last nodes)))
+
+(defun docs-shots--answer (node)
+  "Return the node ID of the first answer to the card of NODE, or nil."
+  (when-let* ((answer (car (toko-thread-children (toko--node-card (rary-node node))))))
+    (rary-node-id (toko--card-node answer))))
+
+(defun docs-shots--wait (pred)
+  "Wait until PRED returns non-nil, 20 seconds at most.  Return its value.
+A loaded machine makes the fake agent slow: a fixed delay is not enough."
+  (let ((end (+ (float-time) 20)))
+    (while (and (not (funcall pred)) (< (float-time) end))
+      (accept-process-output nil 0.1))
+    (funcall pred)))
+
+(defun docs-shots--release-history ()
+  "Save 3 new versions of the card Release checklist."
+  (let* ((card (toko--node-card (rary-node "release")))
+         (b0 (plist-get (toko-card card) :body))
+         (b1 (concat b0 "\n- [ ] Write the notes"))
+         (b2 (string-replace "- [ ] Tag the commit" "- [X] Tag the commit" b1)))
+    (toko-card-update card :body b1)
+    (toko-card-update card :body b2)
+    (toko-card-update card :body (concat b2 "\n- [ ] Push the tag"))
+    (toko--show-card card)
+    (rary-node-fit-height "release")
+    card))
 
 (defconst docs-shots--steps
   `((0.5 ,(lambda () (toko-demo)))
@@ -70,18 +120,90 @@
                         (rary-select (list stack))
                         (toko-stack-list stack)))))
     (1.2 ,(lambda () (docs-shots--shot "stack")
+            (docs-shots--on-board (rary-hide-panel)
+                                  (setq docs-shots--stack (toko-stack--id (car (rary-selected-nodes))))
+                                  (toko-stack-expand docs-shots--stack)
+                                  (rary-select nil))))
+    ;; The library with a search.
+    (0.8 ,(lambda () (with-current-buffer (toko-library) (toko-library-search "pro"))))
+    (1.0 ,(lambda () (docs-shots--shot "library")
+            (delete-window (get-buffer-window "*toko library*"))))
+    ;; The tag list with the style preview of the tag urgent.
+    (0.5 ,(lambda () (with-current-buffer (docs-shots--on-board (toko-tags))
+                       (toko-tags--goto "urgent")
+                       (toko-tags--preview))))
+    (1.0 ,(lambda () (docs-shots--shot "tag-styles")
+            (with-current-buffer "*toko tags*" (toko-tags-quit))))
+    ;; The history of a card, then a diff of the version -2.
+    (0.5 ,(lambda () (docs-shots--on-board (toko-history (docs-shots--release-history)))))
+    (1.0 ,(lambda () (docs-shots--shot "history")
+            (let ((history (cl-find-if (lambda (b) (string-prefix-p "*toko history" (buffer-name b)))
+                                       (buffer-list))))
+              (select-window (get-buffer-window history))
+              (with-current-buffer history
+                (goto-char (point-min))
+                (search-forward " -2 ")
+                (toko-history-diff)))))
+    (1.0 ,(lambda () (docs-shots--shot "history-diff")
+            (docs-shots--board-only)))
+    ;; An answer, a reply card and its send that continues the conversation.
+    (0.5 ,(lambda () (docs-shots--on-board (docs-shots--send "parser"))))
+    (0.5 ,(lambda () (docs-shots--on-board
+                      (let ((answer (docs-shots--wait (lambda () (docs-shots--answer "parser")))))
+                        (setq docs-shots--reply
+                              (toko-agent-follow-up answer (toko--node-card (rary-node answer))
+                                                    "Which test comes first?"
+                                                    "Start with the headings or the tables?"))
+                        (toko-flush)
+                        (docs-shots--show (list "parser" answer docs-shots--reply
+                                                (docs-shots--send docs-shots--reply)))))))
+    (1.2 ,(lambda () (docs-shots--shot "agent-reply")))
+    ;; The thread of the card, with a reply buffer.
+    (0.5 ,(lambda () (with-current-buffer (docs-shots--on-board
+                                            (docs-shots--wait
+                                             (lambda () (docs-shots--answer docs-shots--reply)))
+                                            (rary-select nil)
+                                            (toko-thread (toko--node-card (rary-node "parser"))))
+                       (with-current-buffer (toko-thread-reply)
+                         (insert "Add the pi error case\nUse the output of a real pi run with stopReason error.")))))
+    (1.0 ,(lambda () (docs-shots--shot "thread")
+            (let ((kill-buffer-query-functions nil))
+              (kill-buffer "*toko reply*"))
+            (docs-shots--board-only)))
+    ;; A failed run keeps its live node.
+    (0.5 ,(lambda () (setenv "FAKE_AGENT_FAIL" "1")
+            (docs-shots--on-board
+             (let ((live (docs-shots--send "ideas")))
+               ;; A failed run is not in the running sends any more.
+               (docs-shots--wait (lambda () (null (toko-agent-runs))))
+               (docs-shots--show (list "ideas" live))))
+            (setenv "FAKE_AGENT_FAIL" nil)))
+    (1.0 ,(lambda () (docs-shots--shot "agent-failed")))
+    ;; The look panel on the board Research, in a smaller frame.
+    (0.5 ,(lambda () (set-frame-size nil 1294 728 t)
+            (message nil)
+            (toko-switch-board (car (cl-find "Research" (toko-boards) :key #'cadr :test #'equal)))))
+    (1.0 ,(lambda () (docs-shots--on-board (toko-look)
+                                           (rary-panel--set 'appearance 'light)
+                                           (rary-panel--set 'color "Sage")
+                                           (rary-panel--set 'pattern 'grid))))
+    (1.2 ,(lambda () (docs-shots--shot "board-look")
+            (with-current-buffer "*Messages*"
+              (write-region nil nil (concat docs-shots--dir "messages.txt")))
             (kill-emacs 0))))
-  "Steps: (SECONDS FUNCTION).  Each function runs SECONDS after the last one.")
+  "Steps: (SECONDS FUNCTION).  Each function runs SECONDS after the last one ends.")
 
 (defun docs-shots--play (steps)
-  "Run the first of STEPS after its delay, then the others."
+  "Run the first of STEPS after its delay, then the others.
+The delay of a step starts when the step before it ends: a step can
+wait for an agent (`docs-shots--wait')."
   (when steps
     (run-with-timer (caar steps) nil
                     (lambda ()
-                      (docs-shots--play (cdr steps))
                       (condition-case err
                           (funcall (cadar steps))
-                        (error (message "docs-shots: %S" err)))))))
+                        (error (message "docs-shots: %S" err)))
+                      (docs-shots--play (cdr steps))))))
 
 (set-frame-size nil 1902 1026 t)
 (docs-shots--play docs-shots--steps)
