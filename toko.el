@@ -792,7 +792,8 @@ come only when `toko--show-archived' is non-nil."
            (append (list board (if toko--show-archived 1 0)) (and stack (list stack))))))
 
 (defun toko--load (board)
-  "Fill the current buffer with the nodes and the edges of BOARD."
+  "Fill the current buffer with the nodes and the edges of BOARD.
+BOARD is the board of the buffer.  Its stacks show collapsed."
   (setq toko--show-archived (toko-setting (toko--show-archived-key board)))
   (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
                (rary-inhibit-change-hooks t)
@@ -818,7 +819,8 @@ come only when `toko--show-archived' is non-nil."
     (setq toko--dark dark)
     (rary-set-background :color background :pattern (and pattern (intern pattern)))
     (pcase (and view (toko--json-data view))
-      (`(,x ,y ,zoom) (rary-set-view x y zoom)))))
+      (`(,x ,y ,zoom) (rary-set-view x y zoom))))
+  (toko-stack--show-all))
 
 (defun toko--new-node (x y)
   "Add a new card node centered on world X, Y and return its ID.
@@ -1083,7 +1085,6 @@ back to it.  Keys of rary boards work, and:
         (toko-board-mode)
         (setq toko--board board)
         (toko--load board)
-        (toko-stack--show-all)
         (add-hook 'rary-change-functions #'toko--changed nil t)
         (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
         (rary-set-toolbar 'top-right
@@ -1237,25 +1238,22 @@ search goes right and down from X, Y on a grid of 80 x 40 units."
     (toko-flush)
     node))
 
-(defun toko-place-card (card &optional expand)
+(defun toko-place-card (card)
   "Show CARD on the current board: reveal its node, or add it at the center.
 Return the node ID.  When a stack of the board hides CARD, show the
-stack and open the editor of CARD, and return the ID of the stack node;
-with EXPAND non-nil, expand the stack first and show the card."
+stack and open the editor of CARD, and return the ID of the stack node:
+the stack stays collapsed."
   (toko--board-check)
   (if-let* ((node (toko--card-node card)))
       (progn (rary-select (list (rary-node-id node)))
              (rary-reveal-node (rary-node-id node))
              (rary-node-id node))
     (if-let* ((stack (toko-stack-hiding card)))
-        (if expand
-            (progn (toko-stack-expand stack)
-                   (toko-place-card card))
-          (toko-stack-reveal stack card))
+        (toko-stack-reveal stack card)
       (if (plist-get (toko-card card) :archived)
           ;; An archived card comes back first, at its place when it has one.
           (progn (toko-restore-cards (list card))
-                 (toko-place-card card expand))
+                 (toko-place-card card))
       (let* ((row (or (toko-card card) (error "Unknown card: %s" card)))
            (rary-new-node-function
             (lambda (x y)

@@ -407,7 +407,8 @@ Interactively, expand the selected stack.  The change is one undo step."
 
 (defun toko-stack--show-all ()
   "Show the stacks of the current board, collapsed.
-A stack with less than 2 cards goes away.  This runs when a board opens."
+A stack with less than 2 cards goes away.  `toko--load' calls it: a
+board that opens or loads again (an import) shows its stacks."
   (let ((rary-inhibit-change-hooks t)
         (rary-inhibit-undo t)
         (toko-stack--busy t))
@@ -687,6 +688,26 @@ from FROM.  This is in `toko-agent-answer-functions' and
         (rary-add-edge (rary-node-id (toko--card-node from)) (rary-node-id (toko--card-node new))
                        :label (plist-get (toko-thread-row new) :agent)))
       (toko-stack--make (plist-put snap :members (append (plist-get snap :members) (list new)))))))
+
+(defun toko-stack-follow-up (card parent title &optional body format)
+  "Add a follow-up card under CARD on the current board.  Return the new card.
+PARENT, TITLE, BODY and FORMAT are the arguments of
+`toko-agent-follow-up'.  A card that is not on the board comes first
+\(`toko-place-card').  When a stack of the board hides CARD, the stack
+stays collapsed: it expands for the call, with no undo step, and with
+PARENT non-nil the new card joins it at the end of its chain, as with
+`toko-stack--grow'.  The edge from CARD goes to the database and shows
+on the stack node."
+  (let* ((id (and (not (toko--card-node card)) (toko-stack-hiding card)))
+         (rary-inhibit-undo (or id rary-inhibit-undo))
+         (snap (and id (toko-stack-expand id)))
+         (node (if-let* ((n (toko--card-node card))) (rary-node-id n) (toko-place-card card)))
+         (new (toko--node-card (rary-node (toko-agent-follow-up node parent title body format)))))
+    (when snap
+      (toko-stack--make (if parent
+                            (plist-put snap :members (append (plist-get snap :members) (list new)))
+                          snap)))
+    new))
 
 (defun toko-stack-send-from (cards fn)
   "Call FN with the node ID of CARDS on the current board.  Return its value.

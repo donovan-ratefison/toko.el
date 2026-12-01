@@ -270,6 +270,24 @@
         (should (= (length (rary-nodes)) 2))
         (should (rary-node "p-solo-2"))))))
 
+(ert-deftest toko-import-test-open-board-stack ()
+  "An import into an open board keeps its stack collapsed."
+  (toko-test--with-db
+    (toko-import-file (toko-import-test--file "toko-board-solo.json"))
+    (with-current-buffer (toko-board-buffer (toko-import-test--board "Solo"))
+      (rary-add-edge "p-solo-1" "p-solo-2")
+      (let* ((cards (mapcar (lambda (n) (toko--node-card (rary-node n))) '("p-solo-1" "p-solo-2")))
+             (id (toko-stack-collapse "p-solo-1")))
+        (toko-import-file (toko-import-test--file "toko-board-solo.json"))
+        ;; The reload itself shows the stack, before `toko-cards-changed-hook'.
+        (toko-import--refresh (list toko--board) nil)
+        (should (rary-node (car (toko-stack--row id))))
+        (should (equal (toko-stack-members id) cards))
+        (should-not (rary-node "p-solo-1"))
+        (should (rary-node "p-solo-2"))
+        ;; The edge from the hidden card shows from the stack node.
+        (should (cl-find-if (lambda (e) (equal (rary-edge-to e) "p-solo-2")) (rary-edges)))))))
+
 (ert-deftest toko-import-test-summary ()
   "The summary buffer shows the counts and a button per board."
   (toko-test--with-db

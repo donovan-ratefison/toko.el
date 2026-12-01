@@ -12,6 +12,7 @@
 (require 'ert)
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-stack)
+(require 'toko-library)
 
 (defmacro toko-stack-test--with-db (&rest body)
   "Run BODY with a new database, then kill the list, editor and library buffers."
@@ -570,6 +571,152 @@ hidden card."
                                     (list (nth 1 nodes) anode)))
               ;; Not on the board: an error.
               (should-error (toko-stack-send-from "no-such-card" #'ignore) :type 'user-error))))))))
+
+;;; A collapsed stack stays collapsed
+
+(defun toko-stack-test--collapsed (id members)
+  "Check that the stack ID of the current board is collapsed with MEMBERS.
+The database has the stack and its members in order; the board has the
+stack node with the badge, and of MEMBERS only the shown card."
+  (let ((face (rary-node (car (toko-stack--row id))))
+        (shown (toko-stack--shown id)))
+    (should face)
+    (should (equal (plist-get (rary-node-data face) :toko-stack) id))
+    (should (equal (toko-stack-members id) members))
+    (should (equal (plist-get (rary-node-style face) :label) (format "%d cards" (length members))))
+    (dolist (c members)
+      (should (eq (and (toko--card-node c) t) (equal c shown))))))
+
+(ert-deftest toko-stack-test-restart ()
+  "After a restart the stack is collapsed, with the same cards, Show and place."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
+      (let* ((board (buffer-local-value 'toko--board buf))
+             (cards (with-current-buffer buf (mapcar #'toko-stack-test--card nodes)))
+             (id (with-current-buffer buf
+                   (prog1 (toko-stack-collapse (car nodes))
+                     (toko-stack-set-show (toko-stack-of (car cards)) 'none)))))
+        (with-current-buffer buf
+          (rary-move-node (car (toko-stack--row id)) 50 70)
+          (toko-flush))
+        (kill-buffer buf)
+        (toko-close)
+        (with-current-buffer (toko-board-buffer board)
+          (toko-stack-test--collapsed id cards)
+          (should (equal (nth 1 (toko-stack--row id)) "none"))
+          (should (toko-stack-test--at (toko-stack-test--face) 50 70)))))))
+
+(ert-deftest toko-stack-test-thread-reply ()
+  "A reply in the thread view to a hidden card: the stack stays collapsed and grows."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (let* ((a1 (with-current-buffer buf (toko-test--send q)))
+               (thread (toko-thread a1))
+               (count (lambda () (length (buffer-local-value 'toko-thread--positions thread))))
+               (reply (lambda (text)
+                        (with-current-buffer thread (toko-thread-reply))
+                        (with-current-buffer "*toko reply*"
+                          (insert text)
+                          (toko-thread-send)))))
+          (unwind-protect
+              (progn
+                (funcall reply "And the tests?")
+                (should (toko-test--wait (lambda () (= (funcall count) 4))))
+                (let* ((cards (buffer-local-value 'toko-thread--positions thread))
+                       (cards (mapcar #'car cards))
+                       (id (with-current-buffer buf
+                             (prog1 (toko-stack-collapse q)
+                               (toko-stack-set-show (toko-stack-of (car cards)) 'none)))))
+                  (with-current-buffer buf
+                    (toko-stack-test--collapsed id cards))
+                  ;; The reply goes to the last answer, that the stack hides.
+                  (funcall reply "And the docs?")
+                  (let ((r2 (car (last (toko-stack-members id)))))
+                    (with-current-buffer buf
+                      (toko-stack-test--collapsed id (append cards (list r2))))
+                    (should (equal (toko-thread-parent r2) (nth 3 cards)))
+                    (should (toko-test--wait (lambda () (= (funcall count) 6))))
+                    (let ((a3 (car (toko-thread-children r2))))
+                      (with-current-buffer buf
+                        (toko-stack-test--collapsed id (append cards (list r2 a3)))
+                        (toko-flush)
+                        ;; The edges are in the database, between the placements.
+                        (dolist (pair (list (cons (nth 3 cards) r2) (cons r2 a3)))
+                          (should (toko--select "SELECT 1 FROM edges e
+                                                   JOIN placements s ON s.board = e.board AND s.node = e.src
+                                                   JOIN placements d ON d.board = e.board AND d.node = e.dst
+                                                 WHERE s.card = ? AND d.card = ?"
+                                                (list (car pair) (cdr pair)))))))
+                    (should (equal (car (last (toko-test--log log)))
+                                   "-p --output-format json --resume fake-session-1"))
+                    ;; A fork of the first question starts a new thread: its
+                    ;; card stays out of the stack, and the stack stays.
+                    (let ((members (toko-stack-members id)))
+                      (with-current-buffer thread (toko-thread-fork (car cards)))
+                      (with-current-buffer "*toko reply*"
+                        (insert "Start again")
+                        (toko-thread-send))
+                      (with-current-buffer buf
+                        (toko-stack-test--collapsed id members)
+                        (let ((fork (toko-stack-test--card-of-title "Start again")))
+                          (should (toko--card-node fork))
+                          (should-not (toko-thread-parent fork))
+                          (should (toko-test--wait (lambda () (toko-thread-children fork))))
+                          (toko-stack-test--collapsed id members)))))))
+            (kill-buffer thread)))))))
+
+(ert-deftest toko-stack-test-archive-toggle ()
+  "Show and hide the archived cards (H twice): the stack stays collapsed."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
+      (with-current-buffer buf
+        (let* ((cards (mapcar #'toko-stack-test--card nodes))
+               (id (toko-stack-collapse (car nodes))))
+          (toko-toggle-archived)
+          (toko-stack-test--collapsed id cards)
+          (toko-toggle-archived)
+          (toko-stack-test--collapsed id cards))))))
+
+(ert-deftest toko-stack-test-library-edit ()
+  "An edit of a hidden card from the library: the stack stays collapsed."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
+      (let* ((cards (with-current-buffer buf (mapcar #'toko-stack-test--card nodes)))
+             (id (with-current-buffer buf (toko-stack-collapse (car nodes)))))
+        (save-window-excursion
+          (toko-library-edit (nth 2 cards))
+          (with-current-buffer "*toko card: Add CSV streaming*"
+            (erase-buffer)
+            (insert "New text.")
+            (toko-stack-edit-save)))
+        (should (equal (plist-get (toko-card (nth 2 cards)) :body) "New text."))
+        (with-current-buffer buf
+          (toko-stack-test--collapsed id cards))))))
+
+(ert-deftest toko-stack-test-library-archive ()
+  "An archive of a hidden card from the library: the stack stays collapsed."
+  (toko-stack-test--with-db
+    (let* ((buf (toko-test--open "Three"))
+           (cards (cl-loop for title in '("One" "Two" "Three") collect (toko-card-create :title title)))
+           id)
+      (with-current-buffer buf
+        (let ((nodes (cl-loop for c in cards for x from 0 by 320
+                              collect (let ((n (toko-place-card c))) (rary-move-node n x 0) n))))
+          (rary-add-edge (nth 0 nodes) (nth 1 nodes))
+          (rary-add-edge (nth 1 nodes) (nth 2 nodes))
+          (setq id (toko-stack-collapse (car nodes)))))
+      (with-temp-buffer
+        (toko-library-archive (nth 1 cards)))
+      (should (plist-get (toko-card (nth 1 cards)) :archived))
+      ;; The card stays in the stack, archived: a restore brings it back there.
+      (with-current-buffer buf
+        (toko-stack-test--collapsed id cards))
+      (with-temp-buffer
+        (toko-library-archive (nth 1 cards)))
+      (should-not (plist-get (toko-card (nth 1 cards)) :archived))
+      (with-current-buffer buf
+        (toko-stack-test--collapsed id cards)))))
 
 (provide 'toko-stack-test)
 ;;; toko-stack-test.el ends here

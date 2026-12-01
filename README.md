@@ -1131,8 +1131,9 @@ chain (N cards)" makes a stack. N is the number of cards.
   right.
 - None: only the stack.
 
-Each stack keeps its choice. A board that opens shows its stacks
-collapsed.
+Each stack keeps its choice. A stack stays collapsed until you expand
+it: a restart, a send, an answer, a reply in the thread buffer, an
+import and `H` do not expand it.
 
 ### On the stack
 
@@ -1169,6 +1170,11 @@ question card. The answer gets an arrow from each card of the send: the
 stack of a hidden card shows it. The answer joins the stack at the end of the chain, with
 the arrow from its question, whatever the Show choice: with Show: Last
 it becomes the shown card.
+
+A reply or a fork in the thread buffer (`r`, `f`) to a card that a
+stack hides joins the stack at the end of the chain, with the arrow from
+that card, and its answer joins too. A fork of a first question starts
+a new thread: its card stays out of the stack.
 
 ### Search
 

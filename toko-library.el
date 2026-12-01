@@ -238,9 +238,11 @@ centers on the stack and the editor of the card opens."
 Put the card on the board first when it is not there."
   (interactive (list (toko-library--card)))
   (toko-library--select-board card)
-  (let ((id (toko-place-card card)))
-    ;; A stack node: `toko-place-card' opened the editor of the hidden card.
-    (unless (toko-stack-hiding card)
+  ;; A stack hides the card: `toko-place-card' opens its editor in
+  ;; another buffer.  So ask the board first.
+  (let* ((hidden (toko-stack-hiding card))
+         (id (toko-place-card card)))
+    (unless hidden
       (rary-text-edit id))))
 
 (provide 'toko-library)

@@ -28,6 +28,8 @@
 
 (declare-function org-escape-code-in-string "org-src" (s))
 (declare-function markdown-mode "markdown-mode" ())
+(declare-function toko-stack-follow-up "toko-stack" (card parent title &optional body format))
+(declare-function toko-stack-send-from "toko-stack" (cards fn))
 
 ;;; Faces
 
@@ -444,7 +446,7 @@ Interactively, CARD is the message at point.  The rule:
 (defun toko-thread-send ()
   "Make the card of the reply buffer, close the buffer and send the card.
 The card goes on the board of the card it follows, with an edge (see
-`toko-agent-follow-up'), and the thread buffer shows it."
+`toko-stack-follow-up'), and the thread buffer shows it."
   (interactive)
   (pcase-let* ((`(,node-card ,parent ,agent ,clear) toko-thread--target)
                (split (toko-capture--split (buffer-substring-no-properties (point-min) (point-max))))
@@ -453,15 +455,14 @@ The card goes on the board of the card it follows, with an edge (see
     (unless split
       (user-error "Write the text first: the first line is the title"))
     (toko-capture--close)
-    (let* ((id (with-current-buffer board
-                 (toko-agent-follow-up (rary-node-id (or (toko--card-node node-card)
-                                                         (rary-node (toko-place-card node-card t))))
-                                       parent (car split) (cdr split) format)))
-           (card (with-current-buffer board (toko--node-card (rary-node id)))))
+    ;; A stack that hides the card stays collapsed: the new card joins it.
+    (let ((card (with-current-buffer board
+                  (toko-stack-follow-up node-card parent (car split) (cdr split) format))))
       (with-current-buffer (toko-thread card)
         (goto-char (point-max)))
       (with-current-buffer board
-        (toko-send-to-agent (rary-node id) agent nil clear)))))
+        (toko-stack-send-from card (lambda (node)
+                                     (toko-send-to-agent (rary-node node) agent nil clear)))))))
 
 (defun toko-thread-cancel ()
   "Close the reply buffer without a card.  Ask first when it has text."

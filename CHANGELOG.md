@@ -136,4 +136,11 @@ The first release: Toko in Emacs, on rary boards.
   value: "Custom model: ", "Send at: ", "Search boards: ", "Filter tags: ".
 - The welcome panel at the first run and with `?`.
 
+### Fixed
+
+- A collapsed stack stays collapsed until you expand it: a reply in the
+  thread buffer to a card that the stack hides joins the stack, an
+  import into an open board shows its stacks, and Edit in the library
+  opens a hidden card.
+
 [0.1.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.1.0
