@@ -91,6 +91,20 @@
   "Return the rows or the options of the panel item KEY."
   (rary-panel--choices (rary-panel--item key)))
 
+(defun toko-tags-test--items ()
+  "Return the items of all sections of the panel that shows."
+  (mapcan (lambda (sec) (copy-sequence (plist-get sec :items))) (plist-get (rary-panel) :sections)))
+
+(defun toko-tags-test--text (prefix)
+  "Return the text of the first text item of the panel that starts with PREFIX."
+  (cl-some (lambda (i) (let ((text (plist-get i :text)))
+                         (and text (string-prefix-p prefix text) text)))
+           (toko-tags-test--items)))
+
+(defun toko-tags-test--button (key)
+  "Return the button KEY of the buttons items of the panel."
+  (cl-find key (rary-panel--item-buttons) :key (lambda (b) (plist-get b :key))))
+
 (ert-deftest toko-tags-test-two-boards ()
   "A change of style or order in the tag panel shows on all open boards."
   (toko-test--with-db
@@ -107,9 +121,13 @@
         (toko-tags--show-tag "b")
         ;; The panel is next to the card, so the card shows each change.
         (should (equal (plist-get (rary-panel) :anchor) (rary-node-id (toko--card-node card))))
-        (toko-tags-test--click 'action 'up)
+        ;; Move up, a button in the body: the panel stays and shows the new order.
+        (rary-panel--action 'up)
         (should (equal (toko-tag-names) '("b" "a")))
-        (should (string-match-p "position 1 of 2" (plist-get (rary-panel) :subtitle)))
+        (should (rary-panel))
+        (should (equal (toko-tags-test--text "Priority") "Priority 1 of 2"))
+        (should (string-match-p "Above: none, this tag wins over all · Below: #a"
+                                (toko-tags-test--text "When two tags")))
         (dolist (buf (list one two))
           (should (equal (toko-tags-test--node-style buf card) '(:silhouette note :color "#e11d48"))))
         (rary-panel--set 'preset "urgent")
@@ -119,10 +137,12 @@
                                        :color "#0d9488"))))
         (rary-panel--set :halo nil)
         (should-not (plist-get (toko-tags-test--node-style one card) :halo))
-        ;; Move down, at the end: the row is disabled.
-        (toko-tags-test--click 'action 'down)
+        ;; Move down with its key d, then at the end the button is disabled.
+        (let ((last-command-event ?d))
+          (rary-panel-hint-key))
         (should (equal (toko-tag-names) '("a" "b")))
-        (should (plist-get (cadr (toko-tags-test--rows 'action)) :disabled))))))
+        (should (plist-get (toko-tags-test--button 'down) :disabled))
+        (should-not (plist-get (toko-tags-test--button 'up) :disabled))))))
 
 (ert-deftest toko-tags-test-list-panel ()
   "The tag list panel: the rows, the filter, a click opens the tag, Back comes back."
@@ -133,9 +153,13 @@
       (toko-tag-set "todo" :color "teal" :favorite t :style (toko-tags-test--preset "todo"))
       (with-current-buffer buf
         (toko-place-card c1)
-        ;; # opens the panel on the board.
-        (should (eq (toko-tags) buf))
+        ;; # opens the panel on the board, and the search field takes the keys at once.
+        (let (edited)
+          (cl-letf (((symbol-function 'rary-panel-edit) (lambda (key) (push key edited))))
+            (should (eq (toko-tags) buf)))
+          (should (equal edited '(filter))))
         (should (equal (plist-get (rary-panel) :title) "Tags"))
+        (should (eq (plist-get (rary-panel) :focus) 'filter))
         (pcase-let ((`(,todo ,plain) (toko-tags-test--rows 'tag)))
           (should (equal (plist-get todo :title) "#todo"))
           (should (equal (plist-get todo :color) (toko-tag-hex "todo" (toko--dark-p))))
@@ -143,8 +167,15 @@
           (should (equal (plist-get todo :badge) "Favorite · 1 card"))
           (should (equal (plist-get plain :detail) "No style"))
           (should (equal (plist-get plain :badge) "1 card")))
-        ;; No filter with 8 tags or less.
-        (should-not (rary-panel--item 'filter))
+        ;; The search: by name, without case; RET (the :submit of the field)
+        ;; opens the first match.
+        (should (eq (plist-get (rary-panel--item 'filter) :list) 'tag))
+        (rary-panel--set 'filter "PLA")
+        (should (equal (mapcar (lambda (r) (plist-get r :value)) (toko-tags-test--rows 'tag)) '("plain")))
+        (rary-panel--press 'edit)
+        (should (equal (plist-get (rary-panel) :title) "#plain"))
+        (rary-panel--press 'back)
+        (rary-panel--set 'filter "")
         ;; RET (Edit) opens the selected tag; Back shows the list with that tag.
         (rary-panel--set 'tag "plain")
         (rary-panel-accept)
@@ -157,10 +188,10 @@
         (should (equal (plist-get (rary-panel) :title) "#todo"))
         (rary-panel-cancel)
         (should-not (rary-panel))
-        ;; With more than 8 tags, a filter field filters the rows.
+        ;; With many tags, the search filters the rows.
         (toko-card-create :title "2" :tags '("t1" "t2" "t3" "t4" "t5" "t6" "t7"))
-        (toko-tags)
-        (should (rary-panel--item 'filter))
+        (cl-letf (((symbol-function 'rary-panel-edit) #'ignore))
+          (toko-tags))
         (rary-panel--set 'filter "T")
         (should (equal (mapcar (lambda (r) (plist-get r :value)) (toko-tags-test--rows 'tag))
                        '("todo" "t1" "t2" "t3" "t4" "t5" "t6" "t7")))
@@ -171,7 +202,8 @@
     (with-temp-buffer
       (let ((rary-animate nil))
         (cl-letf (((symbol-function 'toko) (lambda () (toko-test--open "B"))))
-          (with-current-buffer (toko-tags)
+          (with-current-buffer (cl-letf (((symbol-function 'rary-panel-edit) #'ignore))
+                                 (toko-tags))
             (should (equal (plist-get (rary-panel) :title) "Tags"))
             (rary-hide-panel)))))))
 
@@ -184,18 +216,41 @@
       (with-current-buffer buf
         (toko-place-card card)
         (toko-tags--show-tag "bug")
-        (should (equal (plist-get (rary-panel) :subtitle) "No style · 1 card · position 1 of 1"))
+        (should (string-prefix-p "No style yet" (plist-get (rary-panel) :subtitle)))
+        ;; Three columns: the preview, the order and the cards first.
+        (should (equal (plist-get (rary-panel) :columns) toko-tags--columns))
+        (should (equal (toko-tags-test--text "Priority") "Priority 1 of 1"))
+        (should (plist-get (toko-tags-test--button 'up) :disabled))
+        (should (plist-get (toko-tags-test--button 'down) :disabled))
+        (should (equal (toko-tags-test--text "1 card") "1 card has this tag."))
+        (should (equal (toko-tags-test--text "· ") "· 1"))
+        ;; Each value of a look is a small card in that style.
+        (dolist (key '(preset :silhouette :outline :mark :surface :presence))
+          (should (cl-every (lambda (o) (plist-get o :node)) (toko-tags-test--rows key))))
+        (should (equal (plist-get (plist-get (cadr (toko-tags-test--rows :silhouette)) :node) :style)
+                       '(:silhouette note)))
         ;; Color: a swatch, then None.
         (should (equal (mapcar (lambda (o) (plist-get o :value)) (toko-tags-test--rows 'color))
                        (cons 'none (mapcar #'car toko-tag-palette))))
         (rary-panel--set 'color "violet")
         (should (equal (plist-get (toko-tag "bug") :color) "violet"))
-        (should (equal (plist-get (car (plist-get (rary-panel) :sections)) :label) "Color · Violet"))
+        (should (cl-find "Color · Violet" (plist-get (rary-panel) :sections)
+                         :key (lambda (sec) (plist-get sec :label)) :test #'equal))
+        ;; The tiles take the color of the tag.
+        (should (equal (plist-get (plist-get (cadr (toko-tags-test--rows :silhouette)) :node) :style)
+                       '(:silhouette note :color "#7c3aed")))
         ;; Preset.
         (rary-panel--set 'preset "todo")
         (should (equal (plist-get (toko-tag "bug") :style) '(:silhouette ticket)))
+        ;; The preview is the card of the tag, with the style of the tag only.
+        (let ((node (plist-get (cl-find 'preview (toko-tags-test--items)
+                                        :key (lambda (i) (plist-get i :type)))
+                               :node)))
+          (should (equal (plist-get node :title) "1"))
+          (should (equal (plist-get node :style) '(:silhouette ticket :color "#7c3aed")))
+          (should (equal (plist-get node :data) '(:tags ":bug:"))))
         (should (equal (toko-tags-test--node-style buf card) '(:silhouette ticket :color "#7c3aed")))
-        (should (string-prefix-p "Ticket · " (plist-get (rary-panel) :subtitle)))
+        (should (equal (plist-get (rary-panel) :subtitle) "Ticket"))
         ;; A slot: the preset chip goes, the summary gives the slots.
         (rary-panel--set :outline 'dashed)
         (should (equal (plist-get (toko-tag "bug") :style) '(:silhouette ticket :outline dashed)))
@@ -205,6 +260,11 @@
         (should-not (rary-panel--item :icon))
         (rary-panel--set :mark 'sticker)
         (should (eq (plist-get (plist-get (toko-tag "bug") :style) :icon) 'check))
+        ;; The mark icons are icons; the mark tiles show the icon of the tag.
+        (should (cl-every (lambda (o) (and (equal (plist-get o :label) "") (file-exists-p (plist-get o :icon))))
+                          (toko-tags-test--rows :icon)))
+        (should (equal (plist-get (plist-get (nth 2 (toko-tags-test--rows :mark)) :node) :style)
+                       '(:mark sticker :icon check :color "#7c3aed")))
         (rary-panel--set :icon 'flag)
         (should (eq (plist-get (toko-tags-test--node-style buf card) :icon) 'flag))
         ;; None empties a slot; no mark, no icon.
@@ -222,9 +282,6 @@
         (rary-panel--set 'color 'none)
         (should-not (plist-get (toko-tag "bug") :color))
         (should-not (toko-tags-test--node-style buf card))
-        ;; A key on an action only selects it, and the primary button says it.
-        (rary-panel--set 'action 'cards)
-        (should (equal (plist-get (car (last (plist-get (rary-panel) :buttons))) :label) "Show cards in the library"))
         (rary-hide-panel)))
     ;; Without a card of the tag on the board, the panel is centered.
     (toko-card-create :title "2" :tags '("away"))
@@ -232,6 +289,33 @@
       (let ((rary-animate nil))
         (toko-tags--show-tag "away")
         (should-not (plist-get (rary-panel) :anchor))
+        (rary-hide-panel)))))
+
+(declare-function rary-core-render "rary-core" (board canvas width height view-x view-y zoom))
+(declare-function rary-core-panel-body "rary-core" (board))
+
+(ert-deftest toko-tags-test-panel-fits ()
+  "The tag panel of a tag with a mark fits the canvas of `make run' at 1920x1080: no scroll."
+  (skip-unless (fboundp 'rary-core-render))
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (tags (cl-loop for i from 1 to 10 collect (format "tag%d" i)))
+           (card (toko-card-create :title "Release checklist" :body "- [X] Changelog\n- [ ] Tag"
+                                   :tags (cons "urgent" tags))))
+      (toko-tag-set "urgent" :color "rose" :style (toko-tags-test--preset "urgent"))
+      (with-current-buffer (toko-test--open "B")
+        (toko-place-card card)
+        (toko-tags--show-tag "urgent")
+        (should (rary-panel--item :icon))
+        ;; The canvas of the frame of `make run': 85 percent of the screen,
+        ;; less the frame border and the echo area.
+        (rary-core-render rary--board (list 'image :type 'canvas :id 'toko-tags-test
+                                            :data-width 1600 :data-height 860)
+                          1600 860 0 0 1)
+        (let ((body (rary-core-panel-body rary--board)))
+          (should body)
+          ;; The body shows in full: its view is its content.
+          (should (= (aref body 0) (aref body 1))))
         (rary-hide-panel)))))
 
 (ert-deftest toko-tags-test-tag-actions ()
@@ -246,7 +330,9 @@
         (toko-place-card c1)
         ;; Show cards: the library with the tag filter; the board keeps its nodes.
         (toko-tags--show-tag "old")
-        (toko-tags-test--click 'action 'cards)
+        (should (equal (toko-tags-test--text "2 cards") "2 cards have this tag."))
+        (should (equal (toko-tags-test--text "· ") "· 1\n· 2"))
+        (rary-panel--action 'cards)
         (should toko-library--shown)
         (should (equal toko-library--tag "old"))
         (should (equal (sort (mapcar (lambda (r) (plist-get r :value))

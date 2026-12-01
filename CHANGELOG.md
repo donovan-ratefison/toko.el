@@ -88,6 +88,20 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   a web link. A running answer and a failed run show as cards with the
   look of an answer.
 - docs/thread.png shows the composer with its counts.
+- The tag list (`#`) always has a search field at the top, and the
+  field takes the keys at once: type to filter the tags by name (the
+  case does not matter), `RET` opens the first tag that matches.
+- The tag panel has three columns and fits a 1920x1080 screen without
+  a scroll. A preview of a card shows the style of the tag, drawn by the
+  code of the cards, and changes with each choice. Each preset and each
+  value of a slot is a small card in that style, in the color of the
+  tag, with its name under it; the mark icons are icons. The order is
+  in plain words ("Priority 4 of 11", the rule, the tags above and
+  below) with Move up and Move down next to it, and the cards of the tag
+  show with their number, their titles (3 or fewer) and Show in
+  library.
+- `RARY_REF` is a rary commit with panel columns, the preview item,
+  tiles (chips with a card), icon chips and the buttons item.
 
 ### Fixed
 

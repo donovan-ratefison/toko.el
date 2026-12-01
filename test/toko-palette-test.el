@@ -142,7 +142,7 @@ agent program runs: `toko-agents' has one agent and the table none."
       ;; An action: its command runs, here the tag panel.
       (cl-letf (((symbol-function 'rary-panel-edit) #'ignore)) (toko-palette))
       (rary-panel--set 'query "tags colors")
-      (rary-panel--press 'run)
+      (cl-letf (((symbol-function 'rary-panel-edit) #'ignore)) (rary-panel--press 'run))
       (should (equal (plist-get (rary-panel) :title) "Tags"))
       (rary-hide-panel)
       ;; A click on a row runs it at once: a board opens.

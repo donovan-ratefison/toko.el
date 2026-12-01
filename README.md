@@ -533,7 +533,7 @@ A tag can change how its cards look on the boards, as in Toko: its
 shape, its outline, a glow, a mark, a texture and its presence. All
 open boards show a change at once.
 
-![A board with styled cards and the tag panel of the tag urgent next to its card](docs/tag-styles.png)
+![A board with styled cards and the tag panel of the tag urgent: a preview of its card and the style as small cards](docs/tag-styles.png)
 
 | Slot | Values |
 |---|---|
@@ -560,39 +560,50 @@ menu of the board background, or Tag list... in the legend) is a panel
 on the board. It has one row per tag, in the order: a dot of the tag
 color, `#name`, the style (a preset name such as Ticket, the slots, or
 No style) and a badge with the number of cards ("Favorite · 3 cards"
-for a favorite tag). With more than 8 tags, a filter field comes
-first: type to show only the tags whose name contains the text. The
-arrow keys move in the list while you type. Outside a board,
+for a favorite tag). A search field is at the top and takes the keys
+at once: type to show only the tags whose name contains the text (the
+case does not matter). The arrow keys move in the list while you type,
+and `RET` opens the first tag that matches, or the selected tag.
+Outside a board,
 `M-x toko-tags` shows the tag list on a board that a window shows, else
 on the last board.
 
 ![The tag list: a row per tag with its color, its style and its number of cards](docs/tag-list.png)
 
 A click on a tag, or `RET` (Edit) on the selected tag, opens the tag
-panel. The tag panel is next to the first card of the board with the
-tag, without a dimmed board, so you see each change on the real card at
-once (all open boards change too). When no card of the board has the
-tag, the panel is at the center, and its subtitle gives the style. The
-subtitle also gives the number of cards and the place of the tag in the
-order.
+panel. The panel has three columns and fits a 1920x1080 screen without
+a scroll, also with a mark. The first column shows a preview of a card
+with the style of the tag (the first card of the board with the tag,
+else a sample card), drawn by the same code as the cards of the board,
+then the order and the cards of the tag. The two other columns show
+the color and the style. Each choice about a look shows that look: the
+colors are swatches, and each preset and each value of a slot is a
+small card in that style, in the color of the tag, with its name under
+it. The panel is next to the first card of the board with the tag,
+without a dimmed board, and each change shows at once on the preview
+and on the cards of all open boards. When no card of the board has the
+tag, the panel is at the center. The subtitle gives the style.
 
-![The tag panel of one tag next to its card: the color swatches, the presets and the slots of the style](docs/tag-panel.png)
+![The tag panel of the tag urgent: the preview of its card, the order and the cards at the left, the color swatches and the style as small cards at the right](docs/tag-panel.png)
 
 | Part | Action |
 |---|---|
+| Preview | The card with the style of the tag only, and the tag as its only tag. It changes with each choice. |
+| Order | "Priority 4 of 11", the rule (when two tags style the same part of a card, the upper tag wins) and the tags above and below by name. Move up (`u`) and Move down (`d`) change the order at once; the panel stays. |
+| Cards | "3 cards have this tag.", the card titles when there are 3 or fewer, and Show in library (`l`): the library panel with the tag filter. |
 | Color | A row of color swatches: the 8 colors of Toko, or None. The section label names the color. |
-| Preset | The 10 presets of Toko, or None (no style). A change of one slot makes a custom style: no preset is selected. |
-| Silhouette, Outline, Mark, Mark icon, Surface, Presence | One segmented control per slot, with None. Mark icon shows when the tag has a mark. A new mark gets the icon check. |
+| Preset | The 10 presets of Toko and None (no style), each as a small card. A change of one slot makes a custom style: no preset is selected. |
+| Silhouette, Outline, Mark, Surface, Presence | The values of each slot as small cards, with None. A new mark gets the icon check. |
+| Mark icon | The 10 icons of a mark, as icons. It shows when the tag has a mark; the section label names the icon. |
 | Halo | A switch: a soft glow around the card. |
 | Favorite | A switch: favorite tags come first in the tag completion. |
-| Order and cards | Move up and Move down change the order (the upper tag wins a slot). Show cards in the library shows the library panel with the tag filter. A click runs the row. With the keys, the arrows select a row, the primary button takes its name, and `RET` runs it. |
 | Rename... | A name field. A name that exists, or a name with other characters than letters, digits and `_@#%-`, shows its error under the field. Rename changes the tag on all cards in one transaction. |
 | Delete... | The panel asks first: "Remove #name from N cards?". Delete removes the tag from all cards and shows the tag list. |
 | Back | Show the tag list, with the same tag selected. |
 | Done, `<escape>` | Close the panel. |
 
 `TAB` and `S-TAB` move between the parts, `<left>` and `<right>`
-select in a segmented control, `SPC` turns a switch. The commands
+select in a row of small cards or of swatches, `SPC` turns a switch. The commands
 `toko-tag-rename` and `toko-tag-delete` also work from `M-x`, with
 completion of the tag names.
 

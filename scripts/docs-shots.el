@@ -243,8 +243,9 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
     (0.8 ,(lambda () (apply #'call-process "xdotool" nil nil nil '("type" "--delay" "90" "re"))))
     (1.0 ,(lambda () (docs-shots--shot "palette" (docs-shots--crop))
             (docs-shots--key "Escape")))
-    ;; The tag list panel (#).
-    (0.8 ,(lambda () (docs-shots--on-board (toko-tags))))
+    ;; The tag list panel (#), with a search: its field takes the keys.
+    (0.8 ,(lambda () (docs-shots--on-board (rary-select nil)) (docs-shots--key "numbersign")))
+    (0.8 ,(lambda () (apply #'call-process "xdotool" nil nil nil '("type" "--delay" "90" "r"))))
     (1.0 ,(lambda () (docs-shots--shot "tag-list" (docs-shots--crop))
             (docs-shots--key "Escape")))
     ;; The panel of the tag urgent, next to its card.

@@ -7,11 +7,14 @@
 
 ;; `toko-tags' shows all tags in a panel on the board, in their order:
 ;; the color, the style, the favorite mark and the number of cards of
-;; each tag.  The order decides which tag gives a slot of the style when
-;; two tags of a card fill the same slot.  A tag opens its own panel:
-;; color swatches, the preset, each slot of the style, the favorite
-;; switch and the actions.  The panel is next to a card with the tag,
-;; so each change shows on the real card at once.
+;; each tag, under a search field that takes the keys at once.  The
+;; order decides which tag gives a slot of the style when two tags of a
+;; card fill the same slot.  A tag opens its own panel in three
+;; columns: a preview of a card with the style of the tag, the order and
+;; the cards of the tag; then color swatches, the presets and each slot
+;; of the style, each value as a small card in that style.  The panel is
+;; next to a card with the tag, so each change shows on the real card
+;; at once too.
 ;;
 ;; The legend (the tags button of the board toolbar, or "Legend" in the
 ;; context menu of the board background) lists the tags of the board
@@ -115,49 +118,48 @@ All changes are one transaction.  Then show the cards on the boards."
 
 (defun toko-tags--list-spec (&optional focus)
   "Return the spec of the tag list panel, with the row of FOCUS selected.
-With more than 8 tags, a filter field comes first: the rows are the
-tags whose name contains its text, without case."
+A search field comes first: the rows are the tags whose name contains
+its text, without case.  The first row that matches is selected when
+FOCUS does not match.  With FOCUS, the list has the focus, else the
+search field."
   (let* ((all (toko-tag-names))
-         (filter (and (> (length all) 8) toko-tags--filter))
-         (tags (if filter
-                   (cl-remove-if-not (lambda (tag) (string-search (downcase filter) (downcase tag))) all)
-                 all))
+         (filter toko-tags--filter)
+         (tags (cl-remove-if-not (lambda (tag) (string-search (downcase filter) (downcase tag))) all))
          (counts (toko-tags--counts))
          (dark (toko--dark-p)))
     (list :title "Tags"
           :subtitle "The upper tag wins a style slot. Click a tag to edit it."
           :icon toko-tags--icon
           :width 480
-          :focus (if filter 'filter 'tag)
+          :focus (if (and focus tags) 'tag 'filter)
           :sections
           (list (list :items
-                      (append
-                       (and filter (list (list :type 'field :key 'filter :list 'tag :submit t
-                                               :prompt "Filter tags" :value filter
-                                               :placeholder "Filter tags")))
-                       (list (if tags
-                                 (list :type 'choice :key 'tag :radio nil
-                                       :value (if (member focus tags) focus (car tags))
-                                       :rows (mapcar
-                                              (lambda (tag)
-                                                (let ((row (toko-tag tag)))
-                                                  (list :value tag :title (concat "#" tag)
-                                                        :color (toko-tag-hex tag dark)
-                                                        :detail (if-let* ((style (plist-get row :style)))
-                                                                    (toko-tags--summary style t)
-                                                                  "No style")
-                                                        :badge (concat (if (plist-get row :favorite) "Favorite · " "")
-                                                                       (toko-tags--cards-text (gethash tag counts 0))))))
-                                              tags))
-                               (list :type 'text :face 'dim
-                                     :text (if all "No tag matches the filter."
-                                             "No tag yet. Give tags to a card with t: they show here.")))))))
+                      (list (list :type 'field :key 'filter :list 'tag :submit t
+                                  :prompt "Search tags" :value filter
+                                  :placeholder "Search tags")
+                            (if tags
+                                (list :type 'choice :key 'tag :radio nil
+                                      :value (if (member focus tags) focus (car tags))
+                                      :rows (mapcar
+                                             (lambda (tag)
+                                               (let ((row (toko-tag tag)))
+                                                 (list :value tag :title (concat "#" tag)
+                                                       :color (toko-tag-hex tag dark)
+                                                       :detail (if-let* ((style (plist-get row :style)))
+                                                                   (toko-tags--summary style t)
+                                                                 "No style")
+                                                       :badge (concat (if (plist-get row :favorite) "Favorite · " "")
+                                                                      (toko-tags--cards-text (gethash tag counts 0))))))
+                                             tags))
+                              (list :type 'text :face 'dim
+                                    :text (if all "No tag matches the search."
+                                            "No tag yet. Give tags to a card with t: they show here."))))))
           :buttons '((:key close :label "Close" :hint "Esc")
                      (:key edit :label "Edit" :hint "RET" :primary t)))))
 
 (defun toko-tags--list-callback (action values)
   "Answer the ACTION of the tag list panel with its VALUES.
-A new filter text filters the rows.  A click on a tag, or Edit, shows
+A new search text filters the rows.  A click on a tag, or Edit, shows
 the panel of the tag."
   (let ((tag (alist-get 'tag values)))
     (pcase action
@@ -190,23 +192,107 @@ The first card is the upper one, then the left one."
                                                      (and (= (rary-node-y a) (rary-node-y b))
                                                           (< (rary-node-x a) (rary-node-x b))))))))))
 
-(defun toko-tags--tag-spec (tag &optional error act name)
+(defconst toko-tags--columns '(300 476 476)
+  "The widths of the three columns of the tag panel in logical pixels.
+The first column has the preview, the order and the cards; the two
+others have the style.")
+
+(defun toko-tags--icon-file (icon)
+  "Return the file of the mark ICON of rary, a symbol such as `check'."
+  (expand-file-name (format "icons/marks/%s.svg" icon) (toko-rary-directory)))
+
+(defun toko-tags--look (tag style)
+  "Return the rary style of a card that has only the tag style STYLE of TAG.
+This is the rule of `toko-tag-style-resolve' for one tag: a mark gets
+the icon check when it has none, a tab shows the name of TAG, a faded
+card has no halo, and the style has the color of TAG."
+  (when style
+    (let ((look (copy-sequence style)))
+      (when (and (plist-get look :mark) (not (plist-get look :icon)))
+        (setq look (plist-put look :icon 'check)))
+      (when (eq (plist-get look :silhouette) 'tab)
+        (setq look (plist-put look :label tag)))
+      (when (eq (plist-get look :presence) 'faded)
+        (cl-remf look :halo))
+      (if-let* ((hex (toko-tag-hex tag (toko--dark-p))))
+          (plist-put look :color hex)
+        look))))
+
+(defun toko-tags--tile (tag style)
+  "Return the node of a tile: a small card with the tag style STYLE of TAG."
+  (list :title "Title" :text "The text of the card.\nA second line." :w 120 :h 76
+        :style (toko-tags--look tag style)))
+
+(defun toko-tags--sample (tag)
+  "Return the node of the preview of TAG: the first card of the board with TAG.
+The card shows with the style of TAG only and with TAG as its only tag.
+Without such a card, it is a sample card."
+  (let ((node (and-let* ((id (toko-tags--anchor tag))) (rary-node id))))
+    (append (if node
+                (list :title (rary-node-title node) :text (rary-node-text node)
+                      :format (rary-node-format node) :color (rary-node-color node)
+                      :w (rary-node-w node) :h (rary-node-h node))
+              (list :title "Sample card" :text "The cards with this tag look like this."
+                    :format 'markdown :w 220 :h 110))
+            (list :style (toko-tags--look tag (plist-get (toko-tag tag) :style))
+                  :data (list :tags (concat ":" tag ":"))))))
+
+(defun toko-tags--titles (tag)
+  "Return the titles of the cards with TAG, at most 4, in title order."
+  (mapcar #'car (toko--select "SELECT title FROM cards WHERE instr(tags, ?) > 0
+                                 ORDER BY title LIMIT 4"
+                              (list (concat ":" tag ":")))))
+
+(defun toko-tags--order-text (names pos)
+  "Return the text of the position POS in the tag order NAMES."
+  (let ((above (and (> pos 0) (nth (1- pos) names)))
+        (below (nth (1+ pos) names)))
+    (format "Above: %s · Below: %s"
+            (if above (concat "#" above) "none, this tag wins over all")
+            (if below (concat "#" below) "none"))))
+
+(defun toko-tags--slot-section (tag style slot values)
+  "Return the section of SLOT of the style STYLE of TAG, with the slot VALUES.
+The options are tiles: each is a small card with that value only.  The
+icon of a mark is a row of icons."
+  (let ((current (plist-get style slot)))
+    (if (eq slot :icon)
+        (list :label (concat "Mark icon · " (toko-tags--label (or current 'check)))
+              :column 3
+              :items (list (list :type 'chips :key slot :value (or current 'none)
+                                 :options (mapcar (lambda (v) (list :value v :label ""
+                                                                    :icon (toko-tags--icon-file v)))
+                                                  values))))
+      (list :label (toko-tags--label (intern (substring (symbol-name slot) 1)))
+            :column (if (eq slot :silhouette) 2 3)
+            :items (list (list :type 'chips :key slot :value (or current 'none)
+                               :options (cons (list :value 'none :label "None" :node (toko-tags--tile tag nil))
+                                              (mapcar (lambda (v)
+                                                        (list :value v :label (toko-tags--label v)
+                                                              :node (toko-tags--tile
+                                                                     tag (append (list slot v)
+                                                                                 (and (eq slot :mark)
+                                                                                      (list :icon (plist-get style :icon)))))))
+                                                      values))))))))
+
+(defun toko-tags--tag-spec (tag &optional error name)
   "Return the spec of the panel of TAG.
 The panel is next to the first card of the board with TAG, so that
-the card shows each change; without such a card, it is centered and
-its subtitle gives the style.  `toko-tags--mode' `rename' shows a name
-field with the text NAME (default TAG) and ERROR, `delete' a
-question.  ACT is the selected action: the primary button runs it."
+the card shows each change; without such a card, it is centered.  It
+has three columns: a preview of a card with the style of TAG, the
+order and the cards of TAG; then the color, the preset and the slots
+of the style, each value as a small card.  `toko-tags--mode' `rename'
+shows a name field with the text NAME (default TAG) and ERROR,
+`delete' a question."
   (let* ((row (toko-tag tag))
          (style (plist-get row :style))
          (names (toko-tag-names))
          (pos (cl-position tag names :test #'equal))
-         (count (gethash tag (toko-tags--counts) 0))
+         (count (toko-tags--count tag))
          (dark (toko--dark-p))
          (base (list :title (concat "#" tag)
-                     :subtitle (format "%s · %s · position %d of %d"
-                                       (if style (toko-tags--summary style t) "No style")
-                                       (toko-tags--cards-text count) (1+ pos) (length names))
+                     :subtitle (if style (toko-tags--summary style t)
+                                 "No style yet. Pick a preset, or a value of each part.")
                      :icon toko-tags--icon
                      :width 560
                      :anchor (toko-tags--anchor tag))))
@@ -231,53 +317,66 @@ question.  ACT is the selected action: the primary button runs it."
        (append
         base
         (list
+         :columns toko-tags--columns
          :sections
          (append
-          (list (list :label (concat "Color" (if-let* ((c (plist-get row :color))) (concat " · " (capitalize c)) ""))
+          (list (list :label "Preview" :column 1
+                      :items (list (list :type 'preview :node (toko-tags--sample tag) :height 184)))
+                (list :label "Order" :column 1
+                      :items (list (list :type 'text
+                                         :text (format "Priority %d of %d" (1+ pos) (length names)))
+                                   (list :type 'text :face 'dim
+                                         :text (concat "When two tags style the same part of a card, the upper tag wins. "
+                                                       (toko-tags--order-text names pos) "."))
+                                   (list :type 'buttons
+                                         :buttons (list (list :key 'up :label "Move up" :hint "u" :disabled (= pos 0))
+                                                        (list :key 'down :label "Move down" :hint "d"
+                                                              :disabled (= pos (1- (length names))))))))
+                (list :label "Cards" :column 1
+                      :items (append
+                              (list (list :type 'text
+                                          :text (pcase count
+                                                  (0 "No card has this tag.")
+                                                  (1 "1 card has this tag.")
+                                                  (n (format "%d cards have this tag." n)))))
+                              (and (<= 1 count 3)
+                                   (list (list :type 'text :face 'dim
+                                               :text (mapconcat (lambda (title) (concat "· " title))
+                                                                (toko-tags--titles tag) "\n"))))
+                              (list (list :type 'buttons
+                                          :buttons (list (list :key 'cards :label "Show in library" :hint "l"
+                                                               :icon (expand-file-name "search.svg" toko--icons)
+                                                               :disabled (= count 0)))))))
+                (list :label (concat "Color" (if-let* ((c (plist-get row :color))) (concat " · " (capitalize c)) ""))
+                      :column 2
                       :items (list (list :type 'chips :key 'color :value (or (plist-get row :color) 'none)
                                          :options (cons '(:value none :label "None")
                                                         (mapcar (lambda (e)
                                                                   (list :value (car e) :label ""
                                                                         :color (nth (if dark 2 1) e)))
                                                                 toko-tag-palette)))))
-                (list :label "Preset"
+                (list :label "Preset" :column 2
                       :items (list (list :type 'chips :key 'preset :value (toko-tags--preset style)
-                                         :options (cons '(:value none :label "None")
+                                         :options (cons (list :value 'none :label "None" :node (toko-tags--tile tag nil))
                                                         (mapcar (lambda (p) (list :value (car p)
-                                                                                  :label (toko-tags--label (car p))))
+                                                                                  :label (toko-tags--label (car p))
+                                                                                  :node (toko-tags--tile tag (nth 2 p))))
                                                                 toko-tag-presets))))))
           (cl-loop for (slot . values) in toko-tag-slots
                    unless (or (eq slot :halo) (and (eq slot :icon) (not (plist-get style :mark))))
-                   collect (list :label (if (eq slot :icon) "Mark icon"
-                                          (toko-tags--label (intern (substring (symbol-name slot) 1))))
-                                 :items (list (list :type 'chips :key slot
-                                                    :value (or (plist-get style slot) 'none)
-                                                    :options (cons '(:value none :label "None")
-                                                                   (mapcar (lambda (v) (list :value v :label (toko-tags--label v)))
-                                                                           values))))))
-          (list (list :items (list (list :type 'toggle :key :halo :label "Halo"
-                                         :detail "A soft glow around the card."
-                                         :value (and (plist-get style :halo) t))
-                                   (list :type 'toggle :key 'favorite :label "Favorite"
+                   collect (toko-tags--slot-section tag style slot values))
+          (list (list :column 2
+                      :items (list (list :type 'toggle :key 'favorite :label "Favorite"
                                          :detail "The tag comes first when you type tags."
                                          :value (plist-get row :favorite))))
-                (list :label "Order and cards"
-                      :items (list (list :type 'choice :key 'action :radio nil :value act
-                                         :rows (toko-tags--actions pos (length names)))))))
-         :buttons `((:key back :label "Back")
+                (list :column 3
+                      :items (list (list :type 'toggle :key :halo :label "Halo"
+                                         :detail "A soft glow around the card."
+                                         :value (and (plist-get style :halo) t))))))
+         :buttons '((:key back :label "Back")
                     (:key rename :label "Rename...")
                     (:key delete :label "Delete...")
-                    (:key done :label ,(if act (plist-get (cl-find act (toko-tags--actions pos (length names))
-                                                                    :key #'cadr)
-                                                           :title)
-                                         "Done")
-                          :hint "RET" :primary t))))))))
-
-(defun toko-tags--actions (pos n)
-  "Return the rows of the actions of a tag at the position POS of N tags."
-  (list (list :value 'up :title "Move up" :disabled (= pos 0))
-        (list :value 'down :title "Move down" :disabled (= pos (1- n)))
-        (list :value 'cards :title "Show cards in the library")))
+                    (:key done :label "Done" :hint "RET" :primary t))))))))
 
 (defun toko-tags--set-slot (tag slot value)
   "Set SLOT (a key of `toko-tag-slots') of the style of TAG to VALUE.
@@ -300,11 +399,14 @@ Return non-nil when something changed."
          (color (let ((c (alist-get 'color values))) (and (not (eq c 'none)) c)))
          (preset (alist-get 'preset values)))
     (cond ((not (equal color (plist-get row :color)))
-           (toko-tag-set tag :color color))
+           (toko-tag-set tag :color color)
+           t)
           ((and preset (not (equal preset (toko-tags--preset style))))
-           (toko-tag-set tag :style (copy-sequence (nth 2 (assoc preset toko-tag-presets)))))
+           (toko-tag-set tag :style (copy-sequence (nth 2 (assoc preset toko-tag-presets))))
+           t)
           ((not (eq (alist-get 'favorite values) (plist-get row :favorite)))
-           (toko-tag-set tag :favorite (alist-get 'favorite values)))
+           (toko-tag-set tag :favorite (alist-get 'favorite values))
+           t)
           ((cl-loop for (slot) in toko-tag-slots
                     for v = (let ((v (alist-get slot values))) (and (not (eq v 'none)) v))
                     when (and (assq slot values) (not (eq v (plist-get style slot))))
@@ -331,18 +433,10 @@ Return non-nil when something changed."
       ('change
        (pcase toko-tags--mode
          ('rename (let ((name (string-trim (alist-get 'name values))))
-                    (rary-panel-update (toko-tags--tag-spec tag (toko-tags--rename-error tag name) nil name))))
-         ('nil
-          (let ((act (alist-get 'action values)))
-            (cond ((toko-tags--apply tag values)
-                   (rary-panel-update (toko-tags--tag-spec tag nil act)))
-                  ;; A click runs an action; a key only selects it, and RET runs it.
-                  ((and act (mouse-event-p last-input-event))
-                   (toko-tags--action tag act))
-                  (t (rary-panel-update (toko-tags--tag-spec tag nil act))))))))
-      ;; RET runs the selected action, else closes the panel.
-      ('done (when-let* ((act (alist-get 'action values)))
-               (toko-tags--action tag act)))
+                    (rary-panel-update (toko-tags--tag-spec tag (toko-tags--rename-error tag name) name))))
+         ('nil (when (toko-tags--apply tag values)
+                 (rary-panel-update (toko-tags--tag-spec tag))))))
+      ((or 'up 'down 'cards) (toko-tags--action tag action))
       ('back (toko-tags--show-list tag))
       ('no (setq toko-tags--mode nil)
            (toko-tags--show-tag tag))
@@ -367,7 +461,7 @@ Return non-nil when something changed."
 (defun toko-tags--show-tag (tag &optional error name)
   "Show the panel of TAG on this board.
 ERROR and NAME are the error and the text of a refused rename."
-  (let ((spec (toko-tags--tag-spec tag error nil name)))
+  (let ((spec (toko-tags--tag-spec tag error name)))
     (when-let* ((id (plist-get spec :anchor)))
       (rary-reveal-node id))
     (rary-show-panel spec (toko-tags--tag-callback tag))))
@@ -399,7 +493,9 @@ buffer."
       (select-window win))
     (with-current-buffer buf
       (setq toko-tags--filter "")
-      (toko-tags--show-list))
+      (toko-tags--show-list)
+      ;; Typing filters the tags at once.
+      (rary-panel-edit 'filter))
     buf))
 
 (defun toko-tags-show (tag)
