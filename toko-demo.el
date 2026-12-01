@@ -169,8 +169,9 @@ The demo agent \"demo agent\" is a script that acts as claude."
       (insert "fake-session-0\n"))
     (setenv "FAKE_AGENT_STATE" (expand-file-name "fake-agent" dir))
     (toko-demo--fill)
-    (with-current-buffer (toko)
-      (toko--tell "Select a card and press a to send it to the demo agent" :timeout 10))))
+    ;; The board stays the current buffer: a caller of the demo uses it.
+    (set-buffer (toko))
+    (toko--tell "Select a card and press a to send it to the demo agent" :timeout 10)))
 
 (provide 'toko-demo)
 ;;; toko-demo.el ends here
