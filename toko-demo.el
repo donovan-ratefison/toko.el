@@ -135,7 +135,16 @@ has no menu bar, tool bar or scroll bars, an internal border of 12
 pixels that has the color of the board, the title \"toko.el\", and
 85 percent of the screen at its center.  The echo area has no fringes
 and no startup message.  The face `variable-pitch' gets a real
-family (see `toko-demo-sans-font')."
+family (see `toko-demo-sans-font').  The frame has the colors of the
+Toko look (`toko-look-colors'), light or dark as the Emacs theme: the
+echo area, the fringes and the window borders read as one surface with
+the boards."
+  (let ((dark (toko-look-dark-p)))
+    (set-face-attribute 'default nil :background (toko-look-color :paper dark)
+                        :foreground (toko-look-color :ink dark))
+    (set-face-attribute 'fringe nil :background (toko-look-color :paper dark))
+    (set-face-attribute 'internal-border nil :background (toko-look-color :paper dark))
+    (set-face-attribute 'vertical-border nil :foreground (toko-look-color :border dark)))
   (menu-bar-mode -1)
   (tool-bar-mode -1)
   (scroll-bar-mode -1)

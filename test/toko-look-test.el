@@ -73,7 +73,7 @@
         ;; The palette button of the toolbar.
         (run-hook-with-args 'rary-toolbar-functions 'toko-look)
         (should (equal (plist-get (rary-panel) :title) "Board look"))
-        (should (equal (toko-ui-test--labels 'appearance) '("Auto" "Light" "Dark")))
+        (should (equal (toko-ui-test--labels 'appearance) '("Toko" "Emacs theme" "Light" "Dark")))
         (should (equal (toko-ui-test--labels 'color)
                        '("Default" "Paper" "Slate" "Sage" "Lavender" "Rose" "Custom...")))
         (should (equal (toko-ui-test--labels 'pattern) '("None" "Dots" "Grid" "Cross" "Lines")))
@@ -162,6 +162,56 @@
       (should (equal (toko--select "SELECT appearance, background, pattern FROM boards
                                       WHERE name = 'Ideas'")
                      '(("dark" #x181b21 "cross")))))))
+
+;; A fake `rary-theme' stands for a light or a dark Emacs
+;; theme, as a batch Emacs has no faces with colors.
+(defun toko-look-test--emacs-theme (dark)
+  "Return a theme vector of `rary-theme' for a DARK or a light Emacs theme."
+  (vector (if dark #x101010 #xfafafa) #x202020 #x303030 #x404040 #x505050 #x606060 #x707070
+          "Sans 10"))
+
+(ert-deftest toko-look-test-toko-look ()
+  "A new board has the Toko look, light on a light Emacs theme, dark on a dark one.
+The chip Emacs theme gives the colors of the Emacs theme, and a reload keeps it."
+  (toko-test--with-db
+    (let ((rary-animate nil))
+      (dolist (dark '(nil t))
+        (cl-letf (((symbol-function 'rary-theme) (lambda () (toko-look-test--emacs-theme dark))))
+          (let ((buf (toko-test--open (if dark "Dark" "Light")))
+                (c (alist-get (if dark 'dark 'light) toko-look-colors)))
+            (with-current-buffer buf
+              (should (eq (rary-appearance) 'auto))
+              (should (eq (toko--dark-p) dark))
+              (should (equal (funcall rary-theme-function)
+                             (vector (plist-get c :paper) (plist-get c :surface) (plist-get c :border)
+                                     (plist-get c :ink) (plist-get c :text) (plist-get c :edge)
+                                     (plist-get c :accent) "Sans 10")))
+              ;; The canvas color is the paper of the Toko app.
+              (should (equal (toko-look-color :paper dark) (if dark "#0d0d0f" "#f6f6f7")))
+              (should (member (list :background (toko-look-color :paper dark))
+                              (alist-get 'default face-remapping-alist)))
+              (toko-look)
+              (should (eq (toko-ui-test--value 'appearance) 'auto))
+              ;; Emacs theme: the colors of `rary-theme', saved as "emacs".
+              (rary-panel--set 'appearance 'emacs)
+              (rary-panel-accept)
+              (should (equal (aref (funcall rary-theme-function) 0) (if dark #x101010 #xfafafa)))
+              (toko-flush)
+              (should (equal (toko--select "SELECT appearance FROM boards WHERE id = ?" (list toko--board))
+                             '(("emacs")))))
+            (let ((board (buffer-local-value 'toko--board buf))
+                  (kill-buffer-query-functions nil))
+              (kill-buffer buf)
+              (with-current-buffer (toko-board-buffer board)
+                (should toko--emacs-colors)
+                (should (eq (rary-appearance) 'auto))
+                (toko-look)
+                (should (eq (toko-ui-test--value 'appearance) 'emacs))
+                ;; Back to Toko.
+                (rary-panel--set 'appearance 'auto)
+                (rary-panel-accept)
+                (should-not toko--emacs-colors)
+                (should (equal (aref (funcall rary-theme-function) 0) (plist-get c :paper)))))))))))
 
 (ert-deftest toko-look-test-open-points ()
   "The background menu starts with Board look; the boards panel has Look..."

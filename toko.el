@@ -476,6 +476,38 @@ plist or nil), :position and :favorite.")
   "Return non-nil when the current buffer is a rary board with a dark look."
   (and (derived-mode-p 'rary-mode) (rary-dark-p)))
 
+(defconst toko-look-colors
+  '((light :paper #xf6f6f7 :surface #xffffff :border #xe4e4e7 :ink #x09090b
+           :text #x3f3f46 :muted #x71717a :edge #x8e8471 :accent #x5b5341 :tint #xefeee9)
+    (dark :paper #x0d0d0f :surface #x131316 :border #x27272a :ink #xfafafa
+          :text #xd4d4d8 :muted #xa1a1aa :edge #x7e7562 :accent #xb0a58d :tint #x1c1b1f))
+  "The colors of the Toko look, light and dark, as integers #xRRGGBB.
+They come from the default theme of the Toko app (src/styles.css):
+:paper is the canvas, :surface the cards and the panels, :border the
+borders, :ink the titles, :text the body text and :muted the dim text.
+:edge and :accent are stones of the Toko logo (docs/logo.svg): the
+arrows, the selection and the primary buttons.  :tint is a warm
+surface for the code and the answers of a thread.")
+
+(defun toko-look-color (key &optional dark)
+  "Return the color KEY of the Toko look as \"#rrggbb\".
+DARK non-nil gives the color of the dark look.  See `toko-look-colors'."
+  (format "#%06x" (plist-get (alist-get (if dark 'dark 'light) toko-look-colors) key)))
+
+(defun toko-look-dark-p ()
+  "Return non-nil when the Emacs theme of the selected frame is dark.
+The Toko look uses its dark colors then."
+  (let ((bg (face-background 'default nil t)))
+    (if (color-defined-p bg)
+        (color-dark-p (color-name-to-rgb bg))
+      (eq (frame-parameter nil 'background-mode) 'dark))))
+
+(defvar-local toko--emacs-colors nil
+  "Non-nil when the board takes its colors from the Emacs theme.
+The board then has the appearance `auto' of rary with the colors of
+`rary-theme', in place of the Toko look.  The table boards keeps it as
+the appearance \"emacs\".")
+
 (defun toko--style-json (style)
   "Return the tag STYLE plist as a JSON object string, or nil for no style."
   (and style
@@ -815,7 +847,9 @@ BOARD is the board of the buffer.  Its stacks show collapsed."
   (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
                (rary-inhibit-change-hooks t)
                (rary-inhibit-undo t)
-               (dark (progn (when appearance (rary-set-appearance (intern appearance)))
+               (dark (progn (setq toko--emacs-colors (equal appearance "emacs"))
+                            (when appearance
+                              (rary-set-appearance (if toko--emacs-colors 'auto (intern appearance))))
                             (toko--dark-p))))
     (rary-add-nodes (toko--placement-nodes board dark))
     (pcase-dolist (`(,id ,src ,dst ,label ,kind ,color ,data)
@@ -882,7 +916,10 @@ A change from a light to a dark look gives the tags their other color."
     (toko--exec "UPDATE boards SET view = ?, appearance = ?, background = ?, pattern = ?
                    WHERE id = ?"
                   (list (json-serialize (vconcat (rary-view)))
-                        (symbol-name (rary-appearance)) color (symbol-name pattern)
+                        (if (and toko--emacs-colors (eq (rary-appearance) 'auto))
+                            "emacs"
+                          (symbol-name (rary-appearance)))
+                        color (symbol-name pattern)
                         toko--board))))
 
 (defun toko--save-card-node (node seen)

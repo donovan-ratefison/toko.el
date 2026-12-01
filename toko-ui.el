@@ -22,8 +22,11 @@
 ;; - `toko-boards-panel' (`b', a click on the board title): the boards,
 ;;   with a search field.
 ;; - `toko-look' (`B', the palette button of the toolbar, the background
-;;   menu, Look... of the boards panel): the appearance, background
-;;   color and pattern of the board, and the look of the new boards.
+;;   menu, Look... of the boards panel): the appearance (Toko, Emacs
+;;   theme, Light or Dark), background color and pattern of the board,
+;;   and the look of the new boards.  The Toko look is the default: the
+;;   colors of the Toko app (`toko-look-colors'), light or dark as the
+;;   Emacs theme.
 ;;
 ;; A board also gets its title pill ("NAME  N cards") and its empty
 ;; hint.  A free text (a custom model, the extra arguments, a time, a
@@ -706,17 +709,26 @@ This is in `rary-change-functions' of a board."
     (toko-ui-update-title)))
 
 (defun toko-ui--theme ()
-  "Return the rary theme of a board: `rary-theme' with a blue accent.
-rary takes the accent (the selection, the primary button of a panel)
-from the face `region'.  Some themes, for example modus-operandi, give
-it a gray: then a primary button looks disabled.  A gray accent becomes
-the blue of the Toko app."
-  (cl-flet ((rgb (c) (mapcar (lambda (sh) (/ (logand (ash c (- sh)) 255) 255.0)) '(16 8 0))))
-    (let* ((theme (copy-sequence (rary-theme)))
-           (sel (rgb (aref theme 6))))
-      (when (< (- (apply #'max sel) (apply #'min sel)) 0.12)
-        (aset theme 6 (if (color-dark-p (rgb (aref theme 0))) #x60a5fa #x2563eb)))
-      theme)))
+  "Return the rary theme of a board in the appearance `auto'.
+It is the Toko look (`toko-look-colors'): its light colors when the
+Emacs theme is light, its dark colors when it is dark.  The font comes
+from `rary-theme'.  A board with `toko--emacs-colors' gets `rary-theme'
+with a blue accent: rary takes the accent (the selection, the primary
+button of a panel) from the face `region', and some themes, for
+example modus-operandi, give it a gray.  Then a primary button looks
+disabled, so a gray accent becomes the blue of the Toko app."
+  (let ((base (rary-theme)))
+    (if (not toko--emacs-colors)
+        (let ((c (alist-get (if (rary-dark-p base) 'dark 'light) toko-look-colors)))
+          (vector (plist-get c :paper) (plist-get c :surface) (plist-get c :border)
+                  (plist-get c :ink) (plist-get c :text) (plist-get c :edge)
+                  (plist-get c :accent) (aref base 7)))
+      (cl-flet ((rgb (c) (mapcar (lambda (sh) (/ (logand (ash c (- sh)) 255) 255.0)) '(16 8 0))))
+        (let* ((theme (copy-sequence base))
+               (sel (rgb (aref theme 6))))
+          (when (< (- (apply #'max sel) (apply #'min sel)) 0.12)
+            (aset theme 6 (if (color-dark-p (rgb (aref theme 0))) #x60a5fa #x2563eb)))
+          theme)))))
 
 (defun toko-ui-setup ()
   "Give the board of this buffer its accent, its title pill and its empty hint."
@@ -846,7 +858,8 @@ A plist (:appearance A :color C :pattern P), or nil.")
 
 (defun toko-ui--look-now ()
   "Return the look of the board of this buffer, a plist of `toko-ui--look'."
-  (list :appearance (rary-appearance) :color (plist-get (rary-background) :color)
+  (list :appearance (if (and toko--emacs-colors (eq (rary-appearance) 'auto)) 'emacs (rary-appearance))
+        :color (plist-get (rary-background) :color)
         :pattern (plist-get (rary-background) :pattern)))
 
 (defun toko-ui--hex (text)
@@ -869,9 +882,9 @@ choice and the field Custom color come from the board."
           :width 560
           :sections
           `((:label "Appearance"
-             :items ((:type chips :key appearance :value ,(rary-appearance)
-                      :options ((:value auto :label "Auto") (:value light :label "Light")
-                                (:value dark :label "Dark")))))
+             :items ((:type chips :key appearance :value ,(plist-get (toko-ui--look-now) :appearance)
+                      :options ((:value auto :label "Toko") (:value emacs :label "Emacs theme")
+                                (:value light :label "Light") (:value dark :label "Dark")))))
             (:label "Background"
              :items ((:type chips :key color :value ,choice
                       :options ,(append '((:value default :label "Default"))
@@ -892,8 +905,21 @@ choice and the field Custom color come from the board."
                      (:key done :label "Done" :hint "RET" :primary t)))))
 
 (defun toko-ui--look-apply (look)
-  "Give the board of this buffer the LOOK, a plist of `toko-ui--look'."
-  (rary-set-appearance (plist-get look :appearance))
+  "Give the board of this buffer the LOOK, a plist of `toko-ui--look'.
+The appearance `emacs' is the appearance `auto' of rary with
+`toko--emacs-colors'."
+  (let* ((appearance (plist-get look :appearance))
+         (emacs (eq appearance 'emacs))
+         ;; Toko to Emacs theme, or back: rary sees no new appearance.
+         (colors (and (not (eq emacs toko--emacs-colors)) (eq (rary-appearance) 'auto)
+                      (memq appearance '(auto emacs)))))
+    (when (and colors (fboundp 'rary-fx-crossfade))
+      (rary-fx-crossfade))
+    (setq toko--emacs-colors emacs)
+    (when colors
+      (rary-refresh-theme)
+      (run-hooks 'rary-board-changed-hook))
+    (rary-set-appearance (if emacs 'auto appearance)))
   (rary-set-background :color (plist-get look :color) :pattern (plist-get look :pattern)))
 
 (defun toko-ui--look-change (values)
