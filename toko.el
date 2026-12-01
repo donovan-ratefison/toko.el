@@ -1084,6 +1084,7 @@ The library uses it to show the new state.")
   :parent rary-mode-map
   "t" #'toko-set-tags
   "#" #'toko-tags
+  "C-k" #'toko-palette
   "a" #'toko-send-to-agent
   "A" #'toko-send-later
   "R" #'toko-runs
@@ -1444,6 +1445,7 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key-after menu [toko-tag-list] '(menu-item "Tags..." toko-tags :keys "#"))
     (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend))
     (define-key-after menu [toko-library] '(menu-item "Library..." toko-library :keys "/"))
+    (define-key-after menu [toko-palette] '(menu-item "Command palette..." toko-palette :keys "C-k"))
     (define-key-after menu [toko-archive-sep] '(menu-item "--"))
     (define-key-after menu [toko-toggle-archived]
       `(menu-item ,(if toko--show-archived "Hide archived cards" "Show archived cards")
@@ -1993,8 +1995,9 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-scheduled "toko-queue" "Show the list of the scheduled sends." t)
 (autoload 'toko-runs "toko-queue" "Show the list of the running and the queued sends." t)
 (autoload 'toko-scheduled-restore "toko-queue" "Start the timers of the scheduled sends.")
-(autoload 'toko-tags "toko-tags" "Show the list of the tags: order, color, style and favorite." t)
+(autoload 'toko-tags "toko-tags" "Show the tags in a panel: order, color, style and favorite." t)
 (autoload 'toko-legend "toko-tags" "Show the legend of the board: its tags with a style or a color." t)
+(autoload 'toko-palette "toko-palette" "Show the command palette of the board." t)
 (autoload 'toko-send-dialog "toko-ui" "Show the Send dialog of a card." t)
 (autoload 'toko-help "toko-ui" "Show the welcome panel." t)
 (autoload 'toko-boards-panel "toko-ui" "Show the boards panel." t)

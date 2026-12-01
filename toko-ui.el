@@ -660,6 +660,7 @@ selected there.  A bad value shows the panel again."
                            ("b" . "Boards")
                            ("/" . "Library: find a card")
                            ("#" . "Tags: colors and styles")
+                           ("C-k" . "Command palette")
                            ("v" . "Thread of an answer")
                            ("K" . "Collapse a chain into a stack")
                            ("y" . "Tidy a chain: answers in a column")

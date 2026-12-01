@@ -143,12 +143,10 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
     (0.8 ,(lambda () (with-current-buffer (toko-library) (toko-library-search "pro"))))
     (1.0 ,(lambda () (docs-shots--shot "library")
             (docs-shots--on-board (rary-hide-panel))))
-    ;; The tag list with the style preview of the tag urgent.
-    (0.5 ,(lambda () (with-current-buffer (docs-shots--on-board (toko-tags))
-                       (toko-tags--goto "urgent")
-                       (toko-tags--preview))))
+    ;; The panel of the tag urgent, next to its card.
+    (0.5 ,(lambda () (docs-shots--on-board (toko-tags--show-tag "urgent"))))
     (1.0 ,(lambda () (docs-shots--shot "tag-styles")
-            (with-current-buffer "*toko tags*" (toko-tags-quit))))
+            (docs-shots--on-board (rary-hide-panel))))
     ;; The history of a card, then a diff of the version -2.
     (0.5 ,(lambda () (docs-shots--on-board (toko-history (docs-shots--release-history)))))
     (1.0 ,(lambda () (docs-shots--shot "history")

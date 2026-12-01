@@ -10,7 +10,7 @@ THEME ?= modus-operandi
 # source wins over an old .elc file.
 ELC = out/elc
 RARY_EL = rary-motion rary rary-fx rary-actions rary-image rary-group rary-text rary-live rary-panel
-EL = toko.el toko-library.el toko-agent.el toko-demo.el toko-capture.el toko-thread.el toko-history.el toko-queue.el toko-import.el toko-tags.el toko-stack.el toko-ui.el
+EL = toko.el toko-library.el toko-agent.el toko-demo.el toko-capture.el toko-thread.el toko-history.el toko-queue.el toko-import.el toko-tags.el toko-stack.el toko-ui.el toko-palette.el
 LOAD = -L . -L $(ELC) -L $(RARY) --eval "(setq load-prefer-newer t)"
 
 # A clean Emacs: no init file, theme $(1), and a clean frame for toko
@@ -35,7 +35,7 @@ elc:
 # a stale .elc file never hides a newer .el file.
 compile: elc
 	$(EMACS) -Q --batch $(LOAD) --eval "(setq byte-compile-error-on-warn t)" \
-	  -f batch-byte-compile $(EL) test/toko-test.el test/toko-capture-test.el test/toko-thread-test.el test/toko-history-test.el test/toko-queue-test.el test/toko-import-test.el test/toko-tags-test.el test/toko-stack-test.el test/toko-send-test.el test/toko-ui-test.el test/toko-look-test.el test/toko-args-test.el test/toko-archive-test.el test/toko-field-test.el test/toko-multi-test.el test/toko-chrome-test.el; \
+	  -f batch-byte-compile $(EL) test/toko-test.el test/toko-capture-test.el test/toko-thread-test.el test/toko-history-test.el test/toko-queue-test.el test/toko-import-test.el test/toko-tags-test.el test/toko-stack-test.el test/toko-send-test.el test/toko-ui-test.el test/toko-look-test.el test/toko-args-test.el test/toko-archive-test.el test/toko-field-test.el test/toko-multi-test.el test/toko-chrome-test.el test/toko-palette-test.el; \
 	  status=$$?; rm -f *.elc test/*.elc; exit $$status
 
 # A demo database in a new temporary directory: your data does not change.
