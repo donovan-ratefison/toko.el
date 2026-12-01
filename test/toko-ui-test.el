@@ -49,6 +49,7 @@
 
 (defmacro toko-ui-test--with-agents (&rest body)
   "Run BODY with the fake claude agent \"fake\", a pi agent and a missing agent.
+The Send dialog shows all options (More options).
 `log' is the file of the arguments of the runs of \"fake\"."
   (declare (indent 0) (debug t))
   `(toko-test--with-fake-claude
@@ -56,6 +57,8 @@
                                 `(("fake-pi" :kind pi :program ,toko-test--fake-agent)
                                   ("gone" :kind claude :program "toko-no-such-program"))))
            (rary-animate nil)
+           ;; The tests of the options use the long dialog.
+           (toko-ui--send-more t)
            (toko-agent-notify 'never))
        ,@body)))
 
@@ -134,6 +137,54 @@
           (should-not (rary-panel))
           (should (toko-send-test--wait-answers q 2))
           (should (string-suffix-p "--model sonnet" (car (last (toko-test--log log))))))))))
+
+(ert-deftest toko-ui-test-send-short ()
+  "The Send dialog is short; More options shows all options, and the session keeps it."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-ui-test--with-agents
+        (let ((toko-ui--send-more nil))
+          (with-current-buffer buf
+            (rary-select (list q))
+            (call-interactively #'toko-send-to-agent)
+            ;; Short: the agent, the model, and the context in the footer.
+            (should (equal (rary-panel-values) '((agent . "fake") (model . default))))
+            (should (string-match-p "\\`This card · ~[0-9]+ tokens\\'" (plist-get (rary-panel) :footer)))
+            (should (equal (mapcar (lambda (b) (plist-get b :key)) (plist-get (rary-panel) :buttons))
+                           '(more cancel-button send)))
+            (should (equal (toko-ui-test--button 'more) "More options"))
+            ;; More options: the same dialog with all items and the same values.
+            (rary-panel--set 'model "sonnet")
+            (rary-panel--press 'more)
+            (should (equal (toko-ui-test--value 'model) "sonnet"))
+            (should (toko-ui-test--item 'context))
+            (should (equal (toko-ui-test--button 'more) "Fewer options"))
+            (rary-panel--set 'when 'hour)
+            ;; Fewer options: the hidden items keep their values.
+            (rary-panel--press 'more)
+            (should-not (toko-ui-test--item 'when))
+            (should (string-prefix-p "Sends " (plist-get (rary-panel) :footer)))
+            (should (equal (toko-ui-test--button 'send) "Schedule"))
+            (rary-panel-accept)
+            (should (equal (toko--select "SELECT agent, model FROM scheduled") '(("fake" "sonnet"))))
+            ;; The last choice of the session: short, then long after More options.
+            (rary-select (list q))
+            (call-interactively #'toko-send-to-agent)
+            (should-not (toko-ui-test--item 'when))
+            (rary-panel--press 'more)
+            (rary-panel-cancel)
+            (rary-select (list q))
+            (call-interactively #'toko-send-to-agent)
+            (should (toko-ui-test--item 'when))
+            (rary-panel-cancel)
+            ;; Send later shows the long dialog, and keeps the choice of the session.
+            (setq toko-ui--send-more nil)
+            (rary-select (list q))
+            (call-interactively #'toko-send-later)
+            (should (eq (toko-ui-test--value 'when) 'pick))
+            (should (toko-ui-test--item 'at))
+            (rary-panel-cancel)
+            (should-not toko-ui--send-more)))))))
 
 (ert-deftest toko-ui-test-add-agent ()
   "Add an agent... shows a panel; Add adds the agent to the table and selects it."
