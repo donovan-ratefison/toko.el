@@ -7,14 +7,13 @@
 ;; Load this file with `SHOTS_EL=scripts/docs-shots.el make shots'.
 ;; It puts links claude and pi to the fake agent first on the PATH,
 ;; opens the demo and writes the full screen to $SHOTS_DIR (out/):
-;; board.png, send-options.png (the Send dialog of one card),
+;; board.png, welcome.png (the help panel), send-options.png (the Send dialog of one card),
 ;; send-dialog.png (the Send dialog of 3 cards), legend.png, stack.png,
 ;; library.png, tag-styles.png, history.png, history-diff.png,
 ;; agent-reply.png, thread.png, agent-failed.png and board-look.png.
-;; Crop the dialogs and the panels before they go to docs/, and
-;; board-look.png to its smaller frame:
-;;   convert board-look.png -crop 1303x720+0+0 +repage board-look.png
-;; The other shots go as they are.
+;; Each shot is cropped: the dialogs and the panels to their box, the
+;; other shots to the frame without the echo area.  The files go to
+;; docs/ as they are.
 
 ;;; Code:
 
@@ -33,10 +32,21 @@
   (message "docs-shots: claude is not the fake agent")
   (kill-emacs 1))
 
-(defun docs-shots--shot (name)
-  "Write the screen to NAME.png."
+(defconst docs-shots--frame "1912x1008+0+0"
+  "The crop of a full shot: the frame without the echo area.")
+
+(defun docs-shots--shot (name &optional crop)
+  "Write the screen to NAME.png, cut to CROP (WxH+X+Y, default the frame)."
   (redisplay t)
-  (call-process "import" nil nil nil "-window" "root" (concat docs-shots--dir name ".png")))
+  (let ((file (concat docs-shots--dir name ".png")))
+    (call-process "import" nil nil nil "-window" "root" "-crop" (or crop docs-shots--frame) file)
+    ;; import keeps the offset of the crop in the file.
+    (call-process "mogrify" nil nil nil "+repage" file)))
+
+(defun docs-shots--quiet ()
+  "Hide the toast of the board and empty the echo area."
+  (docs-shots--on-board (rary-hide-toast))
+  (message nil))
 
 (defun docs-shots--key (&rest keys)
   "Press KEYS with xdotool."
@@ -97,29 +107,34 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
   `((0.5 ,(lambda () (toko-demo)))
     (1.5 ,(lambda () (x-focus-frame nil)
             (call-process "xdotool" nil nil nil "mousemove" "1900" "1060")))
+    (0.2 ,(lambda () (docs-shots--quiet)))
     (0.5 ,(lambda () (docs-shots--shot "board")))
+    ;; The welcome panel, as `?' shows it.
+    (0.2 ,(lambda () (docs-shots--on-board (toko-help))))
+    (1.0 ,(lambda () (docs-shots--shot "welcome" "640x600+637+204")
+            (docs-shots--on-board (rary-hide-panel))))
     ;; The Send dialog of one card, with the agent claude.
     (0.2 ,(lambda () (docs-shots--on-board (rary-select '("parser"))
                                            (toko-send-dialog (rary-node "parser")))))
     (1.0 ,(lambda () (docs-shots--key "Down")))
-    (1.0 ,(lambda () (docs-shots--shot "send-options")
+    (1.0 ,(lambda () (docs-shots--shot "send-options" "818x856+548+76")
             (docs-shots--key "Escape")))
     ;; The Send dialog of 3 cards: the row Cards.
     (0.8 ,(lambda () (docs-shots--on-board (rary-select '("parser" "release" "ideas"))
                                            (call-interactively #'toko-send-to-agent))))
     (1.0 ,(lambda () (docs-shots--key "Down")))
-    (1.0 ,(lambda () (docs-shots--shot "send-dialog")
+    (1.0 ,(lambda () (docs-shots--shot "send-dialog" "818x856+548+76")
             (docs-shots--key "Escape")))
     ;; The legend: a dot of the tag color.
     (0.8 ,(lambda () (docs-shots--on-board (rary-select nil) (toko-legend))))
-    (1.0 ,(lambda () (docs-shots--shot "legend")
+    (1.0 ,(lambda () (docs-shots--shot "legend" "468x429+723+290")
             (docs-shots--on-board (rary-hide-panel))))
     ;; A stack and the list of its cards.
     (0.8 ,(lambda () (docs-shots--on-board
                       (let ((stack (toko-stack-collapse "review")))
                         (rary-select (list stack))
                         (toko-stack-list stack)))))
-    (1.2 ,(lambda () (docs-shots--shot "stack")
+    (1.2 ,(lambda () (docs-shots--shot "stack" "1480x560+220+140")
             (docs-shots--on-board (rary-hide-panel)
                                   (setq docs-shots--stack (toko-stack--id (car (rary-selected-nodes))))
                                   (toko-stack-expand docs-shots--stack)
@@ -155,7 +170,7 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
                                                     "Which test comes first?"
                                                     "Start with the headings or the tables?"))
                         (toko-flush)
-                        (docs-shots--show (list "parser" answer docs-shots--reply
+                        (docs-shots--show (list answer docs-shots--reply
                                                 (docs-shots--send docs-shots--reply)))))))
     (1.2 ,(lambda () (docs-shots--shot "agent-reply")))
     ;; The thread of the card, with a reply buffer.
@@ -163,6 +178,7 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
                                             (docs-shots--wait
                                              (lambda () (docs-shots--answer docs-shots--reply)))
                                             (rary-select nil)
+                                            (rary-hide-toast)
                                             (toko-thread (toko--node-card (rary-node "parser"))))
                        (with-current-buffer (toko-thread-reply)
                          (insert "Add the pi error case\nUse the output of a real pi run with stopReason error.")))))
@@ -187,7 +203,7 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
                                            (rary-panel--set 'appearance 'light)
                                            (rary-panel--set 'color "Sage")
                                            (rary-panel--set 'pattern 'grid))))
-    (1.2 ,(lambda () (docs-shots--shot "board-look")
+    (1.2 ,(lambda () (docs-shots--shot "board-look" "1300x700+0+0")
             (with-current-buffer "*Messages*"
               (write-region nil nil (concat docs-shots--dir "messages.txt")))
             (kill-emacs 0))))

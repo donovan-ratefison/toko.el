@@ -16,6 +16,9 @@ The first release: Toko in Emacs, on rary boards.
   `config.mk` and a self test.
 - `make run` opens a clean Emacs on your data, `make demo` on a demo
   database in a temporary directory.
+- The frame of `make run` and `make demo` is clean: no menu bar, tool
+  bar or scroll bars, the title "toko.el", 85 percent of the screen and
+  a 12 pixel border in the color of the board.
 - A GitHub CI runs the install and `make check`.
 
 ### Cards and boards
@@ -25,6 +28,13 @@ The first release: Toko in Emacs, on rary boards.
 - Boards are rary boards. Each change goes to the database in one
   transaction, 0.4 seconds after the last change.
 - The same card can be on several boards. An edit shows on all boards.
+- A board has no Emacs chrome: no mode line, no fringes and no scroll
+  bars.
+- The text of the cards uses the proportional face `toko-card`
+  (`variable-pitch`); code stays monospace. A board of an older version
+  fits its cards to the new font once.
+- Confirmations of actions show as toasts at the bottom of a visible
+  board, else in the echo area.
 - The board title shows the name and the number of cards. The boards
   panel (`b`) opens, makes, renames and searches boards.
 - The look of a board (`B`): appearance, background color, pattern and a
@@ -50,7 +60,22 @@ The first release: Toko in Emacs, on rary boards.
 - Send a card to claude, pi or any program that reads a prompt on its
   standard input. A live node shows the run. The answer comes back as
   a new card, linked to the question.
-- claude and pi run in JSON mode. A send continues the conversation of
+- claude runs in stream-json mode and pi in its JSON mode: the live
+  node shows the answer as it comes, with one short line for each tool
+  use ("Read parser.el", "Ran make test").
+- The live node shows the agent, the model and the time of the run
+  (`[running 0:42] claude · opus`), with a soft pulse. The command and
+  the error output are not in the node any more.
+- Show details (action bar and context menu of a live node) shows the
+  command, the directory, the conversation, the status, the error
+  output and the output of a run.
+- The answer card pops in and its edge draws itself from the question.
+  On a visible board, a toast "claude answered" with Show replaces the
+  echo area message.
+- The footer of an answer card gives the model, the duration, the
+  tokens and the cost of the answer (`opus · 38 s · 12k tokens ·
+  $0.04`). The database keeps these statistics.
+- A send continues the conversation of
   the agent, or of the answer that the card replies to. A fork copies
   the session.
 - The context of a send: This card, Last exchange or Whole chain.
@@ -59,7 +84,9 @@ The first release: Toko in Emacs, on rary boards.
 - Agents added in toko (Add an agent... or `toko-agent-add`), kept in
   the database.
 - Reply on an answer card adds a follow-up in the same conversation.
-- A failed run keeps its live node with Run again.
+- A failed run keeps its live node with a red tint, the title "claude
+  could not answer", one sentence about the error, Run again and Show
+  details, and a toast with Details.
 - Desktop notifications of the answers and the failures.
 - Safety: no shell, the card text on the standard input only, a
   question before the first run of a command and before each
@@ -138,6 +165,11 @@ The first release: Toko in Emacs, on rary boards.
 
 ### Fixed
 
+- A late mouse release on a board no longer says "Mark set" or yanks
+  the primary selection.
+- View thread and the other buttons of the action bar that open a
+  buffer in another window no longer fail with "Not a rary board"
+  (issue #1).
 - A collapsed stack stays collapsed until you expand it: a reply in the
   thread buffer to a card that the stack hides joins the stack, an
   import into an open board shows its stacks, and Edit in the library

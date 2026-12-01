@@ -12,6 +12,17 @@
 
 (require 'toko-demo)
 
+;; Never the real agents: claude and pi are links to the fake agent.
+(let ((bin (make-temp-file "shots-bin-" t))
+      (fake (expand-file-name "scripts/fake-agent.sh")))
+  (make-symbolic-link fake (expand-file-name "claude" bin))
+  (make-symbolic-link fake (expand-file-name "pi" bin))
+  (push bin exec-path)
+  (setenv "PATH" (concat bin path-separator (getenv "PATH"))))
+(unless (string-suffix-p "fake-agent.sh" (file-truename (or (executable-find "claude") "")))
+  (message "shots: claude is not the fake agent")
+  (kill-emacs 1))
+
 (defvar shots--dir (file-name-as-directory (getenv "SHOTS_DIR")) "Output directory.")
 (defvar shots--ffmpeg nil "The ffmpeg process of the video, or nil.")
 

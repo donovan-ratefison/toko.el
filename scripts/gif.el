@@ -9,10 +9,14 @@
 ;; board Launch (colors, tag styles, Org and Markdown, an image, arrows
 ;; and a group), records the screen with ffmpeg and plays this with the
 ;; pointer and real keys (xdotool): the camera moves in, the action bar
-;; of a card, the Send dialog with the model opus, the live node and the
-;; answer, the thread of the card with a reply and its answer, the chain
+;; of a card, the Send dialog with the model opus, the live node with the
+;; answer as it comes (two tool lines, then the text), the answer card
+;; with its cost footer, the thread of the card with a reply and its
+;; answer, the chain
 ;; of 4 cards collapsed into a stack, and a wide view of the board.
-;; Then it writes $GIF_OUT.mp4 and exits.
+;; Then it writes $GIF_OUT.mp4 and exits.  The frame has the look of the
+;; clean frame of `make run' (`toko-demo-frame'), at the size of the
+;; screen.
 ;;
 ;; Each step waits for a condition: a loaded machine makes the fake
 ;; agent and the redraws slow.  The pointer moves and the keys come from
@@ -26,6 +30,7 @@
 (require 'toko-ui)
 (require 'toko-thread)
 (require 'toko-stack)
+(require 'toko-demo)
 
 (defvar gif--out (getenv "GIF_OUT") "Path of the video, without the extension.")
 (defvar gif--ffmpeg nil "The ffmpeg process.")
@@ -93,8 +98,10 @@ The move takes SECONDS (default 0.6) in small steps with an ease-in-out."
 
 (defun gif--screen (px py)
   "Return the screen pixel (X Y) of the canvas pixel PX, PY of the board."
+  ;; The edges of a window count from the native frame, which includes
+  ;; the internal border.
   (let ((in (window-inside-pixel-edges (get-buffer-window (gif--board))))
-        (fe (frame-edges nil 'inner-edges)))
+        (fe (frame-edges nil 'native-edges)))
     (list (round (+ (nth 0 fe) (nth 0 in) px)) (round (+ (nth 1 fe) (nth 1 in) py)))))
 
 (defun gif--world (x y)
@@ -310,9 +317,9 @@ make install
             (let ((inhibit-message nil))
               (message nil))
             (gif--video-start)))
-    ;; A world box: the post in the middle, with room above it for the
-    ;; tips of its action bar and at its right for the answer.
-    (1.6 ,(lambda () (gif--frame [380 -150 1140 660] 1.0 0))
+    ;; A world box: the post at the left, with room above it for the
+    ;; tips of its action bar and at its right for the live node.
+    (1.6 ,(lambda () (gif--frame [560 -150 1100 660] 1.0 0))
          ,#'gif--still)
     ;; 2. The action bar of the post: the pointer goes along its buttons.
     (0.6 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 0.45 0.55) 0.8))
@@ -328,7 +335,8 @@ make install
     (0.5 ignore ,(lambda () (gif--find-one '(panel chips model "opus"))))
     (0.4 ,(lambda () (gif--glide (gif--find-one '(panel chips model "opus")) 0.6 "sleep" "0.2" "click" "1")))
     (0.5 ,(lambda () (gif--glide (gif--find-one '(panel button send)) 0.6 "sleep" "0.2" "click" "1")))
-    ;; The live node runs, then the answer comes.
+    ;; The live node shows the stream (FAKE_AGENT_DELAY=2: about 2.5 s),
+    ;; then the answer card comes with its footer.
     (0.2 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 1.15 1.6) 0.5))
          ,(lambda () (gif--answer (gif--card "Draft the launch post"))))
     (1.4 ,(lambda () (gif--on-board (gif--frame (take 2 (gif--chain)) 0.6 60)))
@@ -353,7 +361,8 @@ make install
     ;; 5. The chain of 4 cards becomes one stack.
     (0.3 ,(lambda () (gif--on-board (gif--frame (setq gif--ids (gif--chain)) nil 50)))
          ,#'gif--still)
-    (0.5 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 0.3 0.5) 0.7
+    ;; Low on the card: its action bar covers the top of a small card.
+    (0.5 ,(lambda () (gif--glide (gif--node-xy (gif--card "Draft the launch post") 0.3 0.85) 0.7
                                  "sleep" "0.3" "click" "1")))
     (0.6 ,(lambda () (gif--xdo "key" "K"))
          ,(lambda () (gif--on-board
@@ -405,8 +414,11 @@ and reads the pointer moves and the keys."
 ;; No message in the echo area: the GIF shows the screen only.
 (setq inhibit-message t)
 (setq frame-resize-pixelwise t)
+(toko-demo-frame)
 (set-frame-position nil 0 0)
-(set-frame-size nil (x-display-pixel-width) (x-display-pixel-height) t)
+;; The size is the text area: the border of the clean frame comes around it.
+(let ((border (* 2 (frame-parameter nil 'internal-border-width))))
+  (set-frame-size nil (- (x-display-pixel-width) border) (- (x-display-pixel-height) border) t))
 (gif--play gif--steps)
 
 ;;; gif.el ends here

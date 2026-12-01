@@ -10,14 +10,16 @@ answers come back as cards on the same board. Each send continues the
 conversation of the agent, so the board becomes the map of your work
 with your agents.
 
-![A board with colored cards and tag styles: the action bar of a card, the Send dialog with the model opus, the running agent and its answer card, the thread of the card with a reply and its answer, and the chain of 4 cards collapsed into one stack](docs/toko.gif)
+![A board with colored cards and tag styles: the action bar of a card, the Send dialog with the model opus, the live node with the answer as it comes and two tool lines, the answer card with its cost footer, the thread of the card with a reply and its answer, and the chain of 4 cards collapsed into one stack](docs/toko.gif)
 
 [![CI](https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml/badge.svg)](https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 In the GIF: the pointer goes along the action bar of a card and
 clicks Send, the Send dialog sends the card to claude with the model
-opus, the live node runs and the answer comes back as a linked card.
+opus, the live node shows the answer as it comes, with one line for
+each tool that the agent uses, and the answer comes back as a linked
+card with its model, time, tokens and cost in its footer.
 View thread shows the conversation as a chat: a reply goes to claude
 with `C-c C-c` and its answer comes into the thread. Then `K` collapses
 the chain of 4 cards into one stack with the badge "4 cards".
@@ -28,6 +30,11 @@ the chain of 4 cards into one stack with the badge "4 cards".
   already use (`claude -p`, `pi -p` or another program), with your login
   and your settings, in the project directory that you choose. toko.el
   needs no API key.
+- **Watch the answer come.** The live node of a send shows the answer
+  of claude or pi as it streams, one short line for each tool use
+  ("Read parser.el", "Ran make test") and the time of the run. The
+  answer card shows the model, the duration, the tokens and the cost of
+  the answer in its footer.
 - **Conversations that continue.** A send resumes the session of the
   agent (`--resume` for claude, `--session-id` for pi). Reply on an
   answer card, or read the whole exchange as a chat in the thread view,
@@ -126,17 +133,19 @@ Then `M-x toko`.
 ## First steps
 
 1. `make run` opens a clean Emacs on your data, with the board Inbox
-   (`M-x toko` in your own Emacs). The first run shows the welcome
-   panel. `make demo` opens a demo database in a temporary directory
-   in place of your data.
+   (`M-x toko` in your own Emacs). The frame has no menu bar, tool bar
+   or scroll bars, the title "toko.el" and 85 percent of the screen.
+   The first run shows the welcome panel. `make demo` opens a demo
+   database in a temporary directory in place of your data.
 2. `n` (or a double click on the background) adds a card. `RET` opens
    its editor. `C-c C-c` saves the card.
 3. In any buffer, select a region and press `C-c n` (`make run` binds
    it, see [Capture](#capture)): the region becomes a card on the board
    Inbox.
 4. Select a card and press `a`. The Send dialog shows the agents and
-   their options. `RET` sends. A live node shows the run, then the
-   answer comes as a new card with an arrow from the card.
+   their options. `RET` sends. A live node shows the answer as it
+   comes, then the answer card pops in with an arrow from the card and
+   its cost in its footer.
 5. Reply in the action bar of the answer adds a follow-up card. `a` on
    it continues the same conversation.
 6. `DEL` archives the selected cards. Undo in the toast (or `C-/`)
@@ -170,6 +179,33 @@ one transaction (`toko-save-delay`): text, title, position, size,
 color, edges, groups, appearance and background. The view is saved
 when you change the board, when you kill its buffer and when Emacs
 exits.
+
+A board looks like an app, not like an Emacs buffer. It has no mode
+line, no fringes and no scroll bars: the title pill gives the name of
+the board and its number of cards. The other buffers of toko (thread,
+library, history, queue) keep their mode line. When the frame has an
+internal border (the frame of `make run` and `make demo` has 12
+pixels), the border gets the background color of the board, also
+after a change of the board look.
+
+A confirmation of an action shows as a toast at the bottom of the
+board: "Copied the text of ...", "Card restored", "New boards get
+this look", and the others. When no window shows the board (for
+example after a capture from another buffer), the echo area shows it.
+Errors stay in the echo area.
+
+The text of the cards uses the face `toko-card`. It inherits from
+`variable-pitch`: customize `toko-card` (`M-x customize-face`) for
+another family or height. Code on the cards stays monospace. In the
+clean Emacs of `make run` and `make demo`, when `variable-pitch` has
+no installed family, it gets the first installed family of "Inter",
+"Noto Sans", "Cantarell" and "DejaVu Sans". Your own Emacs
+configuration does not change.
+
+A board that you made with an older version of toko.el fits its cards
+to the new font once, at its first open. A card that had the height of
+its text gets the height of its text in the new font. A card that you
+resized keeps its height. This fit is not an undo step.
 
 - `n` (or a double click on the background) adds a new card.
 - `RET` opens the editor of the card. A save of the editor saves the
@@ -292,8 +328,8 @@ A board does not fill up: archive the cards that you do not need now.
   hides them. Each board keeps this choice. The tip of the button
   gives the number of archived cards.
 - On an archived card, `U` (or Restore in its action bar, the More
-  panel and the context menu) brings it back. `DEL` does nothing on
-  it.
+  panel and the context menu) brings it back. `DEL` on it shows the
+  toast "This card is archived" with the button Restore.
 - `M-x toko-archive-done` (Archive done cards in the context menu of
   the background) archives the cards of the board with the tag done,
   as one undo step.
@@ -541,23 +577,38 @@ continues the conversation of the agent, as the direct agents of the
 Toko app.
 
 1. A live node of rary shows the run next to the card, with a `flow`
-   edge. Its title starts with the state: `[running] claude`. It shows
-   the command, the directory, "New conversation" or "Continues
-   conversation SESSION", "Waiting for the answer..." and the error
-   output of the program as it comes. The JSON output of claude and pi
-   never shows.
+   edge. Its title is the agent and the model, after the state and the
+   time of the run: `[running 0:42] claude · opus` (`Default model`
+   when the send has no model). The time changes each second while a
+   window shows the board, and a soft ring pulses on the node. The node
+   shows the answer as it comes (claude and pi stream it), and one dim
+   line for each tool that the agent uses: `› Read toko-agent.el`,
+   `› Ran make test`, `› Edited README.md`. The command line, the
+   error output and the JSON output never show in the node: Show
+   details (action bar or context menu of the node) opens a buffer with
+   the command, the directory, the conversation, the status, the error
+   output and the output of the agent.
 2. At the end of a good run, the answer becomes a new card "Answer:
    TITLE" (Markdown, `toko-agent-answer-format`), at the place of the
    live node, with an edge from the question card. The label of the
-   edge is the agent name. The live node goes.
+   edge is the agent name. The live node fades out, the card pops in
+   and its edge draws itself from the question. The footer of the card
+   gives the model, the duration, the tokens and the cost of the answer
+   (see [Statistics of an answer](#statistics-of-an-answer)). When a
+   window shows the board, a toast says "claude answered" with the
+   action Show, which selects the answer card and shows it. Else the
+   message `AGENT answered "TITLE" on board BOARD` shows.
 3. When the program fails (an exit code that is not 0, or an error
-   result in its output), the live node stays. Its title shows the
-   failure, and it shows the error. Run again (context menu or action
-   bar) runs the agent again with the same options. Stop the agent
-   (context menu) stops a run. A delete of the live node stops the run
-   too.
+   result in its output), the live node stays, with a red tint. Its
+   title is "claude could not answer", and its text is one sentence: the
+   error of the agent, or the exit code and the last line of the error
+   output. Run again (action bar or context menu) runs the agent again
+   with the same options, and Show details shows what happened. A
+   toast "claude could not answer" with the action Details shows on a
+   visible board. Stop the agent (context menu) stops a run. A delete of
+   the live node stops the run too.
 
-![A failed run keeps its live node](docs/agent-failed.png)
+![A failed run keeps its live node: the title "claude could not answer", one sentence with the error, a red tint, and the toast with Details](docs/agent-failed.png)
 
 ### Send dialog
 
@@ -699,7 +750,7 @@ The command line of a run:
 
 | Kind | Arguments after the program |
 |------|-----------------------------|
-| `claude` | `-p --output-format json [--resume SESSION [--fork-session]] [--model MODEL] ARGS...` |
+| `claude` | `-p --output-format stream-json --verbose --include-partial-messages [--resume SESSION [--fork-session]] [--model MODEL] ARGS...` |
 | `pi` | `-p --mode json [--session-id SESSION \| --fork SESSION] [--model MODEL] ARGS...` |
 | `plain` | `ARGS...` (a `plain` agent has no model) |
 
@@ -767,7 +818,8 @@ the presets (the Permissions choice and the Options switches), then the
 extra arguments. They
 come after `--model MODEL` and before the `:args` of the agent:
 
-    claude -p --output-format json --resume SESSION --model opus \
+    claude -p --output-format stream-json --verbose --include-partial-messages \
+      --resume SESSION --model opus \
       --dangerously-skip-permissions --add-dir ../shared --verbose
 
 Here `--verbose` is in the `:args` of the agent.
@@ -873,9 +925,8 @@ prompts at the same time in one session. A send to an agent that runs
 goes to the queue of the agent.
 
 - The card shows a live node at once, with a `flow` edge, as a running
-  send. Its title is `[queued N] AGENT: TITLE` (N is the place in the
-  queue, TITLE the card title cut at 40 characters)
-  and its text is "Waiting for AGENT:", then "N sends before this
+  send. Its title is `[queued N] AGENT · MODEL` (N is the place in the
+  queue) and its text is "Waiting for AGENT:", then "N sends before this
   one."
 - When the run before it ends (answer, failure or stop), the next send
   of the queue starts, in order. A failure does not stop the queue.
@@ -962,8 +1013,10 @@ queue) and the arguments of the Options and Extra arguments. The list shows the 
 
 ### Notifications
 
-When an answer comes, the message `AGENT answered "TITLE" on board
-BOARD` shows. A desktop notification (D-Bus) can also show, with the
+When an answer comes and a window shows its board, a toast "AGENT
+answered" with the action Show shows on the board (see
+[Agents](#agents)). When no window shows the board, the message
+`AGENT answered "TITLE" on board BOARD` shows. A desktop notification (D-Bus) can also show, with the
 title "AGENT answered" or "AGENT failed", the title of the question card
 and the action Show. Show opens the board and selects the answer card
 (or the question card of a failure). A stop is not a failure.
@@ -974,6 +1027,21 @@ and the action Show. Show opens the board and selects the answer card
 
 Without D-Bus, or when the notification fails, a message shows in its
 place. A notification error never stops a run.
+
+### Statistics of an answer
+
+toko keeps the statistics of each answer: the model, the duration, the
+input, output and cache tokens, and the cost in USD, when the agent
+gives them (claude gives all of them; pi gives the tokens and the cost,
+and toko measures the duration). They are in the column `stats` of the
+table `threads` (a JSON object). The answer card shows them in its
+footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
+
+| Function | Value |
+|----------|-------|
+| `(toko-agent-answer-stats CARD)` | A plist `(:model :duration-ms :input-tokens :output-tokens :cache-tokens :cost-usd)` of the answer CARD, or nil. A key without a value is not there. |
+| `(toko-agent-card-footer CARD)` | The footer of the node of CARD: the label of its statistics, or nil. |
+| `(toko-agent-stats-label STATS)` | A short text, for example `opus · 38 s · 12k tokens · $0.04`. The tokens are the input and the output tokens. A cost under one cent is `<$0.01`. |
 
 ### Safety rules
 
@@ -1014,6 +1082,7 @@ place. A notification error never stops a run.
 | `toko-agent-reply` | action bar and context menu of an answer | Add a reply card under the answer. |
 | `toko-agent-clear-context` | context menu of the background | Start a new conversation at the next send. |
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
+| `toko-agent-show-details` | action bar and context menu of a live node of a run | Show the command, the directory, the conversation, the status, the error output and the output of the run. |
 | `toko-agent-stop` | context menu of a running run | Stop the run. |
 | `toko-send-later` | `A`, context menu of a card | Show the Send dialog of the selected card with the field Send at. |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
@@ -1028,7 +1097,7 @@ These functions give a dialog all the data of a send:
 | `(toko-agent-send NODE AGENT &key model context clear when)` | The one entry point of a send. `context` is `card`, `exchange` or `chain`; `when` is nil (now) or a float time. The Send dialog, `C-u a`, `A` and Run again call it. |
 | `(toko-agent-send-options NODE)` | A plist: `:card`, `:board-directory`, `:agents` (name, kind, program found, directory, models, session, state `idle`, `running` or `(queued N)`, source `custom` or `table`), `:contexts` (for each context: available, cards, characters, tokens, the first 6 lines of the prompt) and `:defaults`. |
 | `(toko-agent-send-defaults CARD)` | The remembered choices of a send of CARD. |
-| `(toko-agent-describe-command AGENT MODEL CONTEXT CLEAR &optional CARD)` | The command line as a string, for example `claude -p --output-format json --resume c3039ab9 --model opus`. |
+| `(toko-agent-describe-command AGENT MODEL CONTEXT CLEAR &optional CARD)` | The command line as a string, for example `claude -p --output-format stream-json --verbose --include-partial-messages --resume c3039ab9 --model opus`. |
 | `(toko-agent-list)` | The agents: `toko-agents`, then the agents of the table. |
 | `(toko-send-dialog NODE &optional LATER)` | Show the Send dialog of NODE. With LATER, the time is Pick a time... and the field Send at has the focus. |
 
@@ -1377,9 +1446,8 @@ A second import of the same file makes no duplicates:
 - With 3 agents, Custom model, Send at and Skip all at the same time,
   the Send dialog is 46 px taller than a 1920x1080 screen: its rows
   scroll (the line of the Skip all caution).
-- The title of a live node is the name of its buffer, "AGENT: TITLE"
-  (the card title cut at 40 characters). A second send of the same card
-  to the same agent shows `AGENT: TITLE<2>`.
+- A live node wraps a long line at a column, not at a word: a wrapped
+  row can start with a space.
 - The Time column of `toko-runs` changes at each start, end or `g`, not
   each second.
 - The history keeps the last 50 texts of a card. When it is full, the
@@ -1427,7 +1495,7 @@ From the checkout, after `scripts/install.sh`:
 | `make demo` | Opens a clean Emacs with a demo database in a new temporary directory: two boards, cards with tags, a card on both boards, a group, an image in a card and an answer card. Your data does not change. Select a card and press `a` to send it to the demo agent (a small script). |
 | `make check` | Compiles with warnings as errors, runs the ERT tests and looks for the em dash character. The tests run in batch: they need no display. Each test uses a new temporary database. |
 | `make test` | Runs the ERT tests only. |
-| `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. `SHOTS_EL=scripts/docs-shots.el make shots` writes all the screenshots of this file in `out/`, with the fake agent (crop the dialogs, the panels and `board-look.png` before they go to `docs/`, see the commentary of the script). |
+| `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. `SHOTS_EL=scripts/docs-shots.el make shots` writes all the screenshots of this file in `out/`, cropped and ready for `docs/`, with the fake agent. |
 | `make gif` | Records the GIF of the README on a private X server and copies it to `docs/toko.gif`. The run uses a temporary home directory and the fake agent `scripts/fake-agent.sh` as claude and pi. It needs Xvfb, xdotool and ffmpeg. |
 
 `make` reads the paths of Emacs and rary in `config.mk` (written by
