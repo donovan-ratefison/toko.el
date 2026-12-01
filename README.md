@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" alt="The toko.el logo: the three hearth stones of Toko" width="180">
+</p>
+
 # toko.el
 
 A prompt board for coding agents, in Emacs. You write prompts as cards,
