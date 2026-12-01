@@ -5,6 +5,91 @@ All notable changes to toko.el are in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- The Toko look: the default look of a board, with the colors of the
+  Toko app (the paper canvas, white cards and panels, zinc borders and
+  text) and the stones of the logo for the arrows, the selection and
+  the primary buttons. It is light or dark as the Emacs theme. The
+  frame of `make run` and `make demo` has the same colors.
+- The command palette (`C-k`, or Command palette... in the context menu
+  of the background): a search field over the actions with their keys,
+  the agents ("Send to claude"), the boards and the cards (the full
+  text search). `RET` or a click runs a row.
+- The tag panel: a click on a tag of the tag list opens a panel next to
+  a card of the tag, with color swatches, the presets, each style slot,
+  Halo, Favorite, Move up, Move down, Show cards in the library, Rename
+  and Delete. Each change shows at once on the cards of all open
+  boards.
+- Tidy chain (`y`, or the context menu of a card of a chain) puts a
+  chain in the column layout of the answers, with a short glide, as
+  one undo step. A collapsed stack stays collapsed.
+- The Library button in the toolbar of a board, and Library... in the
+  context menu of the background.
+
+### Changed
+
+- The thread is a chat: the Markdown and the Org of the messages show
+  formatted without their markup, in the font of the cards. Code blocks
+  are monospace on a tint, with the colors of their language. Each
+  message has a heading line with the author, the time and the
+  statistics of an answer. An answer is a white card with a rule in the
+  color of its agent. The header line is flat, with text actions, and
+  the thread has no mode line. The reply buffer opens at the bottom of
+  the thread, with Cancel and Send.
+- The Send dialog is short: the agent, the model and Send, with the
+  context and its size in the footer. More options shows all the
+  choices (presets, extra arguments, time, context, preview, command
+  line), and Fewer options hides them. The next dialog of the Emacs
+  session opens the same way. Send later and a field with a problem
+  show the long dialog.
+- The library is a panel on the board: a search field (the search runs
+  at each key), the switch Show archived cards, the tag filter as
+  chips, and rows with the title, the tags, an excerpt with the match
+  and the date. A click or `RET` puts the card on the board. History,
+  Edit and Archive (Restore) act on the selected row.
+- The tag list (`#`) is a panel on the board: one row per tag with its
+  color, its style and its number of cards, and a filter field with
+  more than 8 tags.
+- The answers of a conversation make a column: the first answer goes
+  at the right of its question, at the same top. A reply goes under its
+  answer, and the next answer under the reply. A node in the way
+  pushes the new card down, never to the side.
+- The look panel has the appearances Toko (the default, it replaces
+  Auto), Emacs theme (the colors of your Emacs theme), Light and Dark.
+- `M-x toko-tag-rename` and `M-x toko-tag-delete` complete the tag
+  names. The question of a delete says "1 card", not "1 cards".
+- `RARY_REF` is rary 2024039: the panel chips with a color and the
+  search field of a list.
+
+### Fixed
+
+- The buttons of the tag list did nothing on a click: the echo area
+  said "<header-line> <mouse-2> is undefined".
+- At the open of the tag list, each button said "No tag here".
+- A color name could not be typed in the color question of a tag: the
+  question refused each name. The tag panel has color swatches.
+- Delete of a tag after a click opened a modal dialog box. The tag
+  panel now asks in the panel.
+- Cards (show the cards of a tag) put library rows into the tag list
+  and failed with "Args out of range".
+- Restore in the library brings back a card that you archived just
+  after you put it on a board: the placement goes to the database
+  before the archive.
+
+### Removed
+
+- The buffer `*toko library*` (`toko-library-mode`, a tabulated list in
+  a side window), its keys and the option `toko-library-width`.
+- The tabulated tag list (`toko-tags-mode`), its header line buttons
+  and the preview window, with the commands that read the tag at
+  point (`toko-tags-move-up`, `toko-tags-move-down`,
+  `toko-tags-preset`, `toko-tags-slot`, `toko-tags-color`,
+  `toko-tags-favorite`, `toko-tags-quit`).
+- The face `toko-thread-bar`.
+
 ## [0.1.0] - 2026-11-30
 
 The first release: Toko in Emacs, on rary boards.

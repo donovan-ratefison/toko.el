@@ -50,6 +50,12 @@ the chain of 4 cards into one stack with the badge "4 cards".
   a full text search and a history. You capture a region from any
   buffer, fold a finished conversation into a stack, and archive what
   you do not need. The data is in one SQLite file.
+- **Tags that you can see.** Each tag has a color and a style (the 10
+  presets of Toko). The tag panel opens next to a card of the tag, and
+  the card shows each change at once.
+- **One key for all.** `C-k` shows the command palette: type a few
+  letters to run an action, send to an agent, open a board or find a
+  card.
 
 toko.el is a client of [rary](https://github.com/donovan-ratefison/rary),
 a node canvas for Emacs. The boards, the card editor, the images in
@@ -63,6 +69,7 @@ Emacs 32 with the canvas image type: the install script builds one.
 - [First steps](#first-steps)
 - [Help and the first run](#help-and-the-first-run)
 - [Boards](#boards)
+- [Command palette](#command-palette)
 - [Archive](#archive)
 - [Board look](#board-look)
 - [Copy text and Copy image](#copy-text-and-copy-image)
@@ -150,7 +157,9 @@ Then `M-x toko`.
    it continues the same conversation.
 6. `DEL` archives the selected cards. Undo in the toast (or `C-/`)
    brings them back.
-7. `s` shows the library: type to search all cards. `?` shows the help.
+7. `s` or `/` shows the library panel: type to search all cards, then
+   `RET` puts the first match on the board. `C-k` shows the command
+   palette. `?` shows the help.
 
 ## Help and the first run
 
@@ -182,11 +191,11 @@ exits.
 
 A board looks like an app, not like an Emacs buffer. It has no mode
 line, no fringes and no scroll bars: the title pill gives the name of
-the board and its number of cards. The other buffers of toko (thread,
-library, history, queue) keep their mode line. When the frame has an
-internal border (the frame of `make run` and `make demo` has 12
-pixels), the border gets the background color of the board, also
-after a change of the board look.
+the board and its number of cards. The thread buffer has no mode line
+either. The history and the queue buffers keep their mode line. When
+the frame has an internal border (the frame of `make run` and
+`make demo` has 12 pixels), the border gets the background color of
+the board, also after a change of the board look.
 
 A confirmation of an action shows as a toast at the bottom of the
 board: "Copied the text of ...", "Card restored", "New boards get
@@ -243,10 +252,11 @@ minibuffer.
 |---|---|---|
 | `b` | `toko-boards-panel` | Show the boards panel: open, rename or make a board. |
 | `?` | `toko-help` | Show the welcome panel and the first keys. |
-| `s`, `/` | `toko-library` | Show the library. |
+| `s`, `/` | `toko-library` | Show the library panel on the board: search all cards and put one on the board (see [Library](#library)). |
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
-| `#` | `toko-tags` | Show the tag list: order, color, style and favorite (see [Tag styles](#tag-styles)). |
+| `#` | `toko-tags` | Show the tag list: order, color, style and favorite of each tag (see [Tag styles](#tag-styles)). |
+| `C-k` | `toko-palette` | Show the command palette: search the actions, the agents, the boards and the cards (see [Command palette](#command-palette)). |
 | `a` | `toko-send-to-agent` | Show the Send dialog of the selected card, or of the selected cards (see [Send dialog](#send-dialog) and [Several cards](#several-cards)). |
 | `C-u a` | `toko-send-now` | Send the selected card at once with the last choices, without the dialog. |
 | `A` | `toko-send-later` | Send the selected card to an agent at a later time. |
@@ -256,6 +266,7 @@ minibuffer.
 | `v` | `toko-thread` | Show the thread of the selected card as a chat (see [Threads](#threads)). |
 | `V` | `toko-threads` | Show the list of the threads. |
 | `K` | `toko-stack-collapse` | Collapse the chain of the selected card into a stack, or expand the selected stack (see [Stacks](#stacks)). |
+| `y` | `toko-tidy-chain` | Put the chain of the selected card in the column layout of the answers (see [Tidy a chain](#tidy-a-chain)). |
 | `B` | `toko-look` | Show the look panel of the board: appearance, background color and pattern (see [Board look](#board-look)). |
 | `w` | `toko-copy-text` | Put the text of the selected card (title, empty line, body) in the kill ring and on the clipboard. |
 | `W` | `toko-copy-image` | Put an image of the selected card on the clipboard, as image data (see [Copy text and Copy image](#copy-text-and-copy-image)). |
@@ -306,10 +317,46 @@ An image node has Copy image after View in its action bar.
 The context menu of a card adds Send to agent..., Send with the last
 choices, Tags..., History, Copy text, Copy image (when the card has an
 image) and Archive (Restore on an archived card). Its Delete item is
-Remove from board.... A card of a thread also has View thread. The
-context menu of the background starts with Board look..., and has
-Tags..., Legend... (the legend panel), Show (or Hide) archived cards
-and Archive done cards.
+Remove from board.... A card of a thread also has View thread. A card
+with an arrow to another card also has Collapse chain and Tidy chain.
+The context menu of the background starts with Board look..., and has
+Tags..., Legend... (the legend panel), Library..., Command
+palette..., Show (or Hide) archived cards and Archive done cards.
+
+## Command palette
+
+`C-k` on a board (or Command palette... in the context menu of the
+board background) shows a panel with a search field. The rows come in
+groups, in this order:
+
+1. Actions: the commands of the board, for example New card, Send to
+   agent..., Tags: colors and styles, Library, Board look, Archive.
+   The badge is the key of the command on the board.
+2. Agents: "Send to claude" sends the selected cards to that agent at
+   once, with its default model. Without a selected card, the row is
+   off.
+3. Boards: open the board. The detail gives its number of cards, and
+   the board that shows has the badge Open.
+4. Cards: the cards that match the text, with the full text search of
+   the library (8 cards at most). The detail is an excerpt of the
+   match. `RET` on a card selects it when it is on this board ("On this
+   board"), else puts it at the center of the board.
+
+![The command palette with a search: actions with their keys, a board and cards with an excerpt](docs/palette.png)
+
+Each word that you type must start a word of the row (for example "tag
+col" finds "Tags: colors and styles"). The case does not matter. With
+an empty field, the palette shows the actions, the agents and the
+boards.
+
+| Key or mouse | Action |
+|---|---|
+| Typing | Filter the rows. |
+| `<up>`, `<down>` | Select a row while you type. |
+| `RET`, a click on a row | Run the row. |
+| `<escape>`, `C-g` | Close the panel. |
+
+With 500 cards, a key in the field takes about 1 to 3 ms.
 
 ## Archive
 
@@ -337,9 +384,9 @@ A board does not fill up: archive the cards that you do not need now.
   only archived cards says "All cards are archived" with the key `H`.
 - `S-<delete>` (Remove from board...) removes the node and its
   placement after a question. The card stays in the library.
-- The library (`a`) archives a card or brings it back: the open
-  boards hide or show its node at its place. A card that you place
-  from the library comes back from the archive.
+- Archive in the library panel archives the selected card, or Restore
+  brings it back: the open boards hide or show its node at its place.
+  A card that you place from the library comes back from the archive.
 - An archived card without a placement on the board (an archive of an
   older version) stays off the board.
 
@@ -351,11 +398,25 @@ Each board has its own look: an appearance, a background color and a
 pattern. toko saves the look with the board, and the board gets it
 again at the next open.
 
+The default look is the Toko look: the colors of the Toko app. The
+canvas is the paper of the app, the cards and the panels are white,
+the borders and the text are the zinc grays of the app, and the arrows,
+the selection and the primary buttons have the colors of the stones of
+the logo. The Toko look follows the Emacs theme: on a light theme it
+is light, on a dark theme it is dark. The canvas, the cards, the
+panels, the toasts and the title pill all use it. In the clean Emacs of
+`make run` and `make demo`, the frame (its border, the echo area, the
+window borders) has the same colors, so the whole frame is one
+surface. The colors are in `toko-look-colors`.
+
 `B`, the palette button of the toolbar, Board look... at the top of the
 context menu of the background, or Look... in the boards panel shows
 the look panel of the board:
 
-- Appearance: Auto (the look of the Emacs theme), Light or Dark.
+- Appearance: Toko (the default, light or dark as the Emacs theme),
+  Emacs theme (the colors of the faces of your Emacs theme, with a blue
+  accent when the theme gives a gray one), Light or Dark (the neutral
+  palettes of rary).
 - Background: Default (the color of the theme), Paper, Slate, Sage,
   Lavender, Rose, or Custom... (it shows the field Custom color and
   starts its edit). The text is a hex color such as `#e8e4da`: the
@@ -400,24 +461,45 @@ itself. On another display, toko uses `wl-copy` (Wayland) or `xclip`
 
 ## Library
 
-`s` or `/` on a board (or `M-x toko-library`) shows the buffer
-`*toko library*` in a side window at the right. It shows all cards
-that are not archived, the last updated first.
+`s` or `/` on a board, the Library button of the toolbar (the list
+icon), Library... in the context menu of the background, or
+`M-x toko-library` shows the library panel on the board. It shows all
+cards that are not archived, the last updated first.
 
-![The library with a search](docs/library.png)
+![The library panel with a search: the field, the switch Show archived cards, and the matches with their tags, an excerpt and the date](docs/library.png)
 
-| Key | Action |
+- The search field has the focus: type to search. The rows change at
+  each key. Each word finds the words that start with it, in the
+  title, the text and the tags.
+- A row shows the title of the card. Under it, the tags (`#prompt
+  #code`), then an excerpt: the part of the text with the match, else
+  the start of the text, on one line. The badge at the right is the
+  date of the last change: the hour today, else the day, else the date.
+- A card that a stack hides has "In stack BOARD" first. An archived
+  card has the archive icon and "Archived" first.
+- The section label gives the count: "8 cards · Last updated first", or
+  "2 matches" during a search. A search with no match says so.
+- Show archived cards: a switch that adds the archived cards.
+- The tag filter (Show cards in the library, in the tag panel) shows as
+  chips under the switch: `#tag` and All tags. All tags removes the
+  filter.
+
+| Key or mouse | Action |
 |---|---|
-| `s`, `/` | Search. The list changes at each key. Each word finds the words that start with it, in the title, the text and the tags. The Match column shows the matches. |
-| `t` | Show only the cards with one tag. An empty tag shows all cards. |
-| `c` | Clear the search and the tag. |
-| `RET` | Put the card at the center of the current board, or show it when it is there. |
-| `o` | Open the editor of the card (put it on the board first when it is not there). |
-| `a` | Archive the card, or bring it back. |
-| `A` | Show or hide the archived cards. |
-| `h` | Show the versions of the card at point (see [History](#history)). |
-| `g` | Read the cards again. |
-| `S` | Sort by the column at point (a key of `tabulated-list-mode`). |
+| Typing, a click on the field | Search. `RET` in the field ends the search and puts the selected card on the board. |
+| `TAB`, `S-TAB` | Go to the next or the previous part. |
+| `<up>`, `<down>`, `1` to `9` | Select a row (the focus is on the list). |
+| A click on a row, `RET` on the list, Place | Put the card at the center of the board, or show it there when the board has it (the button says Show). A card that a stack hides shows on the board of the stack: the board centers on the stack and the editor of the card opens. |
+| History | Show the versions of the selected card (see [History](#history)). |
+| Edit | Open the editor of the selected card (put it on the board first when it is not there). |
+| Archive, Restore | Archive the selected card, or bring it back. The panel stays. |
+| `<escape>`, `C-g`, a click out of the panel | Close the panel. |
+
+The panel stays fast with many cards: with 500 cards a search updates
+the rows in about 20 ms.
+
+`M-x toko-library-filter-tag` shows the panel with the cards of one
+tag. From Lisp, `(toko-library-search TEXT)` shows it with a search.
 
 ## Tags
 
@@ -445,7 +527,7 @@ A tag can change how its cards look on the boards, as in Toko: its
 shape, its outline, a glow, a mark, a texture and its presence. All
 open boards show a change at once.
 
-![The tag list with the style preview under it, and a board with styled cards](docs/tag-styles.png)
+![A board with styled cards and the tag panel of the tag urgent next to its card](docs/tag-styles.png)
 
 | Slot | Values |
 |---|---|
@@ -467,24 +549,46 @@ its icon come from one tag. A faded card has no halo. A style has one
 color on the board: the color of the tag of the silhouette, else of the
 outline, else of the mark, else of the first tag that fills a slot.
 
-The tag list (`#` on a board, `M-x toko-tags`, or Tags... in the
-context menu of the board background) has one row per tag: the
-favorite mark `*`, the name, the color, the style (a preset name, the
-slots, or None) and the number of cards. A small board under the list
-shows the style of the tag at point on a sample card. Each key also has
-a button in the header line.
+The tag list (`#` on a board, `M-x toko-tags`, Tags... in the context
+menu of the board background, or Tag list... in the legend) is a panel
+on the board. It has one row per tag, in the order: a dot of the tag
+color, `#name`, the style (a preset name such as Ticket, the slots, or
+No style) and a badge with the number of cards ("Favorite · 3 cards"
+for a favorite tag). With more than 8 tags, a filter field comes
+first: type to show only the tags whose name contains the text. The
+arrow keys move in the list while you type. Outside a board,
+`M-x toko-tags` shows the tag list on a board that a window shows, else
+on the last board.
 
-| Key | Action |
+![The tag list: a row per tag with its color, its style and its number of cards](docs/tag-list.png)
+
+A click on a tag, or `RET` (Edit) on the selected tag, opens the tag
+panel. The tag panel is next to the first card of the board with the
+tag, without a dimmed board, so you see each change on the real card at
+once (all open boards change too). When no card of the board has the
+tag, the panel is at the center, and its subtitle gives the style. The
+subtitle also gives the number of cards and the place of the tag in the
+order.
+
+![The tag panel of one tag next to its card: the color swatches, the presets and the slots of the style](docs/tag-panel.png)
+
+| Part | Action |
 |---|---|
-| `M-<up>`, `M-<down>` | Move the tag up or down in the order. |
-| `p` | Apply a preset, or None. |
-| `s` | Change one slot of the style. |
-| `c` | Set the color. |
-| `f` | Favorite on or off. Favorites come first in the tag completion. |
-| `RET` | Show the cards of the tag in the library. |
-| `r` | Rename the tag on all cards. A name that exists is refused. |
-| `D` | Remove the tag from all cards (it asks first, with the number of cards). |
-| `g`, `q` | Refresh, close. |
+| Color | A row of color swatches: the 8 colors of Toko, or None. The section label names the color. |
+| Preset | The 10 presets of Toko, or None (no style). A change of one slot makes a custom style: no preset is selected. |
+| Silhouette, Outline, Mark, Mark icon, Surface, Presence | One segmented control per slot, with None. Mark icon shows when the tag has a mark. A new mark gets the icon check. |
+| Halo | A switch: a soft glow around the card. |
+| Favorite | A switch: favorite tags come first in the tag completion. |
+| Order and cards | Move up and Move down change the order (the upper tag wins a slot). Show cards in the library shows the library panel with the tag filter. A click runs the row. With the keys, the arrows select a row, the primary button takes its name, and `RET` runs it. |
+| Rename... | A name field. A name that exists, or a name with other characters than letters, digits and `_@#%-`, shows its error under the field. Rename changes the tag on all cards in one transaction. |
+| Delete... | The panel asks first: "Remove #name from N cards?". Delete removes the tag from all cards and shows the tag list. |
+| Back | Show the tag list, with the same tag selected. |
+| Done, `<escape>` | Close the panel. |
+
+`TAB` and `S-TAB` move between the parts, `<left>` and `<right>`
+select in a segmented control, `SPC` turns a switch. The commands
+`toko-tag-rename` and `toko-tag-delete` also work from `M-x`, with
+completion of the tag names.
 
 The legend of a board (the tags button at the top right of the board,
 or Legend... in the context menu of the background) is a panel. It
@@ -590,9 +694,10 @@ Toko app.
    output and the output of the agent.
 2. At the end of a good run, the answer becomes a new card "Answer:
    TITLE" (Markdown, `toko-agent-answer-format`), at the place of the
-   live node, with an edge from the question card. The label of the
-   edge is the agent name. The live node fades out, the card pops in
-   and its edge draws itself from the question. The footer of the card
+   live node, with an edge from the question card. The answers of a
+   conversation make a column (see [Tidy a chain](#tidy-a-chain)).
+   The label of the edge is the agent name. The live node fades out,
+   the card pops in and its edge draws itself from the question. The footer of the card
    gives the model, the duration, the tokens and the cost of the answer
    (see [Statistics of an answer](#statistics-of-an-answer)). When a
    window shows the board, a toast says "claude answered" with the
@@ -612,12 +717,27 @@ Toko app.
 
 ### Send dialog
 
-`a` shows the Send dialog on the board, with all the choices of a send
-in view. It starts with the last choices (see
+`a` shows the Send dialog on the board. It is short: the agent, the
+model and Send. Its bottom left gives the context and its size, for
+example "This card · ~45 tokens". It starts with the last choices (see
 [Remembered choices](#remembered-choices)), so `a` then `RET` sends at
 once. `C-u a` sends at once with the same choices, without the dialog.
 
-![The Send dialog of one card: the agents, the models, the options with the permissions, the extra arguments and the time, the context with the prompt and the command line](docs/send-options.png)
+![The short Send dialog: the agents, the models, the context in the footer, and the buttons More options, Cancel and Send](docs/send-short.png)
+
+More options shows the same dialog with all the choices of a send:
+the options, the time and the context, with the preview of the prompt
+and the command line. Fewer options hides them again. The next dialog
+of the Emacs session opens the way that you left it. The hidden
+choices keep their values: a time that you set in More options still
+counts in the short dialog (the button says Schedule and the bottom
+left gives the time). Send later (`A`) and a field with a problem
+(Extra arguments, Send at) show the long dialog.
+
+![The Send dialog with More options: the agents, the models, the options with the permissions, the extra arguments and the time, the context with the prompt and the command line](docs/send-options.png)
+
+The parts of the dialog (Options and Context are the parts of More
+options):
 
 | Part | What it shows |
 |---|---|
@@ -637,6 +757,7 @@ names them.
 | `<left>`, `<right>` | Select the previous or the next model, permission, time or context. |
 | `RET`, a printing character or a click on a field | Edit the field (see below). |
 | `SPC` | Turn the focused switch (a preset, or Clear context first) on or off. |
+| More options, Fewer options | Show or hide the options, the time and the context. |
 | Click | Select a row, a segment or the switch. |
 | `RET`, Send (or Schedule), a double click on an agent | Send. |
 | `<escape>`, `C-g`, Cancel, a click out of the dialog | Close the dialog. Nothing is sent. |
@@ -696,7 +817,9 @@ selected groups and live nodes do not count: only the cards go. One
 selected card sends as before. The cards come in reading order: top to
 bottom, then left to right.
 
-The row Cards has two choices:
+The row Cards is in More options. The short dialog gives the choice in
+its footer, for example "3 cards in one prompt · ~115 tokens". The row
+Cards has two choices:
 
 - Together (the default): one send. The prompt has the cards in
   reading order, each under the heading `## Question` (or
@@ -911,12 +1034,34 @@ the agent of `toko-agents` wins.
 ### Reply
 
 Reply on an answer card (its action bar, or its context menu) adds a
-new empty card under the answer, with an edge from the answer and the
-tag `reply`, and opens its editor. Write the follow-up, then `a` on the
+new empty card under the answer, in the column of the answers, with an
+edge from the answer and the tag `reply`, and opens its editor. Write the follow-up, then `a` on the
 new card sends it in the conversation of the answer, also when the
 agent has moved to another session.
 
 ![A reply continues the conversation of its answer](docs/agent-reply.png)
+
+### Tidy a chain
+
+The answers of a conversation make a column at the right of the first
+question:
+
+- The first answer (and its live node before it) goes at the right of
+  its question, at the same top, 120 units away.
+- A reply goes under its answer, 60 units away. The answer of the
+  reply goes under the reply, in the same column. A second send of the
+  same question goes under the first answer.
+- A node in the way pushes the new card down, never to the side: the
+  column stays straight and no card covers another.
+
+Tidy chain puts a whole chain in this layout: `y` on a card, or Tidy
+chain in the context menu of a card with an arrow to another card.
+The chain is the cards that arrows reach from the card (the same
+chain as Collapse chain). Its first card stays in place. The other
+cards glide to the column in chain order. The change is one undo step
+(`C-/`). A stack stays collapsed: Tidy chain does not move its cards.
+
+![Tidy chain: the question at the left, the answer at its right, the reply under the answer](docs/tidy-chain.png)
 
 ### Queue
 
@@ -1087,6 +1232,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-send-later` | `A`, context menu of a card | Show the Send dialog of the selected card with the field Send at. |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
 | `toko-runs` | `R`, mode line, context menu of the background | List the running and the queued sends. |
+| `toko-tidy-chain` | `y`, context menu of a card of a chain | Put the chain of the selected card in the column layout of the answers, as one undo step. |
 
 ### For a send dialog (Lisp)
 
@@ -1099,7 +1245,7 @@ These functions give a dialog all the data of a send:
 | `(toko-agent-send-defaults CARD)` | The remembered choices of a send of CARD. |
 | `(toko-agent-describe-command AGENT MODEL CONTEXT CLEAR &optional CARD)` | The command line as a string, for example `claude -p --output-format stream-json --verbose --include-partial-messages --resume c3039ab9 --model opus`. |
 | `(toko-agent-list)` | The agents: `toko-agents`, then the agents of the table. |
-| `(toko-send-dialog NODE &optional LATER)` | Show the Send dialog of NODE. With LATER, the time is Pick a time... and the field Send at has the focus. |
+| `(toko-send-dialog NODE &optional LATER)` | Show the Send dialog of NODE, short or long as the last dialog of the session. With LATER, the dialog is long, the time is Pick a time... and the field Send at has the focus. |
 
 ## Threads
 
@@ -1110,16 +1256,28 @@ card, then follows the newest follow-up at each step. So a thread that
 you open on a question also shows its answer and the replies after it.
 A thread has one buffer: open it again and you get the same buffer.
 
-![A thread with a reply buffer at the bottom](docs/thread.png)
+![A thread as a chat: a question and an answer with a heading, a list, inline code and a code block](docs/thread.png)
 
 - Each card is one message. Its heading line has "You" or the agent
-  name, the date and time, and on an answer the start of the session.
+  name (in the color of the agent), the time (with the date when it is
+  not today), and on an answer its statistics
+  ("opus · 38 s · 12k tokens · $0.04") and the start of the session.
   A title shows in bold, except the default "Answer: ..." title of an
   answer.
-- The bodies show with the faces of `org-mode`, or of `markdown-mode`
-  when it is installed (else as plain text). Long lines wrap.
-- An answer has a bar at the left and a light background (the faces
-  `toko-thread-answer` and `toko-thread-bar`).
+- The bodies show formatted, as on the cards: headings, bold, italic,
+  lists, inline code and links show without their Markdown or Org
+  markup. A click on a link opens it. The prose uses the face
+  `toko-card`. A code block stays monospace on a tint, with the colors
+  of its language when Emacs has its major mode (as Org source blocks
+  do), and the name of the language at its top. Long lines wrap.
+- Your messages have a thin gray rule at the left. An answer is a white
+  card with a rule in the color of its agent. The text is a column of
+  96 characters at most, at the center of the window.
+- The header line has the title of the thread, the agent, and the text
+  actions Reply, Fork, Export, Show on board, Edit, Refresh and Close.
+  The window has no mode line.
+- The end of the buffer has the reply line "Reply to AGENT...": a click
+  or `RET` on it writes a reply.
 - A card with more than one follow-up is a fork point: it shows
   "2 branches". Click the button and choose a branch to show it.
 - During a run of the thread, the end of the buffer shows "AGENT is
@@ -1131,17 +1289,19 @@ A thread has one buffer: open it again and you get the same buffer.
 |---|---|---|
 | `RET` | click the heading line, Show on board (header line) | Show the card on its board: reveal and select it. |
 | `n`, `p` | | Go to the next or the previous message. |
-| `r` | Reply | Write a reply to the last answer, then send it. |
+| `r` | Reply (header line), the reply line at the end | Write a reply to the last answer, then send it. |
 | `f` | Fork | Write a new question that forks the thread at the message at point, then send it. |
 | `e` | Export | Export the thread to a Markdown or Org file. `C-u e` puts the text in a new buffer. |
 | `o` | Edit | Open the card at point in the card editor of its board. |
 | `g` | Refresh | Read the thread again. |
-| `q` | Quit | Quit the window. |
+| `q` | Close | Close the window. |
 
 ### Reply and fork
 
-`r` opens the buffer `*toko reply*` below the thread, in the format of
-`toko-default-format`. The first line is the title, the rest is the
+`r` opens the buffer `*toko reply*` at the bottom of the thread window,
+in the format of `toko-default-format`. Its header line separates it
+from the history, with "Reply to AGENT", the hint "The first line is
+the title.", Cancel `C-c C-k` and the primary button Send `C-c C-c`. The first line is the title, the rest is the
 body. `C-c C-c` (or Send in the header line) makes the card as Reply on
 the board does: the tag `reply`, a place under the answer on the board
 of the answer, an edge from the answer. Then it sends the card to the
@@ -1189,7 +1349,9 @@ into one node, and the board gets its room back.
 
 On a card with an arrow to another card, `K`, the action bar button
 Collapse chain (the layers icon) or the context menu item "Collapse
-chain (N cards)" makes a stack. N is the number of cards.
+chain (N cards)" makes a stack. N is the number of cards. The same
+context menu has Tidy chain (`y`): it puts the chain in the column
+layout of the answers (see [Tidy a chain](#tidy-a-chain)).
 
 - The chain is all cards of the board that edges of kind `arrow` or
   `flow` reach from the card, in both directions. A branch that you
@@ -1270,10 +1432,10 @@ a new thread: its card stays out of the stack.
 
 ### Search
 
-The library shows "In stack" and the name of the board at the start of
-the Match column of a hidden card. `RET` on it, and `toko-find`, show
-the board of the stack, center it on the stack, pulse a ring around it
-and open the card in an editor. The stack stays collapsed.
+The library panel shows "In stack BOARD" at the start of the detail of
+a hidden card. Place (`RET` or a click on the row), and `toko-find`,
+show the board of the stack, center it on the stack, pulse a ring
+around it and open the card in an editor. The stack stays collapsed.
 
 A send with the context "Whole chain" follows the thread of the card:
 a stack does not change it.
@@ -1287,8 +1449,9 @@ a stack does not change it.
 
 ## History
 
-`h` on a card (or History in its context menu, or `h` in the library)
-shows the versions of its text in the buffer `*toko history: TITLE*`.
+`h` on a card (or History in its context menu, or History in the
+library panel) shows the versions of its text in the buffer
+`*toko history: TITLE*`.
 A save of the card editor keeps the old text in the history (the last
 50 texts). The history keeps the text only, not the title or the tags.
 A card has one history buffer: open it again and you get the same
@@ -1443,8 +1606,8 @@ A second import of the same file makes no duplicates:
 
 - A restart of Emacs keeps the queued and the scheduled sends, not the
   sends that run: their live nodes go, and nothing saves their output.
-- With 3 agents, Custom model, Send at and Skip all at the same time,
-  the Send dialog is 46 px taller than a 1920x1080 screen: its rows
+- With 3 agents, More options, Custom model, Send at and Skip all at
+  the same time, the Send dialog is 46 px taller than a 1920x1080 screen: its rows
   scroll (the line of the Skip all caution).
 - A live node wraps a long line at a column, not at a word: a wrapped
   row can start with a space.
@@ -1479,10 +1642,10 @@ A second import of the same file makes no duplicates:
   sticker has the color of the ticket tag.
 - An expand restores the places, the sizes and the edges of the cards,
   but not their z-order: the cards come back on top.
-- rary takes the accent color of a board from the face `region`. When
-  that color is a gray (for example in `modus-operandi`), a board of
-  toko takes the blue of the Toko app: a gray primary button looks
-  disabled.
+- In the appearance Emacs theme, rary takes the accent color of a
+  board from the face `region`. When that color is a gray (for example
+  in `modus-operandi`), a board of toko takes the blue of the Toko app:
+  a gray primary button looks disabled.
 - Only GNU/Linux was tested.
 
 ## Development
