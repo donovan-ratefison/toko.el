@@ -271,8 +271,8 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
                                        (buffer-list))))
               (select-window (get-buffer-window history))
               (with-current-buffer history
-                (goto-char (point-min))
-                (search-forward " -2 ")
+                (toko-history--goto (nth 2 toko-history--versions))
+                (hl-line-highlight)
                 (toko-history-diff)))))
     (1.0 ,(lambda () (docs-shots--shot "history-diff")
             (docs-shots--board-only)))

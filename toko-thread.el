@@ -436,7 +436,9 @@ thread gets the same column."
     ;; The hook also runs for a window that now shows another buffer.
     (unless (or (not (with-current-buffer (window-buffer win)
                        (or (derived-mode-p 'toko-thread-mode)
-                           (bound-and-true-p toko-thread-compose-mode))))
+                           (bound-and-true-p toko-thread-compose-mode)
+                           ;; Another buffer in the look of a thread (the history).
+                           (memq #'toko-thread--fit window-buffer-change-functions))))
                 (equal (window-margins win) (cons margin margin)))
       (set-window-margins win margin margin))))
 

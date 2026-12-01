@@ -197,8 +197,8 @@ exits.
 
 A board looks like an app, not like an Emacs buffer. It has no mode
 line, no fringes and no scroll bars: the title pill gives the name of
-the board and its number of cards. The thread buffer has no mode line
-either. The history and the queue buffers keep their mode line. When
+the board and its number of cards. The thread and the history buffers
+have no mode line either. The queue buffer keeps its mode line. When
 the frame has an internal border (the frame of `make run` and
 `make demo` has 12 pixels), the border gets the background color of
 the board, also after a change of the board look.
@@ -1628,29 +1628,43 @@ A save of the card editor keeps the old text in the history (the last
 A card has one history buffer: open it again and you get the same
 buffer. The buffer shows each change of the card at once.
 
+The history has the look of a thread: the card font on the paper of
+the Toko look, no mode line, and a header line with the title of the
+card, the number of versions and the actions with their keys. A click
+(mouse-1 or mouse-2) on an action runs it. The selected row has a tint.
+
 ![The history of a card next to its board](docs/history.png)
 
 One row per version, the newest first:
 
 | Column | Content |
 |---|---|
-| Version | `current` (the text of the card now), then `-1`, `-2`... |
-| Saved | The date and time of the save that made the version. |
-| Size | The number of characters. |
-| Change | `+N -M`: the lines that the next newer version adds and removes. |
-| First line | The first line that changed (the first line of the text on `current`). |
+| Saved | The time of the save that made the version, in words: `Today 14:02`, `Yesterday 09:10`, `Nov 28, 14:02`. `Earlier` when the history lost the time (the oldest version of a full history). |
+| Change | What the save changed: `Added` (lines only added), `Removed` (lines only removed), `Edited`, or `Created` for the first version (`Oldest kept` when the history is full). The badge `Current` marks the text of the card now, the badge `Marked` the marked version. |
+| Size | The change of the word count: `+12 words`, `-3 words`, `Same size`. The first version shows its word count. |
+| Text | The first line that the save changed, as plain text. |
 
 Two equal versions next to each other show as one row.
 
-| Key | Mouse (header line) | Action |
+| Key | Header line | Action |
 |---|---|---|
-| `RET`, `v` | View | Show the version at point in a read-only buffer, in the format of the card (Org, or Markdown when `markdown-mode` is installed, else text). `q` closes it. |
-| `=` | Diff | Show the diff of the version at point against the current text, in a `diff-mode` buffer. |
+| `RET`, `v` | View | Show the version at point in a read-only buffer, in the format of the card (Org, or Markdown when `markdown-mode` is installed, else text), in the card font. `q` closes it. |
+| `=` | Diff | Show the diff of the version at point against the current text (see below). |
 | `e` | Ediff | Compare the version at point and the current text with `ediff`, in the same frame. The end of the session (`q`) kills the two buffers of the versions. |
-| `m` | Mark | Mark the version at point (a `*` shows at the left), or remove the mark. With a mark, `=` and `e` compare the marked version and the version at point, in place of the current text. |
+| `m` | Mark | Mark the version at point (the badge `Marked` shows on its row), or remove the mark. With a mark, `=` and `e` compare the marked version and the version at point, in place of the current text. |
 | `r` | Restore | Restore the version at point. It asks first. The current text goes to the history, so nothing is lost. All open boards show the restored text. |
 | `g` | Refresh | Read the history again. |
-| `q` | Quit | Quit the window. |
+| `n`, `p` | | Go to the next or the previous row. |
+| `q` | Close | Kill the history, its previews and its diffs. Each window shows the board again, or goes when the history made it. |
+
+The diff is a `diff-mode` buffer in the same look. The header line
+names the two versions (`Today 14:02 → Current`). The text has the card
+font. Added lines have a soft green tint, removed lines a soft red
+tint, and the words that changed in a line a stronger tint (the refine
+of `diff-mode`). The colors come from the Toko palette, light or dark
+as the Emacs theme. A hunk starts with `Line N`. The buffer text stays a
+unified diff, so the keys of `diff-mode` work. `q` (or Close) kills the
+diff only.
 
 ![A diff of an old version against the current text](docs/history-diff.png)
 

@@ -160,6 +160,21 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   (rary), so the tag panel fits the 1024x640 screen of the GIF.
 - `RARY_REF` pins rary with the look keys of a sample, the hook of the
   editor and the panels that fit the width of the board.
+- The history of a card has the look of a thread: the card font on
+  the Toko paper, no mode line, and a flat header line with the title,
+  the number of versions and the actions with their keys (mouse-1 and
+  mouse-2 run them). The rows show the time in words ("Today 14:02"),
+  the change of the save (Added, Removed, Edited, Created), the change
+  of the word count ("+12 words") and the changed line as plain text,
+  with the badges Current and Marked. The selected row has a tint.
+- The diff of two versions has the card font and soft green and red
+  tints from the Toko palette, light and dark, with a stronger tint on
+  the changed words. The lines --- and +++ do not show, a hunk starts
+  with "Line N", and the header line names the two versions. The
+  preview of a version has the same look.
+- Close and `q` in the history kill the list, its previews and its
+  diffs, and give the windows back to the board. In a diff, they kill
+  the diff only.
 
 ### Fixed
 
