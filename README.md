@@ -1262,12 +1262,13 @@ card, then follows the newest follow-up at each step. So a thread that
 you open on a question also shows its answer and the replies after it.
 A thread has one buffer: open it again and you get the same buffer.
 
-![A thread as a chat: a question and an answer with a heading, a list, inline code and a code block](docs/thread.png)
+![A thread as a chat: an answer with a heading, a list, inline code and a code block, a question, and the composer of a reply with its word and character counts](docs/thread.png)
 
 - Each card is one message. Its heading line has "You" or the agent
   name (in the color of the agent), the time (with the date when it is
   not today), and on an answer its statistics
-  ("opus · 38 s · 12k tokens · $0.04") and the start of the session.
+  ("opus · 38 s · 12k tokens · $0.04"), its word count ("210 words")
+  and the start of the session.
   A title shows in bold, except the default "Answer: ..." title of an
   answer.
 - The bodies show formatted, as on the cards: headings, bold, italic,
@@ -1282,14 +1283,18 @@ A thread has one buffer: open it again and you get the same buffer.
 - The header line has the title of the thread, the agent, and the text
   actions Reply, Fork, Export, Show on board, Edit, Refresh and Close.
   The window has no mode line.
-- The end of the buffer has the reply line "Reply to AGENT...": a click
-  or `RET` on it writes a reply.
-- A card with more than one follow-up is a fork point: it shows
-  "2 branches". Click the button and choose a branch to show it.
-- During a run of the thread, the end of the buffer shows "AGENT is
-  answering...". The answer shows when it comes, and point goes to it
-  when point was at the end. A failed run shows "AGENT failed: ERROR.
-  Run again from the board.".
+- The end of the buffer has the reply line "Reply to AGENT...", a field
+  on the column of the messages: a click or `RET` on it writes a reply.
+  While the composer is open, the reply line goes: the composer is the
+  only input.
+- A card with more than one follow-up is a fork point: it shows the
+  flat chip "2 branches" and "branch 2 is shown". Click the chip and
+  choose a branch to show it.
+- During a run of the thread, the end of the buffer shows a card with
+  the look of an answer: "AGENT is answering...". The answer shows when
+  it comes, and point goes to it when point was at the end. A failed
+  run shows a card with a red rule: "AGENT failed: ERROR. Run again
+  from the board.".
 
 | Key | Mouse | Action |
 |---|---|---|
@@ -1300,20 +1305,29 @@ A thread has one buffer: open it again and you get the same buffer.
 | `e` | Export | Export the thread to a Markdown or Org file. `C-u e` puts the text in a new buffer. |
 | `o` | Edit | Open the card at point in the card editor of its board. |
 | `g` | Refresh | Read the thread again. |
-| `q` | Close | Close the window. |
+| `q` | Close | Kill the thread buffer and its composer, and give the window back: the window shows the board again, or goes when the thread opened in a new window. Close asks first when the composer has text. |
 
 ### Reply and fork
 
-`r` opens the buffer `*toko reply*` at the bottom of the thread window,
-in the format of `toko-default-format`. Its header line separates it
-from the history, with "Reply to AGENT", the hint "The first line is
-the title.", Cancel `C-c C-k` and the primary button Send `C-c C-c`. The first line is the title, the rest is the
-body. `C-c C-c` (or Send in the header line) makes the card as Reply on
-the board does: the tag `reply`, a place under the answer on the board
-of the answer, an edge from the answer. Then it sends the card to the
-agent of the last answer, in the session of that answer. `C-c C-k` (or
-Cancel) closes the buffer without a card; it asks first when the buffer
-has text.
+`r` opens the composer (the buffer `*toko reply*`) under the thread, in
+the format of `toko-default-format`. The composer is one white card on
+the column of the messages, with the same left edge and width:
+
+- Its header line has "Reply to AGENT", the hint "The first line is
+  the title." and the counts of the text, live as you type ("12 words ·
+  64 chars").
+- An empty composer shows the placeholder "Reply to AGENT...".
+- Its last line has Cancel `C-c C-k` and the primary button Send
+  `C-c C-c`.
+
+The thread scrolls to its end, so the last message sits on the
+composer. The first line is the title, the rest is the body. `C-c C-c`
+(or Send) makes the card as Reply on the board does: the tag `reply`, a
+place under the answer on the board of the answer, an edge from the
+answer. Then it sends the card to the agent of the last answer, in the
+session of that answer. `C-c C-k` (or Cancel) closes the composer
+without a card; it asks first when the composer has text. The reply
+line of the thread comes back.
 
 `f` does the same for the message at point:
 
@@ -1341,7 +1355,8 @@ Org body in a Markdown file goes in a fenced `org` block.
 agent, the number of messages of its newest branch and the date of its
 newest card. The newest thread comes first. `RET` (or a click on the
 title, or Open in the header line) opens the thread, `g` (or Refresh)
-reads the threads again.
+reads the threads again, `q` (or Close) kills the list and gives the
+window back.
 
 The list has the look of a thread: the title and the text actions
 Open, Refresh and Close in a flat header line, dim column names, bold

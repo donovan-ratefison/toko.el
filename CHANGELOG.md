@@ -76,6 +76,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   actions that fit; the other actions keep their keys.
 - All screenshots of docs/ and the GIF show the Toko look and the new
   features. The GIF also shows the command palette and the tag panel.
+- The composer of a thread is one card on the column of the messages:
+  the header line has "Reply to AGENT", the title hint and the word and
+  character counts of the text, live as you type; the last line has
+  Cancel and Send. An empty composer shows a placeholder. While it is
+  open, the reply line of the thread goes, so there is one input, and
+  the thread scrolls to its end.
+- The heading line of an answer in a thread shows its word count after
+  its statistics ("429 tokens · 210 words").
+- The fork point of a thread shows "2 branches" as a flat chip, not as
+  a web link. A running answer and a failed run show as cards with the
+  look of an answer.
+- docs/thread.png shows the composer with its counts.
 
 ### Fixed
 
@@ -98,6 +110,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   showed a board after it: the board was narrow.
 - The edge label "demo agent" of the demo board was cut by the review
   card.
+- Close (and `q`) in a thread left the thread buffer and the reply
+  buffer: they now go, and the window shows the board again (or goes
+  when the thread opened in a new one). `q` in the list of the threads
+  kills the list too.
+- The reply line of a thread stayed on the screen with a text cursor
+  under it while the reply buffer was open: it looked like a second
+  input.
+- The reply buffer did not line up with the column of the thread: it
+  had fringes, and a rule and an empty band separated it from the
+  chat.
 
 ### Removed
 

@@ -55,6 +55,13 @@ Return the card IDs in this order."
   "Wait until LINE is the last line of the fake agent LOG."
   (toko-test--wait (lambda () (and (file-exists-p log) (equal (car (last (toko-test--log log))) line)))))
 
+(defun toko-thread-test--header ()
+  "Return the header line of the composer as text.
+`format-mode-line' gives an empty text in batch: call the form."
+  (with-current-buffer "*toko reply*"
+    (should (equal header-line-format '(:eval (toko-thread--compose-header))))
+    (substring-no-properties (toko-thread--compose-header))))
+
 (defun toko-thread-test--compose (text)
   "Write TEXT in the reply buffer and send it."
   (with-current-buffer "*toko reply*"
@@ -73,7 +80,9 @@ Return the card IDs in this order."
         (should (equal (toko-thread-test--headings) '("You" "claude" "You" "claude")))
         (let ((text (buffer-substring-no-properties (point-min) (point-max))))
           ;; The short session of the answers, the title of the reply, no default title.
-          (should (string-match-p "^claude   [^\n]*[0-9]:[0-9][0-9] · c3039ab9$" text))
+          ;; The word count of an answer comes after its statistics.
+          (should (string-match-p "^claude   [^\n]*[0-9]:[0-9][0-9] · 3 words · c3039ab9$" text))
+          (should (string-match-p "^claude   [^\n]*[0-9]:[0-9][0-9] · 2 words · c3039ab9$" text))
           (should (string-match-p "^And the tests\\?$" text))
           (should-not (string-match-p "Answer: " text))
           ;; The Markdown heading shows without its markup.
@@ -199,8 +208,7 @@ Return the card IDs in this order."
           (should (= (toko-thread-test--count thread) 2))
           (with-current-buffer thread (toko-thread-reply))
           (should (eq (window-buffer (selected-window)) (get-buffer "*toko reply*")))
-          (should (string-match-p "Reply to fake" (with-current-buffer "*toko reply*"
-                                                    (format "%s" header-line-format))))
+          (should (string-match-p "Reply to fake" (toko-thread-test--header)))
           (toko-thread-test--compose "And the tests?\nWith ERT.")
           (should-not (get-buffer "*toko reply*"))
           (should (string-match-p "fake is answering\\.\\.\\."
@@ -245,8 +253,7 @@ A fork from the first question starts a new thread with a clear context."
           (should (toko-test--wait (lambda () (= (toko-thread-test--count thread) 4))))
           ;; The fork at the first answer: it has a follow-up, so its session forks.
           (with-current-buffer thread (toko-thread-fork a1))
-          (should (string-match-p "Fork of" (with-current-buffer "*toko reply*"
-                                              (format "%s" header-line-format))))
+          (should (string-match-p "Fork of" (toko-thread-test--header)))
           (toko-thread-test--compose "Another way?")
           (should (toko-thread-test--logged log "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1 --fork-session"))
           (should (toko-test--wait (lambda () (= (toko-thread-test--count thread) 4))))
@@ -453,6 +460,99 @@ The list binds `follow-link', so a mouse-1 click on a button becomes mouse-2."
               (with-current-buffer thread
                 (should (equal (toko-thread-show-card a1) a1-node))))
             (should (equal (with-current-buffer buf (rary-selected-nodes)) (list a1-node)))))))))
+
+(ert-deftest toko-thread-test-counts ()
+  "The counts of the composer follow its text; an answer shows its word count."
+  (should (equal (toko-thread--counts 1 1) "1 word · 1 char"))
+  (should (equal (toko-thread--counts 0) "0 words"))
+  (should (equal (toko-thread--words "## Plan\n\n- One *step*.") 3))
+  (toko-thread-test--with-db
+    (pcase-let* ((`(,q1 . ,_) (toko-thread-test--chain))
+                 (toko-agents '(("claude" :kind claude))))
+      (with-current-buffer (toko-thread q1)
+        (toko-thread-reply))
+      (should (string-match-p "0 words · 0 chars" (toko-thread-test--header)))
+      (with-current-buffer "*toko reply*"
+        (insert "And the tests?\nWith ERT."))
+      (should (string-match-p "5 words · 24 chars" (toko-thread-test--header))))))
+
+(ert-deftest toko-thread-test-single-composer ()
+  "The composer is the only input: the reply line goes while it is open.
+It has the column of the thread, and a placeholder when it is empty.
+Cancel gives the reply line back and selects the thread."
+  (toko-thread-test--with-db
+    (pcase-let* ((`(,q1 . ,_) (toko-thread-test--chain))
+                 (toko-agents '(("claude" :kind claude)))
+                 (thread (toko-thread q1)))
+      (cl-flet ((reply-line-p () (string-search "Reply to claude..."
+                                                (with-current-buffer thread (buffer-string)))))
+        (should (reply-line-p))
+        (with-current-buffer thread (toko-thread-reply))
+        (should-not (reply-line-p))
+        (with-current-buffer "*toko reply*"
+          (should (eq toko-thread--thread thread))
+          (let ((ov (cl-find-if (lambda (o) (overlay-get o 'toko-placeholder))
+                                (overlays-in (point-min) (point-min)))))
+            (should (equal (substring-no-properties (overlay-get ov 'before-string))
+                           "Reply to claude..."))
+            (insert "Hi")
+            (should-not (overlay-get ov 'before-string))
+            (erase-buffer)
+            (should (overlay-get ov 'before-string)))
+          ;; Send and Cancel are in the mode line, with a click.
+          (let* ((line mode-line-format)
+                 (send (string-search "Send" line)))
+            (should (string-search "Cancel" line))
+            (should (functionp (keymap-lookup (get-text-property send 'keymap line)
+                                              "<mode-line> <mouse-1>"))))
+          ;; The same column as the thread: the margins and no fringes.
+          (should (equal (window-margins) (window-margins (get-buffer-window thread))))
+          (should (equal (window-fringes) '(0 0 nil nil)))
+          (toko-thread-cancel))
+        (should-not (get-buffer "*toko reply*"))
+        (should (reply-line-p))
+        (should (eq (window-buffer (selected-window)) thread))))))
+
+(ert-deftest toko-thread-test-close ()
+  "Close kills the thread and its composer and gives the window back.
+It asks first when the composer has text.  The list closes the same way."
+  (toko-thread-test--with-db
+    (pcase-let* ((`(,q1 . ,_) (toko-thread-test--chain))
+                 (toko-agents '(("claude" :kind claude)))
+                 (board (get-buffer-create " *toko-thread-test board*")))
+      (delete-other-windows)
+      (switch-to-buffer board)
+      ;; The thread opens in a new window: Close deletes it.
+      (let ((thread (toko-thread q1)))
+        (should (= (length (window-list)) 2))
+        (with-current-buffer thread (toko-thread-reply))
+        (with-current-buffer "*toko reply*" (insert "Draft"))
+        (select-window (get-buffer-window thread))
+        (cl-letf (((symbol-function 'yes-or-no-p) #'ignore))
+          (should-error (toko-thread-close) :type 'user-error))
+        (should (buffer-live-p thread))
+        (should (get-buffer "*toko reply*"))
+        (cl-letf (((symbol-function 'yes-or-no-p) #'always))
+          (toko-thread-close))
+        (should-not (buffer-live-p thread))
+        (should-not (get-buffer "*toko reply*"))
+        (should (equal (window-list) (list (get-buffer-window board)))))
+      ;; The thread opens in the window of the board: Close shows the board again.
+      (let ((thread (let ((display-buffer-overriding-action '(display-buffer-same-window)))
+                      (toko-thread q1))))
+        (should (eq (window-buffer (selected-window)) thread))
+        (with-current-buffer thread (toko-thread-close))
+        (should-not (buffer-live-p thread))
+        (should (eq (window-buffer (selected-window)) board)))
+      ;; The list of the threads: q kills it too.
+      (let ((list (toko-threads)))
+        (should (eq (keymap-lookup toko-threads-mode-map "q") #'toko-thread-close))
+        (should (eq (keymap-lookup toko-thread-mode-map "q") #'toko-thread-close))
+        (select-window (get-buffer-window list))
+        (toko-thread-close)
+        (should-not (buffer-live-p list))
+        (should (equal (window-list) (list (get-buffer-window board)))))
+      (kill-buffer board))))
 
 (provide 'toko-thread-test)
 ;;; toko-thread-test.el ends here

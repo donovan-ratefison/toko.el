@@ -16,11 +16,12 @@
 ;; its time and the statistics of an answer.  The Markdown and the Org
 ;; of the cards show formatted, without their markup, in the font of
 ;; the cards; the code blocks keep the colors of their language.  `r'
-;; writes a reply to the last answer in a reply buffer at the bottom of
-;; the thread and sends it to the agent, `f' forks the thread at the
-;; message at point, `e' exports the thread to Markdown or Org.  The
-;; buffer shows when the agent answers, and it shows the answer when it
-;; comes.  `toko-threads' lists the threads.
+;; writes a reply to the last answer in the composer under the thread
+;; and sends it to the agent, `f' forks the thread at the message at
+;; point, `e' exports the thread to Markdown or Org.  The buffer shows
+;; when the agent answers, and it shows the answer when it comes.  `q'
+;; kills the thread and its composer and gives the window back.
+;; `toko-threads' lists the threads.
 
 ;;; Code:
 
@@ -88,13 +89,19 @@ COLORS is a plist (ATTRIBUTE KEY ...) with the keys of
 
 (defface toko-thread-composer
   (toko-thread--face-spec (:background :surface :foreground :muted) :extend t)
-  "Face of the reply line at the end of a thread buffer."
+  "Face of the reply line at the end of a thread buffer and of the composer."
+  :group 'toko)
+
+(defface toko-thread-chip
+  (toko-thread--face-spec (:background :tint :foreground :text)
+                          :height 0.9 :box (:line-width (8 . 3) :style flat-button))
+  "Face of a small flat button in a thread, for example \"2 branches\"."
   :group 'toko)
 
 (defface toko-thread-send
   (toko-thread--face-spec (:background :accent :foreground :surface)
                           :weight bold :box (:line-width (2 . 4) :style flat-button))
-  "Face of the Send button of the reply buffer."
+  "Face of the Send button of the composer."
   :group 'toko)
 
 ;;; Threads in the database
@@ -148,6 +155,17 @@ The default title \"Answer: ...\" of an answer does not show."
     (unless (or (string-empty-p title)
                 (and (equal (plist-get msg :role) "answer") (string-prefix-p "Answer: " title)))
       title)))
+
+(defun toko-thread--words (text)
+  "Return the number of words of TEXT, as `count-words' counts them."
+  (with-temp-buffer
+    (insert text)
+    (count-words (point-min) (point-max))))
+
+(defun toko-thread--counts (words &optional chars)
+  "Return \"WORDS words\", and with CHARS \"WORDS words · CHARS chars\"."
+  (cl-flet ((n (count unit) (format "%d %s%s" count unit (if (= count 1) "" "s"))))
+    (concat (n words "word") (if chars (concat " · " (n chars "char")) ""))))
 
 (defun toko-thread--unescape (s)
   "Return S with the entities of Pango markup replaced."
@@ -318,6 +336,8 @@ text ends with a newline only after a code block."
 (defvar-local toko-thread--pending nil
   "(QUESTION . AGENT) of the run of this thread, or nil.")
 (defvar-local toko-thread--failed nil "The error line of the last run, or nil.")
+(defvar-local toko-thread--end nil
+  "The position after the last message: the start of the reply line, or nil.")
 
 (defvar-keymap toko-thread-heading-map
   :doc "Keymap of the heading line of a message."
@@ -332,7 +352,8 @@ text ends with a newline only after a code block."
   "f" #'toko-thread-fork
   "e" #'toko-thread-export
   "g" #'toko-thread-refresh
-  "o" #'toko-thread-edit-card)
+  "o" #'toko-thread-edit-card
+  "q" #'toko-thread-close)
 
 (defconst toko-thread--actions
   '(("Reply" toko-thread-reply "Reply to the last answer (r)")
@@ -341,14 +362,15 @@ text ends with a newline only after a code block."
     ("Show on board" toko-thread-show-card "Show the message at point on its board (RET)")
     ("Edit" toko-thread-edit-card "Edit the message at point on its board (o)")
     ("Refresh" toko-thread-refresh "Read the thread again (g)")
-    ("Close" quit-window "Close the window (q)"))
+    ("Close" toko-thread-close "Close the thread and its composer (q)"))
   "The text actions of the header line of a thread buffer: (LABEL COMMAND HELP).")
 
 (defun toko-thread--action (label command help &optional face)
   "Return LABEL as a flat header line action that runs COMMAND on a click.
 HELP is the tooltip.  FACE is the face of LABEL, by default
-`toko-thread-action'."
-  (propertize label 'face (list (or face 'toko-thread-action) 'toko-thread)
+`toko-thread-action'.  The font and the paper come from the face of the
+header line (see `toko-thread--flat-header')."
+  (propertize label 'face (or face 'toko-thread-action)
               'mouse-face 'highlight 'help-echo help 'keymap (toko-capture--click-map command)
               'pointer 'hand))
 
@@ -370,10 +392,10 @@ fit go (their keys stay)."
                                                                 'toko-thread)))
                         ""))))
     `(:eval (toko-thread--header-fit
-             ,left ,(+ 21 (string-pixel-width left))
+             ,left ,(+ 21 (string-pixel-width left (current-buffer)))
              ',(mapcar (lambda (a)
                          (let ((s (apply #'toko-thread--action a)))
-                           (cons s (string-pixel-width s))))
+                           (cons s (string-pixel-width s (current-buffer)))))
                        (or actions toko-thread--actions))))))
 
 (defun toko-thread--header-fit (left width actions)
@@ -385,7 +407,9 @@ WIDTH), in their order."
                          sum (+ w 18) into used
                          while (<= used room) collect s))
          (text (concat (mapconcat #'identity shown (toko-thread--space 18)) (toko-thread--space 20))))
-    (concat left (propertize " " 'display `(space :align-to (- right (,(string-pixel-width text)))))
+    (concat left
+            (propertize " " 'display
+                        `(space :align-to (- right (,(string-pixel-width text (current-buffer))))))
             text)))
 
 (defconst toko-thread--agent-colors '("orange" "violet" "teal" "blue" "emerald")
@@ -405,11 +429,14 @@ WIDTH), in their order."
 (defun toko-thread--fit (&optional window)
   "Give WINDOW margins that center the thread in a column of 96 characters at most.
 WINDOW nil is the selected window.  This is in the window change
-functions of a thread buffer."
+functions of a thread buffer and of the composer: the composer under a
+thread gets the same column."
   (let* ((win (or window (selected-window)))
          (margin (max 2 (/ (- (window-total-width win) 96) 2))))
     ;; The hook also runs for a window that now shows another buffer.
-    (unless (or (not (eq (buffer-local-value 'major-mode (window-buffer win)) 'toko-thread-mode))
+    (unless (or (not (with-current-buffer (window-buffer win)
+                       (or (derived-mode-p 'toko-thread-mode)
+                           (bound-and-true-p toko-thread-compose-mode))))
                 (equal (window-margins win) (cons margin margin)))
       (set-window-margins win margin margin))))
 
@@ -435,6 +462,8 @@ has no mode line.
               right-fringe-width 0
               line-spacing 0.2
               cursor-type 'bar
+              ;; No second cursor in the thread while the composer has the focus.
+              cursor-in-non-selected-windows nil
               ;; The faces come from the text: no font-lock keywords.
               font-lock-defaults '(nil t))
   (face-remap-add-relative 'default 'toko-thread)
@@ -477,8 +506,8 @@ It is \"HH:MM\" today, else the date and the time."
 (defun toko-thread--insert-message (msg)
   "Insert the message MSG: its heading line, its title and its body.
 The heading line has the author, the time, and for an answer the
-statistics and the short session.  Return the position of the heading
-line."
+statistics, the word count and the short session.  Return the position
+of the heading line."
   (let* ((answer (equal (plist-get msg :role) "answer"))
          (name (toko-thread--name msg))
          (session (plist-get msg :session))
@@ -499,6 +528,8 @@ line."
                                                     (string-join
                                                      (delq nil (list (toko-thread--time (plist-get msg :created))
                                                                      (and stats (toko-agent-stats-label stats))
+                                                                     (and answer (toko-thread--counts
+                                                                                  (toko-thread--words body)))
                                                                      (and answer session
                                                                           (substring session 0 (min 8 (length session))))))
                                                      " · "))
@@ -521,15 +552,23 @@ line."
       (toko-thread--add-face start (point) 'toko-thread-answer))
     heading))
 
+;; Font-lock removes the face property of a text button: its face
+;; comes from the button type.
+(define-button-type 'toko-thread-chip
+  'face 'toko-thread-chip 'mouse-face 'highlight 'follow-link t)
+
 (defun toko-thread--insert-branches (children shown)
   "Insert the line of a fork point with the CHILDREN cards.
-SHOWN is the child that the buffer shows."
+SHOWN is the child that the buffer shows.  The count is a flat chip
+that shows another branch on a click."
   (let ((start (point)))
+    (insert (propertize "\n" 'font-lock-face '(:height 0.4)))
     (insert-text-button (format "%d branches" (length children))
+                        'type 'toko-thread-chip
                         'action (lambda (_) (toko-thread-switch-branch children))
-                        'face 'link 'follow-link t 'help-echo "Show another branch")
+                        'help-echo "mouse-1: show another branch")
     (when-let* ((i (cl-position shown children :test #'equal)))
-      (insert (propertize (format "  branch %d is shown" (1+ i)) 'font-lock-face 'toko-thread-meta)))
+      (insert (propertize (format "   branch %d is shown" (1+ i)) 'font-lock-face 'toko-thread-meta)))
     (insert "\n")
     (let ((prefix (toko-thread--space 21)))
       (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix)))))
@@ -540,29 +579,52 @@ SHOWN is the child that the buffer shows."
   "RET" #'toko-thread-reply)
 
 (defun toko-thread--insert-composer (agent)
-  "Insert the reply line at the end of the thread: a click writes a reply to AGENT."
-  (let ((start (point))
-        (prefix (toko-thread--space 21)))
-    (insert (propertize "\n" 'font-lock-face '(:height 0.6))
-            (propertize (format "Reply to %s..." agent) 'font-lock-face 'toko-thread-composer)
+  "Insert the reply line at the end of the thread: a click writes a reply to AGENT.
+It is a field on the column of the messages.  Return the position of
+its text."
+  (let ((prefix (toko-thread--space 21 'toko-thread-composer))
+        start text)
+    (insert (propertize "\n" 'font-lock-face '(:height 0.6)))
+    (setq start (point))
+    (insert (propertize "\n" 'font-lock-face '((:height 0.5) toko-thread-composer)))
+    (setq text (point))
+    (insert (propertize (format "Reply to %s..." agent) 'font-lock-face 'toko-thread-composer)
             (propertize "    r" 'font-lock-face '(toko-thread-meta toko-thread-composer))
             (propertize "\n" 'font-lock-face 'toko-thread-composer)
-            (propertize "\n" 'font-lock-face '((:height 0.6) toko-thread-composer)))
+            (propertize "\n" 'font-lock-face '((:height 0.5) toko-thread-composer)))
+    (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix
+                                             'keymap toko-thread-composer-map 'mouse-face 'highlight
+                                             'help-echo "mouse-1: write a reply (r)"))
+    text))
+
+(defun toko-thread--insert-run (text color)
+  "Insert the card of the run at the end of the thread: TEXT with a rule in COLOR.
+The card has the look of an answer: the surface of the cards and a
+thin rule at its left."
+  (let ((start (point))
+        (prefix (concat (toko-thread--space 3 `(:background ,color))
+                        (toko-thread--space 18 'toko-thread-answer))))
+    (insert (propertize "\n" 'font-lock-face '(:height 0.5))
+            text "\n"
+            (propertize "\n" 'font-lock-face '(:height 0.5)))
     (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix))
-    (add-text-properties (1+ start) (point)
-                         (list 'keymap toko-thread-composer-map 'mouse-face 'highlight
-                               'help-echo "mouse-1: write a reply (r)"))))
+    (toko-thread--add-face start (point) 'toko-thread-answer)))
 
 (defun toko-thread--point ()
   "Return the point of the window of the current buffer, else its point."
   (if-let* ((win (get-buffer-window nil t))) (window-point win) (point)))
+
+(defun toko-thread--at-end-p (&optional pos)
+  "Return non-nil when POS (default the point of the thread) is after the messages.
+That is on the reply line, or on the line of a run."
+  (>= (or pos (toko-thread--point)) (or toko-thread--end (point-max))))
 
 (defun toko-thread--render (&optional goto)
   "Insert the thread of the current buffer again.
 Point goes to the message of the card GOTO when it is non-nil.  Else
 point stays on its message, or at the end when it was at the end."
   (let* ((pos (toko-thread--point))
-         (at-end (= pos (point-max)))
+         (at-end (toko-thread--at-end-p pos))
          (here (and toko-thread--positions (toko-thread--card-at pos)))
          (offset (and here (- pos (cdr (assoc here toko-thread--positions)))))
          (msgs (toko-thread-messages (toko-thread-path toko-thread--anchor)))
@@ -582,19 +644,23 @@ point stays on its message, or at the end when it was at the end."
              (when (cdr children)
                (toko-thread--insert-branches children (plist-get next :id)))
              (insert "\n"))
-    (setq toko-thread--positions (nreverse toko-thread--positions))
-    (let ((prefix (toko-thread--space 21)))
-      (cond (toko-thread--pending
-             (insert (propertize (format "%s is answering..." (cdr toko-thread--pending))
-                                 'font-lock-face 'toko-thread-meta 'line-prefix prefix)
-                     "\n"))
-            (toko-thread--failed
-             (insert (propertize toko-thread--failed 'font-lock-face 'error 'line-prefix prefix
-                                 'wrap-prefix prefix)
-                     "\n"))
-            (t (toko-thread--insert-composer (or agent "the agent")))))
+    (setq toko-thread--positions (nreverse toko-thread--positions)
+          toko-thread--end (point))
+    (cond (toko-thread--pending
+           (let ((agent (cdr toko-thread--pending)))
+             (toko-thread--insert-run (concat (propertize agent 'font-lock-face
+                                                          (toko-thread--agent-face agent))
+                                              (propertize " is answering..."
+                                                          'font-lock-face 'toko-thread-meta))
+                                      (toko-thread--agent-color agent))))
+          (toko-thread--failed
+           (toko-thread--insert-run (propertize toko-thread--failed 'font-lock-face 'error)
+                                    (face-foreground 'error nil t)))
+          ;; The composer is open: it is the only input, under the thread.
+          ((toko-thread--reply-of (current-buffer)))
+          (t (setq toko-thread--end (toko-thread--insert-composer (or agent "the agent")))))
     (let ((new (cond ((and goto (cdr (assoc goto toko-thread--positions))))
-                     (at-end (point-max))
+                     (at-end toko-thread--end)
                      ((and here (assoc here toko-thread--positions))
                       (min (point-max) (+ (cdr (assoc here toko-thread--positions)) offset)))
                      (t (point-min)))))
@@ -698,14 +764,18 @@ Put the card on the board first when it is not there.  Return the node ID."
 ;;; Reply and fork
 
 (defvar-local toko-thread--target nil
-  "In the reply buffer: (NODE-CARD PARENT AGENT CLEAR) of the new card.")
+  "In the composer: (NODE-CARD PARENT AGENT CLEAR) of the new card.")
+(defvar-local toko-thread--thread nil
+  "In the composer: the thread buffer that it writes in, or nil.")
+(defvar-local toko-thread--label nil
+  "In the composer: what the new card is, for example \"Reply to pi\".")
 
 (defvar-keymap toko-thread-compose-mode-map
   "C-c C-c" #'toko-thread-send
   "C-c C-k" #'toko-thread-cancel)
 
 (define-minor-mode toko-thread-compose-mode
-  "Minor mode of the reply buffer of a thread.
+  "Minor mode of the composer of a thread, the buffer *toko reply*.
 The first line is the title of the new card, the rest is its body.
 
 \\{toko-thread-compose-mode-map}"
@@ -719,59 +789,132 @@ Read one also when that agent is not in `toko-agents'."
                         when (equal (plist-get row :role) "answer") return (plist-get row :agent))))
     (if (assoc agent (toko-agent-list)) agent (toko-agent--read))))
 
-(defun toko-thread--compose-header (agent label)
-  "Return the header line of the reply buffer: LABEL, Cancel, and Send to AGENT."
+(defun toko-thread--reply-of (thread)
+  "Return the live composer that writes in the THREAD buffer, or nil."
+  (when-let* ((buf (get-buffer "*toko reply*")))
+    (and (eq (buffer-local-value 'toko-thread--thread buf) thread) buf)))
+
+(defun toko-thread--card-line (&rest parts)
+  "Return PARTS as a header or mode line on the surface of the composer.
+The line has the paper of the thread in the margins and the surface of
+the composer over the column of the text, so that the header line, the
+text and the mode line make one card."
+  (let ((surface (lambda (s) (let ((s (copy-sequence s)))
+                               (add-face-text-property 0 (length s) 'toko-thread-answer t s)
+                               s))))
+    (concat (propertize " " 'display '(space :align-to left))
+            (mapconcat surface parts)
+            (funcall surface (propertize " " 'display '(space :align-to right))))))
+
+(defun toko-thread--compose-header ()
+  "Return the header line of the composer: its label, the title rule, the counts.
+The counts are the words and the characters of the text, as the user
+types."
+  (toko-thread--card-line
+   (propertize " " 'display '(space :align-to (+ left (21))))
+   (propertize toko-thread--label 'face 'toko-thread-title)
+   (toko-thread--space 14)
+   (propertize (concat "The first line is the title.   "
+                       (toko-thread--counts (count-words (point-min) (point-max)) (buffer-size)))
+               'face 'toko-thread-meta)))
+
+(defun toko-thread--compose-footer (agent)
+  "Return the mode line of the composer: Cancel and Send to AGENT at the right."
   (let ((buttons (concat (toko-thread--action "Cancel  C-c C-k" #'toko-thread-cancel
                                               "Close without a card")
-                         (toko-thread--space 12)
+                         (toko-thread--space 16)
                          (toko-thread--action "  Send  C-c C-c  " #'toko-thread-send
                                               (format "Send to %s" agent) 'toko-thread-send)
-                         (toko-thread--space 20))))
-    (concat (propertize " " 'display '(space :align-to (+ left (21))))
-            (propertize label 'face '(toko-thread-title toko-thread))
-            (toko-thread--space 12)
-            (propertize "The first line is the title." 'face '(toko-thread-meta toko-thread))
-            (propertize " " 'display `(space :align-to (- right (,(string-pixel-width buttons)))))
-            buttons)))
+                         (toko-thread--space 12))))
+    (toko-thread--card-line
+     (propertize " " 'display
+                 `(space :align-to (- right (,(string-pixel-width buttons (current-buffer))))))
+     buttons)))
+
+(defun toko-thread--placeholder ()
+  "Show the placeholder of the composer when it has no text.
+This is in `after-change-functions' of the composer."
+  (dolist (ov (overlays-in (point-min) (point-min)))
+    (when (overlay-get ov 'toko-placeholder)
+      (overlay-put ov 'before-string
+                   (and (zerop (buffer-size))
+                        (propertize (format "%s..." toko-thread--label)
+                                    'face 'toko-thread-meta 'cursor t))))))
+
+(defun toko-thread--reply-killed ()
+  "Show the reply line of the thread of this composer again.
+This is in `kill-buffer-hook' of the composer."
+  (when-let* ((thread toko-thread--thread)
+              ((buffer-live-p thread)))
+    ;; The composer is not dead yet: its thread must not see it.
+    (setq toko-thread--thread nil)
+    (with-current-buffer thread
+      (toko-thread--render))))
+
+(defun toko-thread--compose-setup ()
+  "Give the current buffer the look of the composer: one card on the thread column.
+The header line has the label and the counts, the text has the surface
+of the cards, the mode line has Cancel and Send."
+  (cond ((eq toko-default-format 'org) (org-mode))
+        ((fboundp 'markdown-mode) (markdown-mode))
+        (t (text-mode)))
+  (toko-thread-compose-mode 1)
+  (face-remap-add-relative 'default 'toko-thread-answer 'toko-thread)
+  (when (facep 'margin)
+    (face-remap-add-relative 'margin 'toko-thread))
+  (dolist (face '(header-line header-line-inactive mode-line mode-line-active mode-line-inactive))
+    (when (facep face)
+      (face-remap-add-relative face '(:box (:line-width (1 . 10) :style flat-button)
+                                      :underline nil :overline nil :inherit toko-thread))))
+  ;; The text starts at the column of the text of the messages.
+  (setq-local line-prefix (toko-thread--space 21)
+              wrap-prefix (toko-thread--space 21)
+              left-fringe-width 0
+              right-fringe-width 0
+              line-spacing 0.2
+              header-line-format '(:eval (toko-thread--compose-header)))
+  (overlay-put (make-overlay (point-min) (point-min)) 'toko-placeholder t)
+  (add-hook 'after-change-functions (lambda (&rest _) (toko-thread--placeholder)) nil t)
+  (add-hook 'kill-buffer-hook #'toko-thread--reply-killed nil t)
+  (add-hook 'window-size-change-functions #'toko-thread--fit nil t)
+  (visual-line-mode 1))
 
 (defun toko-thread--compose (node-card parent agent clear label)
-  "Open the reply buffer at the bottom of the thread window.
+  "Open the composer under the thread window.
 The new card goes under the card NODE-CARD on its board and follows
 PARENT; its send goes to AGENT, with CLEAR as \"Clear context first\".
-LABEL says what the card is, in the header line.  Without a thread
-window, the reply buffer goes below the selected window."
-  (let ((buf (get-buffer-create "*toko reply*"))
-        (thread (and (derived-mode-p 'toko-thread-mode) (get-buffer-window nil t))))
+LABEL says what the card is, in the header line and in the
+placeholder.  The composer has the column of the thread, and the reply
+line of the thread goes while it is open: there is one input.  Without
+a thread window, the composer goes below the selected window."
+  (let* ((buf (get-buffer-create "*toko reply*"))
+         (thread (and (derived-mode-p 'toko-thread-mode) (current-buffer)))
+         (thread-win (and thread (get-buffer-window thread)))
+         (old (buffer-local-value 'toko-thread--thread buf)))
     (with-current-buffer buf
       (unless toko-thread-compose-mode
-        (cond ((eq toko-default-format 'org) (org-mode))
-              ((fboundp 'markdown-mode) (markdown-mode))
-              (t (text-mode)))
-        (toko-thread-compose-mode 1)
-        (setq-local mode-line-format nil)
-        (face-remap-add-relative 'default 'toko-thread)
-        (when (facep 'margin)
-          (face-remap-add-relative 'margin 'toko-thread))
-        ;; The text starts at the column of the text of the messages.
-        (setq-local line-prefix (toko-thread--space 21)
-                    wrap-prefix (toko-thread--space 21))
-        (dolist (face '(header-line header-line-inactive))
-          (when (facep face)
-            (face-remap-add-relative face
-                                     `(:box (:line-width (1 . 10) :style flat-button)
-                                       :underline nil
-                                       :overline ,(face-background 'toko-thread-rule nil t)
-                                       :inherit toko-thread))))
-        (visual-line-mode 1))
+        (toko-thread--compose-setup))
       (setq toko-thread--target (list node-card parent agent clear)
-            header-line-format (toko-thread--compose-header agent label)))
-    (let ((win (display-buffer buf (if thread
+            toko-thread--thread thread
+            toko-thread--label label
+            mode-line-format (toko-thread--compose-footer agent))
+      (toko-thread--placeholder))
+    ;; A composer that wrote in another thread gives it its reply line back.
+    (dolist (b (delete-dups (list old thread)))
+      (when (buffer-live-p b)
+        (with-current-buffer b (toko-thread--render))))
+    (let ((win (display-buffer buf (if thread-win
                                        `((display-buffer-in-direction)
-                                         (direction . below) (window . ,thread) (window-height . 9))
-                                     '((display-buffer-below-selected) (window-height . 9))))))
-      (when (and win thread)
-        (set-window-margins win (car (window-margins thread)) (cdr (window-margins thread))))
+                                         (direction . below) (window . ,thread-win)
+                                         (window-height . 10))
+                                     '((display-buffer-below-selected) (window-height . 10))))))
       (when win
+        (toko-thread--fit win)
+        (when (window-live-p thread-win)
+          ;; The last message sits on the composer, without an empty band.
+          (with-selected-window thread-win
+            (goto-char (point-max))
+            (recenter -1)))
         (select-window win)))
     buf))
 
@@ -824,11 +967,32 @@ The card goes on the board of the card it follows, with an edge (see
                                      (toko-send-to-agent (rary-node node) agent nil clear)))))))
 
 (defun toko-thread-cancel ()
-  "Close the reply buffer without a card.  Ask first when it has text."
+  "Close the composer without a card.  Ask first when it has text."
   (interactive)
   (when (or (string-blank-p (buffer-string))
             (yes-or-no-p "Discard the text of the reply? "))
-    (toko-capture--close)))
+    (let ((thread (and (buffer-live-p toko-thread--thread) toko-thread--thread)))
+      (toko-capture--close)
+      (when-let* ((win (and thread (get-buffer-window thread))))
+        (select-window win)))))
+
+(defun toko-thread-close ()
+  "Kill the thread or the list of this window, and give the window back.
+A thread kills its composer too: ask first when it has text.  The
+window shows its buffer of before again, or goes when the thread made
+it (see `quit-window')."
+  (interactive)
+  (let ((win (selected-window))
+        (buf (current-buffer)))
+    (when-let* ((reply (toko-thread--reply-of buf)))
+      (with-current-buffer reply
+        (unless (or (string-blank-p (buffer-string))
+                    (yes-or-no-p "Discard the text of the reply? "))
+          (user-error "The thread stays open"))
+        (toko-capture--close)))
+    (if (eq (window-buffer win) buf)
+        (quit-window t win)
+      (kill-buffer buf))))
 
 ;;; Runs of the agents
 
@@ -855,7 +1019,7 @@ Point goes to the answer when it was at the end."
                      (lambda ()
                        (when (equal (car toko-thread--pending) question)
                          (setq toko-thread--pending nil))
-                       (toko-thread--render (and (= (toko-thread--point) (point-max)) answer)))))
+                       (toko-thread--render (and (toko-thread--at-end-p) answer)))))
 
 (defun toko-thread--run-failed (question agent error)
   "Show the ERROR of the run of AGENT on QUESTION.
@@ -965,7 +1129,8 @@ a new buffer."
 (defvar-keymap toko-threads-mode-map
   :parent tabulated-list-mode-map
   "RET" #'toko-threads-open
-  "g" #'toko-threads-refresh)
+  "g" #'toko-threads-refresh
+  "q" #'toko-thread-close)
 
 (define-derived-mode toko-threads-mode tabulated-list-mode "Threads"
   "Major mode of the list of the threads of the agents.
@@ -979,7 +1144,7 @@ a new buffer."
         (toko-thread--header-line "Threads" nil
                                   '(("Open" toko-threads-open "Open the thread at point (RET)")
                                     ("Refresh" toko-threads-refresh "Read the threads again (g)")
-                                    ("Close" quit-window "Close the window (q)"))))
+                                    ("Close" toko-thread-close "Close the list (q)"))))
   (setq-local mode-line-format nil)
   (face-remap-add-relative 'default 'toko-thread)
   (toko-thread--flat-header)

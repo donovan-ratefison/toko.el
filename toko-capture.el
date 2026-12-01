@@ -193,7 +193,8 @@ argument are as in `toko-capture'."
 (defun toko-capture--click-map (command)
   "Return a keymap that runs COMMAND on a click in the header line.
 It binds mouse-2 too: in a buffer that binds `follow-link' (a tabulated
-list), a mouse-1 click on text with a `mouse-face' becomes mouse-2."
+list), a mouse-1 click on text with a `mouse-face' becomes mouse-2.
+It binds the same clicks in the mode line."
   (let ((map (make-sparse-keymap))
         (run (lambda (event)
                (interactive "e")
@@ -201,6 +202,8 @@ list), a mouse-1 click on text with a `mouse-face' becomes mouse-2."
                (call-interactively command))))
     (keymap-set map "<header-line> <mouse-1>" run)
     (keymap-set map "<header-line> <mouse-2>" run)
+    (keymap-set map "<mode-line> <mouse-1>" run)
+    (keymap-set map "<mode-line> <mouse-2>" run)
     map))
 
 (defun toko-capture--button (label command help)

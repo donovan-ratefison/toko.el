@@ -12,7 +12,8 @@
 ;; options), send-dialog.png (the Send dialog of 3 cards), legend.png,
 ;; stack.png, library.png, palette.png, tag-list.png, tag-panel.png,
 ;; tag-styles.png, history.png, history-diff.png, agent-reply.png,
-;; tidy-chain.png, thread.png, agent-failed.png and board-look.png.
+;; tidy-chain.png, thread.png (with the composer of a reply),
+;; agent-failed.png and board-look.png.
 ;; The frame is the clean frame of `make run' (`toko-demo-frame') at
 ;; the top left of the screen.  Each shot is cropped: the dialogs and
 ;; the panels to their box, the other shots to the frame without the
@@ -311,7 +312,15 @@ A loaded machine makes the fake agent slow: a fixed delay is not enough."
                       (rary-select nil)
                       (rary-hide-toast))
             (delete-other-windows (get-buffer-window (docs-shots--thread)))))
+    ;; The composer under the thread, with its counts.
+    (0.5 ,(lambda () (with-current-buffer (window-buffer (frame-first-window))
+                       (toko-thread-reply))
+            (with-current-buffer "*toko reply*"
+              (insert "Use the demo board\nLoad its cards and count the queries of the load."))))
     (1.0 ,(lambda () (docs-shots--shot "thread")
+            (with-current-buffer "*toko reply*"
+              (erase-buffer)
+              (toko-thread-cancel))
             (docs-shots--board-only)))
     ;; A failed run keeps its live node.
     (0.5 ,(lambda () (setenv "FAKE_AGENT_FAIL" "1")
