@@ -507,8 +507,7 @@ ask first.  The change is one undo step."
 (defun toko-stack-delete (id)
   "Remove the stack ID and show its cards again.  No card is deleted."
   (interactive (list (toko-stack--selected)))
-  (toko-stack-expand id)
-  (message "The stack is gone. Its cards show again."))
+  (toko-stack-expand id))
 
 (defun toko-stack-open-thread (id)
   "Show the thread of the last card of the stack ID."

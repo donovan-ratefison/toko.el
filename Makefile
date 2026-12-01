@@ -13,10 +13,11 @@ RARY_EL = rary-motion rary rary-fx rary-actions rary-image rary-group rary-text 
 EL = toko.el toko-library.el toko-agent.el toko-demo.el toko-capture.el toko-thread.el toko-history.el toko-queue.el toko-import.el toko-tags.el toko-stack.el toko-ui.el
 LOAD = -L . -L $(ELC) -L $(RARY) --eval "(setq load-prefer-newer t)"
 
-# A clean Emacs: no init file, maximized frame without bars, theme $(1).
-clean-emacs = $(EMACS) -Q -mm $(LOAD) \
+# A clean Emacs: no init file, theme $(1), and a clean frame for toko
+# (see `toko-demo-frame').
+clean-emacs = $(EMACS) -Q $(LOAD) \
   --eval "(setq inhibit-startup-screen t)" \
-  --eval "(progn (tool-bar-mode -1) (menu-bar-mode -1) (scroll-bar-mode -1) (load-theme '$(1) t))"
+  --eval "(load-theme '$(1) t)" -l toko-demo -f toko-demo-frame
 
 .PHONY: test elc compile demo run check shots video gif
 
@@ -34,18 +35,18 @@ elc:
 # a stale .elc file never hides a newer .el file.
 compile: elc
 	$(EMACS) -Q --batch $(LOAD) --eval "(setq byte-compile-error-on-warn t)" \
-	  -f batch-byte-compile $(EL) test/toko-test.el test/toko-capture-test.el test/toko-thread-test.el test/toko-history-test.el test/toko-queue-test.el test/toko-import-test.el test/toko-tags-test.el test/toko-stack-test.el test/toko-send-test.el test/toko-ui-test.el test/toko-look-test.el test/toko-args-test.el test/toko-archive-test.el test/toko-field-test.el test/toko-multi-test.el; \
+	  -f batch-byte-compile $(EL) test/toko-test.el test/toko-capture-test.el test/toko-thread-test.el test/toko-history-test.el test/toko-queue-test.el test/toko-import-test.el test/toko-tags-test.el test/toko-stack-test.el test/toko-send-test.el test/toko-ui-test.el test/toko-look-test.el test/toko-args-test.el test/toko-archive-test.el test/toko-field-test.el test/toko-multi-test.el test/toko-chrome-test.el; \
 	  status=$$?; rm -f *.elc test/*.elc; exit $$status
 
 # A demo database in a new temporary directory: your data does not change.
 demo: elc
-	$(call clean-emacs,$(THEME)) -l toko-demo --eval "(run-with-timer 0.5 nil 'toko-demo)"
+	$(call clean-emacs,$(THEME)) --eval "(run-with-timer 0.5 nil 'toko-demo)"
 
 # Your toko, without a change to your Emacs configuration: a clean Emacs
 # on your data in ~/.local/share/toko.el/ (or $$XDG_DATA_HOME/toko.el/),
 # with the agents of your PATH, and C-c n / C-c N for the capture.
 run: elc
-	$(call clean-emacs,$(THEME)) -l toko \
+	$(call clean-emacs,$(THEME)) \
 	  --eval "(keymap-global-set \"C-c n\" 'toko-capture)" \
 	  --eval "(keymap-global-set \"C-c N\" 'toko-send-region)" \
 	  --eval "(run-with-timer 0.5 nil 'toko)"

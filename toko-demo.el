@@ -112,6 +112,41 @@ Look at the *undo* of a delete too.")
       (kill-buffer b))
     (toko--exec "UPDATE boards SET view = NULL")))
 
+(defconst toko-demo-sans-families '("Inter" "Noto Sans" "Cantarell" "DejaVu Sans")
+  "The families that `toko-demo-sans-font' tries, in order.")
+
+(defun toko-demo-sans-font ()
+  "Give the face `variable-pitch' a real family when it has none.
+A clean Emacs gives it \"Sans Serif\", which is not an installed
+family.  Use the first installed family of `toko-demo-sans-families',
+at the height of the default face.  Return the new family, or nil
+when the face does not change."
+  (let ((family (face-attribute 'variable-pitch :family)))
+    (unless (and (stringp family) (member family (font-family-list)))
+      (when-let* ((new (cl-find-if (lambda (f) (find-font (font-spec :family f)))
+                                   toko-demo-sans-families)))
+        (set-face-attribute 'variable-pitch nil :family new :height 1.0)
+        new))))
+
+(defun toko-demo-frame ()
+  "Make the selected frame a clean frame for toko.
+This is for the clean Emacs of `make run' and `make demo'.  The frame
+has no menu bar, tool bar or scroll bars, an internal border of 12
+pixels that has the color of the board, the title \"toko.el\", and
+85 percent of the screen at its center.  The echo area has no fringes
+and no startup message.  The face `variable-pitch' gets a real
+family (see `toko-demo-sans-font')."
+  (menu-bar-mode -1)
+  (tool-bar-mode -1)
+  (scroll-bar-mode -1)
+  (modify-frame-parameters nil '((internal-border-width . 12) (title . "toko.el")))
+  (set-window-fringes (minibuffer-window) 0 0)
+  (message nil)
+  (pcase-let ((`(,x ,y ,w ,h) (frame-monitor-workarea)))
+    (set-frame-size nil (round (* w 0.85)) (round (* h 0.85)) t)
+    (set-frame-position nil (+ x (round (* w 0.075))) (+ y (round (* h 0.075)))))
+  (toko-demo-sans-font))
+
 ;;;###autoload
 (defun toko-demo ()
   "Open a demo of toko in a new temporary directory.
@@ -134,9 +169,8 @@ The demo agent \"demo agent\" is a script that acts as claude."
       (insert "fake-session-0\n"))
     (setenv "FAKE_AGENT_STATE" (expand-file-name "fake-agent" dir))
     (toko-demo--fill)
-    (toko)
-    (message "Demo database in %s.  Select a card and press a to send it to the demo agent."
-             (abbreviate-file-name dir))))
+    (with-current-buffer (toko)
+      (toko--tell "Select a card and press a to send it to the demo agent" :timeout 10))))
 
 (provide 'toko-demo)
 ;;; toko-demo.el ends here

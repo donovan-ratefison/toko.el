@@ -151,11 +151,11 @@ With AGENT non-nil, send the card to AGENT first."
   (pcase-let* ((`(,title ,body ,format ,board) card)
                (`(,buf ,node) (toko-capture-card title body format board))
                (name (toko-board-name (buffer-local-value 'toko--board buf))))
-    (if (not agent)
-        (message "Card \"%s\" is on board %s" title name)
-      (with-current-buffer buf
-        (toko-send-to-agent (rary-node node) agent))
-      (message "Sent \"%s\" to %s. The answer comes on board %s" title agent name))))
+    (with-current-buffer buf
+      (if (not agent)
+          (toko--tell (format "Card \"%s\" is on board %s" title name))
+        (toko-send-to-agent (rary-node node) agent)
+        (toko--tell (format "Sent \"%s\" to %s. The answer comes on board %s" title agent name))))))
 
 ;;; Commands
 

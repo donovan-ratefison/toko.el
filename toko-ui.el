@@ -925,7 +925,7 @@ of the field that is not \"#rrggbb\" keeps the color of the board."
                                :background (or (plist-get look :color) :null)
                                :pattern (symbol-name (plist-get look :pattern))))
        (rary-show-panel (toko-ui--look-spec values) #'toko-ui--look-callback)
-       (message "New boards get this look")))
+       (toko--tell "New boards get this look")))
     ('done (setq toko-ui--look nil))
     (_ (when toko-ui--look
          (toko-ui--look-apply toko-ui--look))

@@ -52,6 +52,11 @@
 The images go in its subdirectory assets/."
   :type 'directory)
 
+(defface toko-card '((t :inherit variable-pitch))
+  "Face of the text of the cards on a board: its family and height.
+Code blocks on the cards stay monospace."
+  :group 'toko)
+
 (defcustom toko-default-format 'org
   "Format of new cards: `org' or `markdown'."
   :type '(choice (const org) (const markdown)))
@@ -1028,6 +1033,12 @@ The library uses it to show the new state.")
 
 (defvar-keymap toko-board-mode-map
   :parent rary-mode-map
+  ;; `rary-mouse-down' reads the release of its press.  When another
+  ;; event ends its loop first, the release comes later: it must not
+  ;; run the global region commands, which say "Mark set" or yank.
+  "<drag-mouse-1>" #'ignore
+  "<drag-mouse-2>" #'ignore
+  "<mouse-2>" #'ignore
   "t" #'toko-set-tags
   "#" #'toko-tags
   "a" #'toko-send-to-agent
@@ -1065,7 +1076,16 @@ back to it.  Keys of rary boards work, and:
                                               (toko-stack . toko-stack--format))
                                             rary-format-functions)
               toko--dirty-nodes (make-hash-table :test #'equal)
-              toko--dirty-edges (make-hash-table :test #'equal))
+              toko--dirty-edges (make-hash-table :test #'equal)
+              ;; No Emacs chrome: the title pill gives the board name and
+              ;; its count.  rary-mode removes the fringes.
+              mode-line-format nil
+              vertical-scroll-bar nil
+              horizontal-scroll-bar nil
+              rary-text-face 'toko-card)
+  (add-hook 'window-buffer-change-functions #'toko--frame-border nil t)
+  (add-hook 'window-selection-change-functions #'toko--frame-border nil t)
+  (add-hook 'rary-board-changed-hook #'toko--frame-border nil t)
   ;; The images of the cards go to assets/ of `toko-directory'.
   (setq-local rary-image-assets-directory
               (file-name-as-directory (expand-file-name "assets" toko-directory)))
@@ -1086,6 +1106,7 @@ back to it.  Keys of rary boards work, and:
         (setq toko--board board)
         (toko--load board)
         (add-hook 'rary-change-functions #'toko--changed nil t)
+        (toko--fit-to-font)
         (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
         (rary-set-toolbar 'top-right
                           (list (list :key 'toko-look :icon (expand-file-name "palette.svg" toko--icons)
@@ -1118,6 +1139,67 @@ back to it.  Keys of rary boards work, and:
       (redisplay)
       (toko--fit-view))
     buf))
+
+(defun toko--fit-key (board)
+  "Return the key in the table settings that says BOARD had `toko--fit-to-font'."
+  (format "text-fit:%d" board))
+
+(defun toko--fit-to-font ()
+  "Fit the cards of this board to the font of the face `toko-card', once.
+Before `toko-card', the cards used the font of the default face.  A
+card whose height is the height of its text in that font gets the
+height of its text in the new font.  A card with another height (the
+user resized it, or it has a maximum height) keeps it.  The fit is
+not an undo step.  The setting `toko--fit-key' of the board keeps that
+the fit is done."
+  (let ((key (toko--fit-key toko--board)))
+    (unless (toko-setting key)
+      (let* ((ids (cl-loop for n in (rary-nodes)
+                           when (toko--card-node-p n) collect (rary-node-id n)))
+             (old (unwind-protect
+                      (let ((rary-text-face 'default)
+                            (rary-inhibit-change-hooks t)
+                            (rary-inhibit-undo t))
+                        (rary-refresh-theme)
+                        (mapcar (lambda (id)
+                                  (let ((h (rary-node-h (rary-node id))))
+                                    (rary-node-fit-height id)
+                                    (prog1 (rary-node-h (rary-node id))
+                                      (rary-update-node id :h h))))
+                                ids))
+                    (rary-refresh-theme)))
+             (rary-inhibit-undo t))
+        (cl-loop for id in ids for h in old
+                 when (< (abs (- (rary-node-h (rary-node id)) h)) 1)
+                 do (rary-node-fit-height id))
+        (toko-flush))
+      (toko-set-setting key t))))
+
+(defun toko--frame-border (&optional window)
+  "Give the internal border of the frame of WINDOW the background of its board.
+WINDOW is nil or a window that shows a board: nil is a window of the
+current buffer.  A frame without an internal border does not change.
+The frame of `make run' has one: the board then fills the frame to
+its edges.  This is in `window-buffer-change-functions',
+`window-selection-change-functions' and `rary-board-changed-hook' of
+a board."
+  (when-let* ((win (or window (get-buffer-window nil t)))
+              (buf (window-buffer win))
+              ((buffer-local-value 'toko--board buf))
+              (frame (window-frame win))
+              ((> (frame-internal-border-width frame) 0))
+              ;; The background that rary gives to the default face of the board.
+              (bg (cl-some (lambda (spec) (and (consp spec) (plist-get spec :background)))
+                           (alist-get 'default (buffer-local-value 'face-remapping-alist buf)))))
+    (set-face-background 'internal-border bg frame)))
+
+(defun toko--tell (text &rest props)
+  "Show TEXT as a toast on the current board when a window shows it.
+PROPS are the properties of `rary-show-toast'.  Else show TEXT in the
+echo area."
+  (if (and toko--board (get-buffer-window nil t))
+      (apply #'rary-show-toast text props)
+    (message "%s" text)))
 
 (defun toko--fit-view ()
   "Show all nodes of the board, at a zoom of 1.25 at most."
@@ -1624,8 +1706,8 @@ A selected stack archives its cards.  Groups and frames go as with
          (edges (rary-selected-edges))
          (live (cl-remove-if (lambda (id) (toko--archived-node-p (rary-node id))) nodes)))
     (if (and nodes (null live) (null edges))
-        (message "This card is archived. %s restores it."
-                 (substitute-command-keys "\\<toko-board-mode-map>\\[toko-restore]"))
+        (toko--tell "This card is archived" :action "Restore" :callback #'toko-restore
+                    :hint (substitute-command-keys "\\<toko-board-mode-map>\\[toko-restore]"))
       (toko--archive live edges))))
 
 (defun toko-archive-done ()
@@ -1639,7 +1721,7 @@ A selected stack archives its cards.  Groups and frames go as with
                         collect (rary-node-id n))))
     (if nodes
         (toko--archive nodes nil)
-      (message "No card with the tag done on this board"))))
+      (toko--tell "No card with the tag done on this board"))))
 
 (defun toko-restore-cards (cards)
   "Bring CARDS back from the archive, at their place, as one undo step.
@@ -1666,7 +1748,7 @@ The change is one undo step."
       (user-error "Select an archived card (%s shows them)"
                   (substitute-command-keys "\\<toko-board-mode-map>\\[toko-toggle-archived]")))
     (toko-restore-cards cards)
-    (message (if (cdr cards) "%d cards restored" "Card restored") (length cards))))
+    (toko--tell (if (cdr cards) (format "%d cards restored" (length cards)) "Card restored"))))
 
 (defun toko-toggle-archived ()
   "Show or hide the archived cards of this board.
@@ -1684,8 +1766,7 @@ a change of the view: the database keeps the cards and their places."
       (when-let* ((ids (cl-loop for n in (rary-nodes)
                                 when (toko--archived-node-p n) collect (rary-node-id n))))
         (rary-delete-nodes ids))))
-  (toko-ui-update-title)
-  (message (if toko--show-archived "Archived cards shown" "Archived cards hidden")))
+  (toko-ui-update-title))
 
 (defun toko--drop-placements (nodes)
   "Delete the placements of NODES of this board: the nodes of archived cards.
@@ -1722,7 +1803,7 @@ The text is the title, an empty line and the body."
   (kill-new (string-join (seq-remove #'string-empty-p
                                      (list (or (rary-node-title node) "") (or (rary-node-text node) "")))
                          "\n\n"))
-  (message "Copied the text of \"%s\"" (rary-node-title node)))
+  (toko--tell (format "Copied the text of \"%s\"" (rary-node-title node))))
 
 (defun toko-card-images (node)
   "Return the image files of NODE that exist.
@@ -1803,7 +1884,7 @@ Else, wl-copy or xclip take the data."
                        t)
               (toko--copy-with-program file data))
       (user-error "No clipboard for images: install wl-copy or xclip"))
-    (message "Copied the image %s" (file-name-nondirectory file))))
+    (toko--tell (format "Copied the image %s" (file-name-nondirectory file)))))
 
 (defun toko-copy-image (node)
   "Put an image of the card NODE on the clipboard, as image data.

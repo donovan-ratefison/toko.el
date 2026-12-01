@@ -37,10 +37,9 @@
   (let ((last-input-event '(mouse-1 (nil))))
     (rary-panel--set 'pick value)))
 
-(defun toko-look-test--message ()
-  "Return the last line of the buffer *Messages*."
-  (with-current-buffer "*Messages*"
-    (string-trim-right (buffer-substring (line-beginning-position 0) (point-max)))))
+(defun toko-look-test--toast ()
+  "Return the text of the toast of the current board, or nil."
+  (plist-get rary-toast--props :text))
 
 (defun toko-look-test--asset (name)
   "Copy the test PNG to NAME in the assets directory and return its name."
@@ -289,7 +288,7 @@ a card of a thread and an answer; a row runs its action."
           (execute-kbd-macro "w")
           (should (equal (car kill-ring) "Refactor the parser\n\nSplit it."))
           (should (equal cut "Refactor the parser\n\nSplit it."))
-          (should (equal (toko-look-test--message) "Copied the text of \"Refactor the parser\""))
+          (should (equal (toko-look-test--toast) "Copied the text of \"Refactor the parser\""))
           ;; The button of the bar.
           (rary-update-node q :text "")
           (funcall (plist-get (cl-find 'toko-copy-text (rary-actions--buttons (rary-node q))
@@ -318,7 +317,7 @@ a card of a thread and an answer; a row runs its action."
               (should (equal (substring-no-properties clip) one))
               (should (equal (toko-look-test--png-of clip) bytes))
               (should (string-prefix-p "\211PNG" (toko-look-test--png-of clip)))
-              (should (equal (toko-look-test--message) "Copied the image one.png"))
+              (should (equal (toko-look-test--toast) "Copied the image one.png"))
               ;; A text has no image data.
               (should-not (toko--image-target-p 'CLIPBOARD 'image/png "text"))
               (should-not (toko--image-convert 'CLIPBOARD 'image/png "text"))
