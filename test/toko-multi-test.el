@@ -114,7 +114,9 @@ list is (A B C)."
                                      (plist-get (car (last (plist-get (rary-panel) :sections))) :label)))
             (should-not (cl-find 'code (plist-get (car (last (plist-get (rary-panel) :sections))) :items)
                                  :key (lambda (i) (plist-get i :face))))
-            (rary-panel-accept)
+            ;; The first send runs 1 s: it must still run when the test reads the queue.
+            (let ((process-environment (cons "FAKE_AGENT_DELAY=1" process-environment)))
+              (rary-panel-accept))
             (should-not (rary-panel))
             (should (equal (mapcar (lambda (r) (list (plist-get r :card) (plist-get r :queued)))
                                    (toko-agent-runs))
