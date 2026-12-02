@@ -1132,17 +1132,14 @@ Then show the changed cards on the other boards."
          (lambda (id _)
            (let ((node (rary-node id)))
              (if (not (toko--persistent-p node))
-                 (progn
-                   (when-let* ((card (caar (toko--select
-                                            "SELECT card FROM placements WHERE board = ? AND node = ?"
-                                            (list toko--board id)))))
-                     (push card gone))
-                   ;; An archived card keeps its place: the board shows it
-                   ;; again when the card comes back, or with H.
-                   (toko--exec "DELETE FROM placements WHERE board = ? AND node = ?
-                                  AND NOT EXISTS (SELECT 1 FROM cards c
-                                                  WHERE c.id = placements.card AND c.archived = 1)"
-                                 (list toko--board id)))
+                 ;; An archived card keeps its place: the board shows it
+                 ;; again when the card comes back, or with H.
+                 (dolist (row (toko--select "DELETE FROM placements WHERE board = ? AND node = ?
+                                               AND NOT EXISTS (SELECT 1 FROM cards c
+                                                               WHERE c.id = placements.card AND c.archived = 1)
+                                             RETURNING card"
+                                            (list toko--board id)))
+                   (push (car row) gone))
                (let ((card (and (not (eq (rary-node-kind node) 'frame))
                                 (progn (setq changed (append (toko--save-card-node node seen)
                                                              changed))
@@ -1322,7 +1319,12 @@ back to it.  Keys of rary boards work, and:
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
   (or (toko--board-buffer board)
       (with-current-buffer (generate-new-buffer (format "*toko: %s*" (toko-board-name board)))
-        (let ((rary-minimap (toko--minimap-p board)))
+        ;; A board without a choice of its own follows `toko-minimap'.
+        (let ((rary-minimap (pcase (caar (toko--select "SELECT value FROM settings WHERE key = ?"
+                                                       (list (format "minimap:%d" board))))
+                              ('nil toko-minimap)
+                              ("false" nil)
+                              (_ t))))
           (toko-board-mode))
         (setq toko--board board)
         (toko--load board)
@@ -1337,15 +1339,6 @@ back to it.  Keys of rary boards work, and:
         (add-hook 'rary-toolbar-functions #'toko--toolbar-click nil t)
         (toko-ui-setup)
         (current-buffer))))
-
-(defun toko--minimap-p (board)
-  "Return non-nil when BOARD shows the minimap.
-A board without a choice of its own follows `toko-minimap'."
-  (pcase (caar (toko--select "SELECT value FROM settings WHERE key = ?"
-                             (list (format "minimap:%d" board))))
-    ('nil toko-minimap)
-    ("false" nil)
-    (_ t)))
 
 (defun toko-toggle-minimap ()
   "Show or hide the minimap at the bottom right of this board.
@@ -1535,7 +1528,7 @@ search goes right and down from X, Y on a grid of 80 x 40 units."
   "Return the node of the single selected card, or signal a `user-error'."
   (toko--board-check)
   (let ((node (rary-node (car (or (rary-selected-nodes) (user-error "Select a card"))))))
-    (unless (and (toko--persistent-p node) (not (eq (rary-node-kind node) 'frame)))
+    (unless (toko--card-node-p node)
       (user-error "Select a card"))
     (toko-flush)
     node))
@@ -2584,21 +2577,17 @@ a board."
 
 ;;; Find
 
-(defun toko--card-choices (cards)
-  "Return an alist (LABEL . ID) for the CARDS plists."
-  (mapcar (lambda (c)
-            (cons (format "%s  %s" (if (string-empty-p (plist-get c :title)) "(no title)"
-                                     (plist-get c :title))
-                          (propertize (plist-get c :tags) 'face 'shadow))
-                  (plist-get c :id)))
-          cards))
-
 (defun toko-find (card)
   "Show CARD on the current board.  Interactively, read its title.
 A card that a stack hides shows on the board of the stack: the board
 centers on the stack, and the editor of the card opens."
   (interactive
-   (let* ((choices (toko--card-choices (toko-search)))
+   (let* ((choices (mapcar (lambda (c)
+                             (cons (format "%s  %s" (if (string-empty-p (plist-get c :title)) "(no title)"
+                                                      (plist-get c :title))
+                                           (propertize (plist-get c :tags) 'face 'shadow))
+                                   (plist-get c :id)))
+                           (toko-search)))
           (label (completing-read "Card: " choices nil t)))
      (list (cdr (assoc label choices)))))
   (unless (toko--current-board)

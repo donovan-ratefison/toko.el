@@ -88,12 +88,6 @@ A new dialog starts with the last choice of the Emacs session.")
   "Return the names of the groups of PRESETS, in order."
   (delete-dups (delq nil (mapcar (lambda (p) (nth 4 p)) presets))))
 
-(defun toko-ui--group-default (presets group)
-  "Return the label of the default preset of GROUP in PRESETS.
-It is the first preset of GROUP without arguments, else the first one."
-  (car (or (cl-find-if (lambda (p) (and (equal (nth 4 p) group) (null (nth 1 p)))) presets)
-           (cl-find group presets :key (lambda (p) (nth 4 p)) :test #'equal))))
-
 (defun toko-ui--flags (agent values)
   "Return the labels of the presets of AGENT that are on in VALUES."
   (cl-loop for (label _args _detail _danger group)
@@ -396,7 +390,10 @@ the card does not have becomes This card."
     (let ((presets (toko-agent--presets (plist-get (toko-ui--agent agent) :kind)))
           (flags (plist-get last :flags)))
       (dolist (group (toko-ui--groups presets))
-        (setf (alist-get (toko-ui--group-key group) values) (toko-ui--group-default presets group)))
+        (setf (alist-get (toko-ui--group-key group) values)
+              ;; The first preset of GROUP without arguments, else the first one.
+              (car (or (cl-find-if (lambda (p) (and (equal (nth 4 p) group) (null (nth 1 p)))) presets)
+                       (cl-find group presets :key (lambda (p) (nth 4 p)) :test #'equal)))))
       (pcase-dolist (`(,label ,_args ,_detail ,_danger ,group) presets)
         (if group
             (when (member label flags)
@@ -719,7 +716,7 @@ The cards of the list ARCHIVED do not count."
             (cl-loop for n in (rary-nodes)
                      for stack = (plist-get (rary-node-data n) :toko-stack)
                      append (cond (stack (toko-stack-members stack))
-                                  ((and (toko--persistent-p n) (not (eq (rary-node-kind n) 'frame)))
+                                  ((toko--card-node-p n)
                                    (list (or (toko--node-card n) (rary-node-id n)))))))
            archived :test #'equal)))
 

@@ -88,10 +88,6 @@ TITLE comes from the first non-empty line, BODY is the lines after it."
         ((derived-mode-p 'markdown-mode 'gfm-mode) 'markdown)
         (t toko-default-format)))
 
-(defun toko-capture--lang ()
-  "Return the language name of the current major mode, for a code block."
-  (string-remove-suffix "-ts" (string-remove-suffix "-mode" (symbol-name major-mode))))
-
 (defun toko-capture--region (beg end)
   "Return (TITLE BODY FORMAT) of a card from the text between BEG and END.
 A region of code gives the title NAME:LINE and a code block.  A region
@@ -104,7 +100,8 @@ of a file ends with a link to the file, after `toko-capture-source-link'."
          (split (if code
                     (cons where
                           (format (if (eq format 'org) "#+begin_src %s\n%s\n#+end_src" "```%s\n%s\n```")
-                                  (toko-capture--lang) (toko-capture--trim text)))
+                                  (string-remove-suffix "-ts" (string-remove-suffix "-mode" (symbol-name major-mode)))
+                                  (toko-capture--trim text)))
                   (or (toko-capture--split text) (user-error "Nothing to capture"))))
          (file (and toko-capture-source-link buffer-file-name
                     (expand-file-name buffer-file-name)))
