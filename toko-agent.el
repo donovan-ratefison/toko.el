@@ -172,6 +172,14 @@ presets."
                                           (choice :tag "Group" (const nil) string))))
   :group 'toko)
 
+(defcustom toko-agent-terminal 'auto
+  "The terminal of `toko-agent-open-terminal'.
+`auto': eat, else vterm, else the terminal of Emacs (term).  When eat
+and vterm are not there, toko asks one time in a session to install
+eat.  `eat', `vterm' or `term': only that terminal."
+  :type '(choice (const auto) (const eat) (const vterm) (const term))
+  :group 'toko)
+
 (defvar toko-agent--confirmed nil
   "List of (COMMAND . DIRECTORY) that the user accepted in this session.")
 
@@ -1286,10 +1294,14 @@ again.  Return the ID of the live node."
   (let* ((def (toko-agent--def agent))
          (kind (plist-get def :kind))
          (program (plist-get def :program))
-         (dir (toko-agent--check def extra asked))
          (node (or (rary-node question) (user-error "The question card is not on the board")))
          (card (toko--node-card node))
          (session (and (not (eq kind 'plain)) (toko-agent--resume agent card clear)))
+         ;; Two programs on one session at the same time can break it.
+         (_ (when-let* ((term (toko-agent--terminal session)))
+              (user-error "The conversation is open in a terminal (%s). Close it first"
+                          (buffer-name (process-buffer term)))))
+         (dir (toko-agent--check def extra asked))
          (fork (and session (toko-agent--fork-p agent card)))
          (command (cons program (toko-agent-command def session fork model extra)))
          (prompt (progn (unless (cl-every #'toko--card-node cards)
@@ -1544,8 +1556,9 @@ This is in `toko-look-changed-hook': the colors are light or dark."
   "Return the running and the queued sends of all boards, the running first.
 Each one is a plist: :board (the board buffer), :live (the ID of its
 live node), :agent, :card (the question card), :extra (the extra
-arguments), :time (the start time, or the queue time) and :queued (nil
-when it runs, else its place N in the queue of its agent, from 1)."
+arguments), :time (the start time, or the queue time), :queued (nil
+when it runs, else its place N in the queue of its agent, from 1) and
+:session (the session that a running send continues, or nil)."
   (append
    (cl-loop for board in (toko--boards)
             for runs = (buffer-local-value 'toko-agent--runs board)
@@ -1554,7 +1567,8 @@ when it runs, else its place N in the queue of its agent, from 1)."
                            when (process-live-p (plist-get run :process))
                            collect (list :board board :live live :agent (plist-get run :agent)
                                          :card (plist-get run :card) :extra (plist-get run :extra)
-                                         :time (plist-get run :time) :queued nil)))
+                                         :time (plist-get run :time) :queued nil
+                                         :session (plist-get run :session))))
    (let ((places (make-hash-table :test #'equal)))
      (cl-loop for (board . live) in toko-agent--queue
               for run = (toko-agent--queued-run board live)
@@ -2293,6 +2307,171 @@ details.  This is in `rary-node-actions-functions'."
                         :run #'toko-agent-show-details)))))
 
 (add-hook 'rary-node-actions-functions #'toko-agent--buttons)
+
+;;; Terminal
+
+;; `toko-agent-open-terminal' opens the conversation of an answer in
+;; the interactive mode of claude or pi, in a terminal buffer: the same
+;; session, so the next send of toko continues what you did there.
+;; While that terminal runs, a send that continues its session stops.
+
+(declare-function eat-mode "ext:eat" ())
+(declare-function eat-exec "ext:eat" (buffer name command startfile switches))
+(declare-function vterm-mode "ext:vterm" ())
+(defvar vterm-shell)
+(defvar vterm-tramp-shells)
+(declare-function term-mode "term" ())
+(declare-function term-exec "term" (buffer name command startfile switches))
+(declare-function term-char-mode "term" ())
+(declare-function term-set-escape-char "term" (key))
+(defvar term-escape-char)
+(declare-function package-read-all-archive-contents "package" ())
+(defvar package-archive-contents)
+
+(defvar toko-agent--eat-asked nil
+  "Non-nil when toko asked in this session to install eat.")
+
+(defun toko-agent--session-row (card)
+  "Return the thread row of the answer with a session nearest to CARD, or nil.
+That is CARD, else its newest answer, else the nearest answer before
+CARD in its thread."
+  (cl-loop for c in (append (list card) (reverse (toko-thread-children card))
+                            (cdr (reverse (toko-thread-chain card))))
+           for row = (toko-thread-row c)
+           when (and (equal (plist-get row :role) "answer") (plist-get row :session))
+           return row))
+
+(defun toko-agent-terminal-p (node)
+  "Return non-nil when NODE shows an answer with a session (claude or pi)."
+  (when-let* ((card (toko--node-card node)))
+    (plist-get (toko-thread-row card) :session)))
+
+(defun toko-agent-terminal-command (def session)
+  "Return the command (PROGRAM ARGS...) of the interactive run of DEF on SESSION.
+DEF is a plist of `toko-agent--def'.  claude: PROGRAM --resume SESSION
+ARGS...; pi: PROGRAM --session-id SESSION ARGS....  ARGS are the :args
+of DEF without the options of the print mode: -p, --print, --verbose,
+--include-partial-messages, and --output-format and --mode with their
+value.  A `plain' agent has no session: a `user-error'."
+  (let ((kind (plist-get def :kind))
+        (args (plist-get def :args))
+        out)
+    (when (eq kind 'plain)
+      (user-error "A plain agent has no conversation to open in a terminal"))
+    (while args
+      (let ((arg (pop args)))
+        (cond ((member arg '("-p" "--print" "--verbose" "--include-partial-messages")))
+              ((member arg '("--output-format" "--mode")) (pop args))
+              ((string-match-p "\\`--\\(?:output-format\\|mode\\)=" arg))
+              (t (push arg out)))))
+    (append (list (plist-get def :program) (if (eq kind 'claude) "--resume" "--session-id") session)
+            (nreverse out))))
+
+(defun toko-agent--terminal (session)
+  "Return the live process of a terminal of toko on SESSION, or nil."
+  (and session
+       (cl-find-if (lambda (p) (and (equal (process-get p 'toko-session) session)
+                                    (process-live-p p)))
+                   (process-list))))
+
+(defun toko-agent--offer-eat ()
+  "Ask one time in this session to install eat.  Return `eat' when it loads."
+  (unless toko-agent--eat-asked
+    (setq toko-agent--eat-asked t)
+    (when (y-or-n-p "Install the package eat (NonGNU ELPA)? ")
+      (require 'package)
+      (package-read-all-archive-contents)
+      (unless (assq 'eat package-archive-contents)
+        (package-refresh-contents))
+      (package-install 'eat)
+      (and (require 'eat nil t) 'eat))))
+
+(defun toko-agent--terminal-kind ()
+  "Return the terminal to use, `eat', `vterm' or `term': see `toko-agent-terminal'.
+A package of Emacs -Q is installed but not active: activate the
+packages first."
+  (let* ((kinds (pcase toko-agent-terminal ('auto '(eat vterm)) ('term nil) (k (list k))))
+         (find (lambda () (cl-find-if (lambda (k) (require k nil t)) kinds))))
+    (or (funcall find)
+        (and kinds (progn (package-activate-all) (funcall find)))
+        (and (eq toko-agent-terminal 'auto) (toko-agent--offer-eat))
+        (if (memq toko-agent-terminal '(auto term))
+            'term
+          (user-error "The package %s is not installed" toko-agent-terminal)))))
+
+(defun toko-agent--terminal-start (kind buffer command)
+  "Run COMMAND (PROGRAM ARGS...) in the new BUFFER with the terminal KIND.
+The directory of BUFFER is the directory of the run: eat and vterm run
+on the machine of a remote directory.  Return the process."
+  (with-current-buffer buffer
+    (pcase kind
+      ('eat (eat-mode)
+            (eat-exec buffer (buffer-name) (car command) nil (cdr command)))
+      ;; vterm runs a shell command line; on a remote directory, the
+      ;; shell of `vterm-tramp-shells'.
+      ('vterm (let* ((line (mapconcat (lambda (a) (shell-quote-argument a t)) command " "))
+                     (vterm-shell line)
+                     (vterm-tramp-shells `((t ,line))))
+                (vterm-mode)))
+      ('term (require 'term)
+             (term-mode)
+             (term-exec buffer (buffer-name) (car command) nil (cdr command))
+             (term-char-mode)
+             ;; As `ansi-term': C-x is the escape key.
+             (let (term-escape-char)
+               (term-set-escape-char ?\C-x))))
+    (get-buffer-process buffer)))
+
+(defun toko-agent--terminal-closed (proc _event)
+  "Say that the board continues the conversation when the terminal PROC ends."
+  (unless (or (process-live-p proc) (process-get proc 'toko-closed))
+    (process-put proc 'toko-closed t)
+    (message "The conversation continues from the board: the next send resumes it")))
+
+;;;###autoload
+(defun toko-agent-open-terminal (card)
+  "Open the conversation of CARD in its agent, in a terminal buffer.
+The agent runs in its interactive mode.  CARD is an answer of claude or
+pi, or a card of a thread with an answer: see
+`toko-agent--session-row'.  The command is
+`toko-agent-terminal-command', in the directory of the agent, in the
+buffer *toko term: AGENT TITLE*.  The terminal is
+`toko-agent-terminal'.  When a terminal of toko runs on this session,
+show it.  While it runs, a send that continues the session stops.
+Interactively, use the selected card.  Return the buffer."
+  (interactive (list (toko--node-card (toko--selected-card))))
+  (let* ((row (or (toko-agent--session-row card)
+                  (user-error "This card has no conversation of claude or pi")))
+         (session (plist-get row :session))
+         (agent (plist-get row :agent)))
+    (if-let* ((proc (toko-agent--terminal session)))
+        (pop-to-buffer (process-buffer proc))
+      (let* ((def (toko-agent--def agent))
+             (command (toko-agent-terminal-command def session))
+             (dir (toko-agent--check def nil t))
+             (title (plist-get (toko-card card) :title))
+             (name (format "*toko term: %s %s*" agent
+                           (truncate-string-to-width (if (string-empty-p title) "(no title)" title)
+                                                     40 nil nil "...")))
+             (old (get-buffer name)))
+        (when (cl-find session (toko-agent-runs) :key (lambda (r) (plist-get r :session))
+                       :test #'equal)
+          (user-error "A send of toko continues this conversation now: wait for its answer"))
+        (let ((kind (toko-agent--terminal-kind)))
+          (when (and (file-remote-p dir) (eq kind 'term))
+            (user-error "Open in terminal works only for a local agent"))
+          (when (and old (not (process-live-p (get-buffer-process old))))
+            (let ((kill-buffer-query-functions nil))
+              (kill-buffer old)))
+          (let ((buffer (generate-new-buffer name)))
+            (with-current-buffer buffer
+              (setq default-directory dir))
+            ;; The terminal takes the size of its window.
+            (pop-to-buffer buffer)
+            (let ((proc (toko-agent--terminal-start kind buffer command)))
+              (process-put proc 'toko-session session)
+              (add-function :after (process-sentinel proc) #'toko-agent--terminal-closed))
+            buffer))))))
 
 (provide 'toko-agent)
 ;;; toko-agent.el ends here
