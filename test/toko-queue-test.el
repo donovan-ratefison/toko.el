@@ -126,6 +126,48 @@ agent waits 1 second."
       (should (equal "fake could not answer" (toko-queue-test--title l1)))
       (should-not (toko-queue-test--answers q)))))
 
+(ert-deftest toko-queue-test-start-fails ()
+  "A queued send that does not start stays on the board as a failed run."
+  (toko-queue-test--with-agent
+    (let* ((q2 (toko-queue-test--card "Second card"))
+           (failed nil)
+           (toko-agent-fail-functions (list (lambda (&rest args) (push args failed))))
+           (l1 (toko-send-to-agent (rary-node q) "fake"))
+           (l2 (toko-send-to-agent (rary-node q2) "fake")))
+      (should (toko-queue-test--rows))
+      ;; The second send does not start: here its folder is not there.
+      (cl-letf (((symbol-function 'toko-agent--check) (lambda (&rest _) (user-error "No folder"))))
+        (should (toko-test--wait (lambda () (null (rary-node l1))) 20)))
+      (let ((run (gethash l2 toko-agent--runs)))
+        (should-not (plist-get run :queued))
+        (should (equal (toko-queue-test--title l2) "fake could not answer"))
+        (should (equal (with-current-buffer (plist-get run :view) (buffer-string)) "No folder\n"))
+        (should (equal (mapcar #'toko-agent--edge-state (rary-node-edges l2)) '(failed))))
+      (should (equal failed `((,(toko--node-card (rary-node q2)) "fake" "No folder"))))
+      (should-not (toko-queue-test--rows))
+      (should-not (toko-agent-runs))
+      (with-current-buffer (save-window-excursion (toko-agent-show-details l2) (get-buffer "*toko run details*"))
+        (should (string-match-p "^Status: not started$" (buffer-string)))
+        (kill-buffer))
+      ;; Run again starts it.
+      (toko-agent-run-again l2)
+      (should (toko-test--wait (lambda () (toko-queue-test--answers q2)) 20)))))
+
+(ert-deftest toko-queue-test-queued-session ()
+  "A queued send has the session that it continues: Open in terminal refuses it."
+  (toko-queue-test--with-agent
+    (let ((a1 (toko-test--send q))
+          (q2 (toko-queue-test--card "Second card"))
+          (q3 (toko-queue-test--card "Third card")))
+      ;; A new conversation runs; the queued send continues the old one.
+      (toko-send-to-agent (rary-node q2) "fake" nil t)
+      (toko-send-to-agent (rary-node q3) "fake")
+      (should (equal (mapcar (lambda (r) (plist-get r :session)) (toko-agent-runs)) '(nil "fake-session-1")))
+      (should (equal (cadr (should-error (toko-agent-open-terminal a1) :type 'user-error))
+                     "A send of toko continues this conversation now: wait for its answer"))
+      (dolist (r (reverse (toko-agent-runs)))
+        (toko-agent-stop (plist-get r :live))))))
+
 (ert-deftest toko-queue-test-remove-queued ()
   "Stop on a queued node removes it; the places of the others change."
   (toko-queue-test--with-agent
@@ -245,6 +287,20 @@ agent waits 1 second."
           (should (toko-test--wait (lambda () (toko-queue-test--answers (rary-node-id (toko--card-node card))))
                                    20))))
       (should-not (toko--select "SELECT 1 FROM scheduled")))))
+
+(ert-deftest toko-queue-test-send-later-fails ()
+  "A scheduled send that does not start shows on the board as a failed run."
+  (toko-queue-test--with-agent
+    (let ((card (toko--node-card (rary-node q))))
+      (toko-send-later (rary-node q) "fake" (+ (float-time) 0.5))
+      (cl-letf (((symbol-function 'toko-agent--check) (lambda (&rest _) (user-error "No folder"))))
+        (should (toko-test--wait (lambda () (not (toko--select "SELECT 1 FROM scheduled"))))))
+      (let ((live (cl-loop for live being the hash-keys of toko-agent--runs return live)))
+        (should (equal (toko-queue-test--title live) "fake could not answer"))
+        (should (equal (mapcar (lambda (e) (list (rary-edge-from e) (toko-agent--edge-state e)))
+                               (rary-node-edges live))
+                       `((,q failed)))))
+      (should-not (gethash card toko--card-labels)))))
 
 (ert-deftest toko-queue-test-send-later-deleted-card ()
   "A deleted card removes its scheduled send; `toko-scheduled' lists and cancels."
@@ -425,6 +481,8 @@ resume, the newest first, after the queued sends came back."
                      `((,c2 "fake" "opus" "[\"--effort\",\"high\"]" nil)
                        (,c3 "fake" nil nil ,(format "[%S,%S]" c3 c4)))))
       (should (equal (string-trim toko-queue--mode-line) "toko: 1 running, 2 queued"))
+      ;; The first send has its prompt after the snapshot of its folder.
+      (should (toko-test--wait (lambda () (file-exists-p log))))
       (let ((messages (toko-queue-test--restart buf)))
         (should (member "toko: 2 queued sends resumed" messages)))
       ;; The board is back without a window; the first send runs, the
@@ -477,7 +535,7 @@ resume, the newest first, after the queued sends came back."
       (should (equal (mapcar #'car (toko-queue-test--rows)) (list c2 c3)))
       (toko--exec "DELETE FROM placements WHERE card = ?" (list c2))
       (let ((messages (toko-queue-test--restart buf)))
-        (should (member "toko: the queued send to fake was dropped: The card is not on its board"
+        (should (member "toko: the send to fake did not start: The card is not on its board"
                         messages))
         (should (member "toko: 1 queued send resumed" messages)))
       (should (equal (mapcar (lambda (r) (plist-get r :card)) (toko-agent-runs)) (list c3)))

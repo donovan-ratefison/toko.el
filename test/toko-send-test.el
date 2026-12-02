@@ -416,7 +416,8 @@
     (and (buffer-live-p view) (with-current-buffer view (buffer-string)))))
 
 (ert-deftest toko-send-test-stream ()
-  "The live node shows the text and the tool uses as they come; the answer pops in."
+  "The live node shows the text and the tool uses as they come; the answer pops in.
+The output is parsed one time: each call reads one line at most."
   (dolist (kind '(claude pi))
     (toko-test--with-db
       (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
@@ -426,9 +427,15 @@
                  (toko-agent-notify 'never)
                  (entered nil)
                  (toasts nil)
+                 (lines 0)
+                 (json-lines (symbol-function 'toko-agent--json-lines))
                  (rary-node-enter-functions (list (lambda (ids) (push ids entered) nil))))
             (cl-letf (((symbol-function 'rary-show-toast)
-                       (lambda (text &rest props) (push (cons text props) toasts) t)))
+                       (lambda (text &rest props) (push (cons text props) toasts) t))
+                      ((symbol-function 'toko-agent--json-lines)
+                       (lambda (text)
+                         (setq lines (max lines (cl-count ?\n (string-trim-right text))))
+                         (funcall json-lines text))))
               (with-current-buffer buf
                 (let* ((live (toko-send-to-agent (rary-node q) "fake"))
                        (proc (plist-get (gethash live toko-agent--runs) :process)))
@@ -461,7 +468,40 @@
                       (should (equal (plist-get stats :input-tokens) 2500))
                       (should (> (plist-get stats :duration-ms) 0))
                       (should (equal (toko-agent-stats-label (plist-put stats :duration-ms 2000))
-                                     "fake-pi-1 · 2 s · 3k tokens · <$0.01")))))))))))))
+                                     "fake-pi-1 · 2 s · 3k tokens · <$0.01")))))))
+            (should (= lines 0))))))))
+
+(ert-deftest toko-send-test-answer-error ()
+  "An error in the answer step: the run leaves its table, and no card stays without its node."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (with-current-buffer buf
+        (let* ((card (toko--node-card (rary-node q)))
+               (count (lambda () (caar (toko--select "SELECT count(*) FROM cards"))))
+               (cards (funcall count))
+               (run (lambda ()
+                      (let* ((view (toko-agent--view-buffer "fake" nil))
+                             (live (toko-agent--live-node q view "fake" nil nil)))
+                        (puthash live (list :agent "fake" :kind 'claude :question q :card card
+                                            :view view :time (float-time))
+                                 (toko-agent--runs))
+                        live)))
+               (parsed '(:text "Done." :session nil :error nil)))
+          ;; Before the node of the answer: no card.
+          (let ((live (funcall run)))
+            (cl-letf (((symbol-function 'toko-agent--answer-node) (lambda (&rest _) (error "Boom"))))
+              (should-error (toko-agent--answer live (gethash live toko-agent--runs) parsed)))
+            (should (= (hash-table-count toko-agent--runs) 0))
+            (should-not (rary-node live))
+            (should-not (toko-thread-children card))
+            (should (= (funcall count) cards)))
+          ;; After the node of the answer: the card stays with its node.
+          (let ((live (funcall run)))
+            (cl-letf (((symbol-function 'toko-agent--enter) (lambda (&rest _) (error "Boom"))))
+              (should-error (toko-agent--answer live (gethash live toko-agent--runs) parsed)))
+            (should (= (hash-table-count toko-agent--runs) 0))
+            (should-not (rary-node live))
+            (should (toko--card-node (car (toko-thread-children card))))))))))
 
 (ert-deftest toko-send-test-failure-view ()
   "A failure: the title, one sentence, a red tint, Run again, Show details and a toast."
@@ -570,6 +610,8 @@
                      (n (length (toko-thread-children (toko--node-card (rary-node q)))))
                      (prompt (toko-test--with-prompts
                                (toko-send-to-agent (rary-node q) "fake" nil t)
+                               ;; The prompt goes after the snapshot of the folder.
+                               (should (toko-test--wait (lambda () prompts)))
                                (car prompts))))
                 (should (string-prefix-p "Refactor the parser\n\nSplit it." prompt))
                 (should (eq (string-suffix-p hint prompt) (not (eq kind 'plain))))
@@ -577,6 +619,7 @@
             (let ((toko-agent-choices-hint nil))
               (toko-test--with-prompts
                 (toko-send-to-agent (rary-node q) "fake" nil t)
+                (should (toko-test--wait (lambda () prompts)))
                 (should (equal prompts '("Refactor the parser\n\nSplit it."))))
               (should (toko-send-test--wait-answers q 4)))))))))
 
@@ -598,6 +641,7 @@
             (let ((q (toko-place-card (toko-card-create :title "Look" :body "[[file:assets/shot.png]]"))))
               (toko-test--with-prompts
                 (toko-send-to-agent (rary-node q) "fake" nil t)
+                (should (toko-test--wait (lambda () prompts)))
                 (should (equal prompts (list (format "Look\n\n[[file:%sassets/shot.png]]" toko-directory)))))
               (should (toko-send-test--wait-answers q 1))
               (should (equal (plist-get (toko-card (toko--node-card (rary-node q))) :body)

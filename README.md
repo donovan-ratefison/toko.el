@@ -1516,11 +1516,18 @@ the work tree: the tracked files and the new files that `.gitignore`
 does not exclude. toko adds the files to a copy of the git index:
 your index and your files do not change.
 
+- git runs in the background: Emacs does not wait for it. The agent
+  gets its prompt when the first snapshot is there, so it changes no
+  file before it.
 - The folder must be in a git work tree on this computer. A remote
   folder (TRAMP) or a folder without git gives no snapshot.
 - When the two snapshots differ, the table `changes` keeps them, and
   the footer of the answer card ends with the count, for example
-  "opus · 38 s · 12k tokens · $0.04 · 2 files changed".
+  "opus · 38 s · 12k tokens · $0.04 · 2 files changed". The count comes
+  a moment after the answer, when git ends.
+- When another send ran in the same work tree during the send, the
+  changes buffer starts with the line "Another send ran in this
+  project at the same time: the diff can include its changes."
 - Open the changes with Review changes in the context menu or the More
   panel of the answer, with the row "Review changes of the selected
   answer" of the command palette, with `M-x toko-review-changes`, or
@@ -1566,6 +1573,9 @@ by step, or for a long task that you want to watch.
   Close it first.": the card is not sent. This is true for Send, a
   reply, a choice and the queue. Two programs on one session at the
   same time can break it.
+- In the other direction, Open in terminal refuses a conversation that
+  a running or a queued send continues, with the message "A send of
+  toko continues this conversation now: wait for its answer".
 - Quit the agent (or kill the buffer): the exchanges of the terminal
   come back to the board. At the open, toko notes the size of the
   session file: `~/.claude/projects/FOLDER/SESSION.jsonl` (or
@@ -1645,6 +1655,9 @@ goes to the queue of the agent.
   is "Waiting for AGENT:", then "N sends before this one."
 - When the run before it ends (answer, failure or stop), the next send
   of the queue starts, in order. A failure does not stop the queue.
+- A queued send that cannot start (for example, its conversation is
+  open in a terminal) stays on the board as a failed run: the title
+  "AGENT could not answer", the reason, and Run again.
 - The session rule applies when the run starts, not when the send goes
   to the queue. So a queued follow-up continues the session that the
   run before it made.
@@ -1660,7 +1673,7 @@ goes to the queue of the agent.
   send of each agent starts. The message "toko: 2 queued sends resumed"
   shows. You accepted these sends before: they do not ask again. A send
   whose card is not on its board any more goes, with the message
-  "toko: the queued send to AGENT was dropped: The card is not on its
+  "toko: the send to AGENT did not start: The card is not on its
   board". A card that a stack hides sends from the stack. A send that
   runs when Emacs stops is not saved: start it again. A send with a
   dangerous preset asks first (see [Safety rules](#safety-rules)).
@@ -1684,7 +1697,8 @@ that Org reads as you type.
 - The card shows the label `later 18:00` (with the date when the send
   is on another day) after its tags, in italic. The label is not a tag.
 - At the time, the send opens the buffer of its board (no window shows
-  it) and goes through the queue of its agent.
+  it) and goes through the queue of its agent. A send that cannot start
+  shows on the board as a failed run, with Run again.
 - Sends with the same time start in the order in which you scheduled
   them (One per card: the reading order).
 - The table `scheduled` keeps the send until it starts, so it survives

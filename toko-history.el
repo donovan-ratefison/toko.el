@@ -32,6 +32,7 @@
 
 (declare-function markdown-mode "markdown-mode" ())
 (declare-function toko-agent-card-changes "toko-agent" (card))
+(declare-function toko-agent-answer-stats "toko-agent" (card))
 (declare-function toko-agent--git "toko-agent" (&rest args))
 (declare-function ediff-setup-windows-plain "ediff-wind" (a b c control))
 (defvar ediff-window-setup-function)
@@ -655,6 +656,8 @@ in its file.
   "Show the files that the run of the answer CARD changed, as a diff.
 The buffer *toko changes: TITLE* has `git diff --stat', then `git diff'
 of the snapshots of the folder at the start and at the end of the run.
+A line before says when another send ran in the same work tree during
+the run: the diff can have its changes too.
 Its folder is the top folder of the git work tree, so that
 \\[universal-argument] \\[diff-apply-hunk] undoes a hunk in its file.  Interactively, use the
 selected card.  Return the buffer."
@@ -678,6 +681,8 @@ selected card.  Return the buffer."
             (coding-system-for-read 'utf-8))
         (erase-buffer)
         (setq default-directory dir)
+        (when (plist-get (toko-agent-answer-stats card) :shared)
+          (insert "Another send ran in this project at the same time: the diff can include its changes.\n\n"))
         (call-process "git" nil t nil "diff" "--no-color" "--stat" before after)
         (insert "\n")
         (call-process "git" nil t nil "diff" "--no-color" before after))

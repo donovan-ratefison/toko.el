@@ -192,14 +192,17 @@ eat.  `eat', `vterm' or `term': only that terminal."
   "Hash table from live node ID to the plist of its run, in a board buffer.
 Keys: :agent :kind :question (node ID) :card :process :view (the buffer
 of the live node) :out (the standard output) :err (the error output)
-:start (the start of the output in :out) :session (the session that the
-run continues) :fork (non-nil when the run forks it) :command (the
-program and its arguments) :dir :model :context :clear :extra :cards
-:time (the start time).  :cards
-is the list of the cards of a send of several cards, else nil.  A
-queued send has the keys :agent :question :card :view :model :context
-:clear :extra :cards :time (the queue time), :queued t, :place (its
-place in the queue) and :row (its ID in the table queued).")
+:session (the session that the run continues) :fork (non-nil when the
+run forks it) :command (the program and its arguments) :dir :before
+\(the snapshot of `toko-agent--snapshot' at the start, or nil) :shared
+\(non-nil when another send ran in the same git work tree) :model
+:context :clear :extra :cards :time (the start time).  :cards is the
+list of the cards of a send of several cards, else nil.  A queued send
+has the keys :agent :question :card :view :model :context :clear
+:extra :cards :time (the queue time), :queued t, :place (its place in
+the queue) and :row (its ID in the table queued).  A send that did not
+start (`toko-agent--start-failed') has the keys of a queued send, with
+:queued nil, and no process.")
 
 (defvar toko-agent--queue nil
   "The queued sends of all agents and boards, the oldest first.
@@ -400,18 +403,20 @@ A line that is not a JSON object is skipped."
   "Return the OBJECTS (alists) that have the \"type\" TYPE."
   (cl-remove-if-not (lambda (o) (equal (alist-get 'type o) type)) objects))
 
-(defun toko-agent-parse (kind stdout)
-  "Return the answer of a run of an agent of KIND, from its STDOUT.
+(defun toko-agent-parse (kind output)
+  "Return the answer of a run of an agent of KIND, from its OUTPUT.
+OUTPUT is the standard output, or its JSON objects for claude and pi
+\(`toko-agent--events').
 The value is a plist: :text is the answer (\"\" when there is none),
 :session a valid session ID or nil, and :error the error text or nil.
 KIND `claude' reads the last {\"type\":\"result\"} object.  KIND `pi'
 reads the ID of the {\"type\":\"session\"} event and the text parts of
 the last `message_end' of the assistant; its stopReason \"error\" or
 \"aborted\" is an error.  A line that is not JSON is skipped.  KIND
-`plain' returns STDOUT as the text."
-  (let ((lines (toko-agent--json-lines stdout)))
+`plain' returns OUTPUT as the text."
+  (let ((lines (if (stringp output) (toko-agent--json-lines output) output)))
     (pcase kind
-      ('plain (list :text stdout :session nil :error nil))
+      ('plain (list :text output :session nil :error nil))
       ('claude
        (let ((result (car (last (toko-agent--type "result" lines)))))
          (if (not result)
@@ -456,15 +461,16 @@ the last `message_end' of the assistant; its stopReason \"error\" or
   (when-let* ((numbers (cl-remove-if-not #'numberp values)))
     (apply #'+ numbers)))
 
-(defun toko-agent--stats (kind stdout)
-  "Return the statistics of a run of an agent of KIND, from its STDOUT.
+(defun toko-agent--stats (kind output)
+  "Return the statistics of a run of an agent of KIND, from its OUTPUT.
+OUTPUT is as in `toko-agent-parse'.
 The value is a plist :model :duration-ms :input-tokens :output-tokens
 :cache-tokens :cost-usd; a value that the agent does not give is nil.
 claude: the `model' of the {\"type\":\"system\"} object, and the
 `duration_ms', `usage' and `total_cost_usd' of the last result.  pi:
 the sums of the `usage' of its assistant messages, and the model of the
 last one; pi does not give a duration.  A `plain' agent gives nothing."
-  (let ((lines (toko-agent--json-lines stdout)))
+  (let ((lines (if (stringp output) (toko-agent--json-lines output) output)))
     (pcase kind
       ('claude
        (let* ((result (car (last (toko-agent--type "result" lines))))
@@ -544,8 +550,9 @@ See `toko-agent-choices'."
 (defun toko-agent-answer-stats (card)
   "Return the statistics of the answer CARD (an ID), or nil.
 The value is a plist with the keys :model :duration-ms :input-tokens
-:output-tokens :cache-tokens and :cost-usd.  A key without a value is
-not there."
+:output-tokens :cache-tokens and :cost-usd, and :shared t when another
+send ran in the same git work tree during the run.  A key without a
+value is not there."
   (when-let* ((json (caar (toko--select "SELECT stats FROM threads WHERE card = ?" (list card)))))
     (json-parse-string json :object-type 'plist)))
 
@@ -569,46 +576,87 @@ nil when git fails.  The error output goes."
     (and (zerop (apply #'call-process "git" nil '(t nil) nil args))
          (string-trim (buffer-string)))))
 
-(defun toko-agent--snapshot (dir)
-  "Return (TOP . TREE): the git tree of the work tree of DIR, or nil.
-TOP is the top folder of the work tree.  TREE has the tracked files
-and the new files that .gitignore does not exclude, as they are now.
-nil when DIR is remote, is not in a git work tree, or git fails.  The
-index and the work tree do not change: git adds the files to a copy of
-the index."
-  (ignore-errors
-    (when-let* (((and dir (not (file-remote-p dir)) (file-directory-p dir)))
-                (top (let ((default-directory (file-name-as-directory dir)))
-                       (toko-agent--git "rev-parse" "--show-toplevel"))))
-      (let* ((default-directory (file-name-as-directory top))
-             (index (expand-file-name (toko-agent--git "rev-parse" "--git-path" "index")))
-             (copy (make-temp-file "toko-index-"))
-             (process-environment (cons (concat "GIT_INDEX_FILE=" copy) process-environment)))
-        (unwind-protect
-            (progn
-              ;; The copy keeps the stat data of the index: git reads
-              ;; only the files that changed.
-              (if (file-exists-p index)
-                  (copy-file index copy t t)
-                (delete-file copy))
-              (when-let* (((toko-agent--git "add" "-A"))
-                          (tree (toko-agent--git "write-tree")))
-                (cons top tree)))
-          (when (file-exists-p copy)
-            (delete-file copy)))))))
+(defconst toko-agent--snapshot-script
+  "exec 2>/dev/null
+top=$(git rev-parse --show-toplevel) && cd \"$top\" && index=$(git rev-parse --git-path index) || exit 1
+# The copy keeps the stat data of the index: git reads only the files that changed.
+if [ -f \"$index\" ]; then cp -p \"$index\" \"$1\" || exit 1; else rm -f \"$1\"; fi
+export GIT_INDEX_FILE=\"$1\"
+git add -A && tree=$(git write-tree) || exit 1
+echo \"$top\"; echo \"$tree\"
+[ -z \"$2\" ] || git diff --name-only \"$2\" \"$tree\" | wc -l"
+  "The sh script of `toko-agent--snapshot'.
+Its arguments are the copy of the index and the tree BEFORE, or \"\".")
+
+(defun toko-agent--snapshot (dir callback &optional before)
+  "Take the git tree of the work tree of DIR, then call CALLBACK with it.
+The value is (TOP TREE), or (TOP TREE FILES) with BEFORE, a tree: FILES
+is the number of the files that changed from BEFORE to TREE.  TOP is
+the top folder of the work tree.  TREE has the tracked files and the
+new files that .gitignore does not exclude, as they are now.  The value
+is nil when DIR is remote, is not in a git work tree, or git fails.
+Git runs in a process: Emacs does not wait for it.  The index and the
+work tree do not change: git adds the files to a copy of the index."
+  (if (not (and dir (not (file-remote-p dir)) (file-directory-p dir)))
+      (funcall callback nil)
+    (let ((default-directory (file-name-as-directory dir))
+          (copy (make-temp-file "toko-index-")))
+      (condition-case nil
+          (make-process
+           :name "toko-git" :buffer (generate-new-buffer " *toko git*") :noquery t
+           :connection-type 'pipe
+           :command (list "sh" "-c" toko-agent--snapshot-script "sh" copy (or before ""))
+           :sentinel (lambda (proc _event)
+                       (unless (process-live-p proc)
+                         (let ((lines (with-current-buffer (process-buffer proc)
+                                        (split-string (buffer-string) "\n" t "[ \t]+"))))
+                           (kill-buffer (process-buffer proc))
+                           (when (file-exists-p copy)
+                             (delete-file copy))
+                           (funcall callback
+                                    (and (eq (process-status proc) 'exit)
+                                         (zerop (process-exit-status proc))
+                                         (list (nth 0 lines) (nth 1 lines)
+                                               (and (nth 2 lines) (string-to-number (nth 2 lines))))))))))
+        ;; No sh: no snapshot.
+        (error (delete-file copy)
+               (funcall callback nil))))))
+
+(defun toko-agent--mark-shared (run)
+  "Mark RUN and each other running send in its git work tree with :shared t.
+Then the diff of the run can have the changes of the other send: see
+`toko-review-changes'."
+  (let ((top (car (plist-get run :before))))
+    (dolist (board (toko--boards))
+      (when-let* ((runs (buffer-local-value 'toko-agent--runs board)))
+        (maphash (lambda (_live other)
+                   (when (and (not (eq other run)) (process-live-p (plist-get other :process))
+                              (equal (car (plist-get other :before)) top))
+                     (plist-put other :shared t)
+                     (plist-put run :shared t)))
+                 runs)))))
 
 (defun toko-agent--save-changes (card run)
   "Save the changes of RUN in its folder for its answer CARD, when there are some.
 They are the difference between the snapshot of the start of RUN and a
-snapshot now (`toko-agent--snapshot')."
-  (pcase-let ((`(,top . ,before) (plist-get run :before)))
-    (when-let* ((before)
-                (after (cdr (toko-agent--snapshot (plist-get run :dir))))
-                ((not (equal before after)))
-                (names (let ((default-directory (file-name-as-directory top)))
-                         (toko-agent--git "diff" "--name-only" before after))))
-      (toko--exec "INSERT OR REPLACE INTO changes (card, dir, before, after, files) VALUES (?, ?, ?, ?, ?)"
-                  (list card top before after (length (split-string names "\n" t)))))))
+snapshot now (`toko-agent--snapshot').  The snapshot runs in a process:
+when it ends, the node of CARD on the current board gets its new
+footer."
+  (when-let* ((before (plist-get run :before)))
+    (let ((board (current-buffer)))
+      (toko-agent--snapshot
+       (plist-get run :dir)
+       (lambda (after)
+         ;; The user can delete the card before the end of git.
+         (when (and after (> (or (nth 2 after) 0) 0) (toko-card card))
+           (toko--exec "INSERT OR REPLACE INTO changes (card, dir, before, after, files) VALUES (?, ?, ?, ?, ?)"
+                       (list card (car before) (cadr before) (cadr after) (nth 2 after)))
+           (when-let* (((buffer-live-p board))
+                       (node (with-current-buffer board (toko--card-node card))))
+             (with-current-buffer board
+               (let ((rary-inhibit-undo t))
+                 (rary-update-node (rary-node-id node) :footer (toko-agent-card-footer card)))))))
+       (cadr before)))))
 
 (defun toko-agent-card-changes (card)
   "Return the changes of the run of the answer CARD (an ID), or nil.
@@ -700,10 +748,12 @@ and `tool_execution_start'.  Other events show nothing."
           (toko-agent--view-tool view (alist-get 'toolName obj) (alist-get 'args obj))))))))
 
 (defun toko-agent--filter (proc string)
-  "Add STRING to the output buffer of PROC, then show its new complete lines.
-The buffer `toko-view' of PROC (the live node) shows the events of the
-lines (`toko-agent--show-event').  The answer card comes from the whole
-output at the end, so an event that does not show loses nothing."
+  "Add STRING to the output buffer of PROC, then read its new complete lines.
+The property `toko-events' of PROC gets their JSON objects, the last
+first: the answer comes from them at the end (`toko-agent--events').
+The buffer `toko-view' of PROC (the live node) shows them
+\(`toko-agent--show-event'), so an event that does not show loses
+nothing."
   (when (buffer-live-p (process-buffer proc))
     (with-current-buffer (process-buffer proc)
       (save-excursion
@@ -714,12 +764,22 @@ output at the end, so an event that does not show loses nothing."
               (view (process-get proc 'toko-view)))
           (goto-char from)
           (while (search-forward "\n" nil t)
-            (when (buffer-live-p view)
-              (dolist (obj (toko-agent--json-lines (buffer-substring-no-properties from (point))))
+            (dolist (obj (toko-agent--json-lines (buffer-substring-no-properties from (point))))
+              (process-put proc 'toko-events (cons obj (process-get proc 'toko-events)))
+              (when (buffer-live-p view)
                 (with-demoted-errors "toko: a stream event: %S"
                   (toko-agent--show-event view (process-get proc 'toko-kind) obj))))
             (setq from (point)))
           (process-put proc 'toko-parsed from))))))
+
+(defun toko-agent--events (proc)
+  "Return the JSON objects of the output of PROC, in their order.
+The filter read the complete lines: only the last line, when it has no
+newline at its end, is read now."
+  (with-current-buffer (process-buffer proc)
+    (nconc (reverse (process-get proc 'toko-events))
+           (toko-agent--json-lines (buffer-substring-no-properties
+                                    (or (process-get proc 'toko-parsed) (point-min)) (point-max))))))
 
 ;;; Threads and sessions in the database
 
@@ -1368,8 +1428,6 @@ again.  Return the ID of the live node."
            (out (if plain view (generate-new-buffer (format " *toko %s stdout*" agent))))
            (err (generate-new-buffer (format " *toko %s stderr*" agent)))
            (board (current-buffer))
-           ;; The folder before the run: see `toko-review-changes'.
-           (before (toko-agent--snapshot dir))
            (proc (progn
                    (unless plain
                      (with-current-buffer view
@@ -1391,15 +1449,15 @@ again.  Return the ID of the live node."
                                    :coding 'utf-8 :sentinel #'toko-agent--sentinel
                                    :filter (and (not plain) #'toko-agent--filter)
                                    :file-handler t))))
-           (live (toko-agent--live-node question view agent x y)))
+           (live (toko-agent--live-node question view agent x y))
+           (run (list :agent agent :kind kind :question question :card card :process proc
+                      :view view :out out :err err :session session :fork fork
+                      :command command :dir dir :before nil
+                      :model model :context context :clear clear :extra extra :cards cards
+                      :time (float-time))))
       ;; The default sentinel of the stderr pipe writes "Process ... finished".
       (set-process-sentinel (get-buffer-process err) #'ignore)
-      (puthash live (list :agent agent :kind kind :question question :card card :process proc
-                          :view view :out out :err err :start 1 :session session :fork fork
-                          :command command :dir dir :before before
-                          :model model :context context :clear clear :extra extra :cards cards
-                          :time (float-time))
-               (toko-agent--runs))
+      (puthash live run (toko-agent--runs))
       (toko-agent--color-edges live)
       (toko-agent--show-time live (float-time))
       (unless toko-agent--clock
@@ -1408,9 +1466,17 @@ again.  Return the ID of the live node."
       (process-put proc 'toko-live live)
       (process-put proc 'toko-view view)
       (process-put proc 'toko-kind kind)
-      (unless (file-remote-p dir)
-        (process-send-string proc prompt)
-        (process-send-eof proc))
+      ;; The folder before the run (see `toko-review-changes'), then the
+      ;; prompt: the agent cannot change a file before the snapshot.
+      ;; A remote agent has its prompt in its command.
+      (toko-agent--snapshot dir (lambda (before)
+                                  (when (process-live-p proc)
+                                    (plist-put run :before before)
+                                    (when before
+                                      (toko-agent--mark-shared run))
+                                    (unless (file-remote-p dir)
+                                      (process-send-string proc prompt)
+                                      (process-send-eof proc)))))
       (run-hook-with-args 'toko-agent-start-functions card agent)
       (unless now
         (toko-agent--queue-changed))
@@ -1600,7 +1666,7 @@ Each one is a plist: :board (the board buffer), :live (the ID of its
 live node), :agent, :card (the question card), :extra (the extra
 arguments), :time (the start time, or the queue time), :queued (nil
 when it runs, else its place N in the queue of its agent, from 1) and
-:session (the session that a running send continues, or nil)."
+:session (the session that the send continues, or nil)."
   (append
    (cl-loop for board in (toko--boards)
             for runs = (buffer-local-value 'toko-agent--runs board)
@@ -1618,7 +1684,9 @@ when it runs, else its place N in the queue of its agent, from 1) and
               collect (list :board board :live live :agent (plist-get run :agent)
                             :card (plist-get run :card) :extra (plist-get run :extra)
                             :time (plist-get run :time)
-                            :queued (cl-incf (gethash (plist-get run :agent) places 0)))))))
+                            :queued (cl-incf (gethash (plist-get run :agent) places 0))
+                            :session (toko-agent--resume (plist-get run :agent) (plist-get run :card)
+                                                         (plist-get run :clear)))))))
 
 (defun toko-agent--busy-p (agent)
   "Return non-nil when AGENT has a running or a queued send."
@@ -1663,13 +1731,17 @@ of the live node."
 
 (defun toko-agent--start-queued (board live)
   "Start the queued send LIVE of BOARD in place of its live node.
-Return non-nil when the send runs.  An error shows as a message."
+Return non-nil when the send runs.  The queued send goes after the
+start.  A send that does not start becomes a failed run
+\(`toko-agent--start-failed')."
   (with-current-buffer board
     (let* ((run (gethash live toko-agent--runs))
            (node (rary-node live))
            (x (and node (rary-node-x node)))
            (y (and node (rary-node-y node))))
-      (toko-agent--forget live)
+      ;; The new live node gets the name of the buffer: it is its title.
+      (with-current-buffer (plist-get run :view)
+        (rename-buffer " *toko queued*" t))
       (condition-case err
           ;; A stack can hide a card since the send went in the queue.
           (progn (toko-stack-send-from
@@ -1679,10 +1751,27 @@ Return non-nil when the send runs.  An error shows as a message."
                                        :model (plist-get run :model) :context (plist-get run :context)
                                        :clear (plist-get run :clear) :extra (plist-get run :extra)
                                        :cards (plist-get run :cards) :x x :y y :now t :asked t)))
+                 (toko-agent--forget live)
                  t)
-        (error (message "The queued send to %s did not start: %s"
-                        (plist-get run :agent) (error-message-string err))
+        (error (toko-agent--start-failed run (error-message-string err) live)
                nil)))))
+
+(defun toko-agent--start-failed (run error &optional live)
+  "Show the send RUN that did not start as a failed run, with the text ERROR.
+RUN has the keys of a queued send.  LIVE is the live node of a queued
+send.  Without LIVE, a new live node from the question node of RUN shows
+it.  The send leaves the table queued.  The run stays without a
+process, as a run that failed (`toko-agent--fail'): Run again starts
+it again."
+  (unless live
+    (setq run (plist-put run :view (toko-agent--view-buffer (plist-get run :agent) (plist-get run :model)))
+          live (toko-agent--live-node (plist-get run :question) (plist-get run :view)
+                                      (plist-get run :agent) nil nil)))
+  (when-let* ((row (plist-get run :row)))
+    (toko--exec "DELETE FROM queued WHERE id = ?" (list row)))
+  (setq run (cl-list* :queued nil :row nil run))
+  (puthash live run (toko-agent--runs))
+  (toko-agent--fail live run nil error))
 
 (defun toko-agent--queue-changed ()
   "Start the next queued send of each agent that does not run.
@@ -1720,14 +1809,16 @@ caller starts the next send."
                       ((eq (plist-get run :process) proc)))
             (unwind-protect
                 (let* ((code (process-exit-status proc))
-                       (stdout (with-current-buffer (plist-get run :out)
-                                 (buffer-substring-no-properties (plist-get run :start)
-                                                                 (point-max))))
-                       (parsed (toko-agent-parse (plist-get run :kind) stdout)))
+                       (kind (plist-get run :kind))
+                       ;; A plain agent has no filter: its output is the text.
+                       (output (if (eq kind 'plain)
+                                   (with-current-buffer (plist-get run :out)
+                                     (buffer-substring-no-properties (point-min) (point-max)))
+                                 (toko-agent--events proc)))
+                       (parsed (toko-agent-parse kind output)))
                   (if (and (eq (process-status proc) 'exit) (zerop code)
                            (not (plist-get parsed :error)))
-                      (toko-agent--answer live run parsed
-                                          (toko-agent--stats (plist-get run :kind) stdout))
+                      (toko-agent--answer live run parsed (toko-agent--stats kind output))
                     (toko-agent--fail live run code (plist-get parsed :error))))
               (toko-agent--queue-changed))))))))
 
@@ -1758,11 +1849,13 @@ each edge draws itself from its source when `rary-fx' is on."
 (defun toko-agent--save-stats (card run stats)
   "Save STATS of RUN, a plist of `toko-agent--stats', for the answer CARD.
 The model of the send wins over the model of the output.  Without a
-duration in STATS, the duration is the time since the start of RUN."
-  (setq stats (plist-put (plist-put (copy-sequence stats)
-                                    :model (or (plist-get run :model) (plist-get stats :model)))
-                         :duration-ms (or (plist-get stats :duration-ms)
-                                          (round (* 1000 (- (float-time) (plist-get run :time)))))))
+duration in STATS, the duration is the time since the start of RUN.
+The key :shared of RUN is saved too: see `toko-agent-answer-stats'."
+  (setq stats (plist-put (plist-put (plist-put (copy-sequence stats)
+                                               :model (or (plist-get run :model) (plist-get stats :model)))
+                                    :duration-ms (or (plist-get stats :duration-ms)
+                                                     (round (* 1000 (- (float-time) (plist-get run :time))))))
+                         :shared (plist-get run :shared)))
   (toko--exec "UPDATE threads SET stats = ? WHERE card = ?"
               (list (json-serialize (cl-loop for (key value) on stats by #'cddr
                                              when value append (list key value)))
@@ -1794,7 +1887,9 @@ The answer follows the question in its thread, with the session of the
 run.  A new session becomes the current session of the agent.  The
 card pops in, with its statistics as footer (`toko-agent-card-footer'),
 and on a visible board a toast says that the answer came; else a
-message says it."
+message says it.  The run leaves its table, also after an error; an
+error before the node of the answer exists removes its card.  The
+changes of the run come later (`toko-agent--save-changes')."
   (let* ((choices (toko-agent-choices (string-trim (ansi-color-filter-apply (plist-get parsed :text)))))
          ;; The choices show at the end of the body as a list.
          (text (if (car choices)
@@ -1806,23 +1901,27 @@ message says it."
          (lnode (rary-node live))
          (question (plist-get run :question))
          (qcard (toko-card (plist-get run :card)))
-         (card (toko-card-create :title (format "Answer: %s" (plist-get qcard :title))
-                                 :body text :format toko-agent-answer-format
-                                 :tags '("answer")))
          (rary-inhibit-undo t)
-         id)
-    (toko-thread-add card (plist-get run :card) "answer" agent session)
-    (toko-agent--save-stats card run stats)
-    (when (car choices)
-      (toko--exec "UPDATE threads SET choices = ? WHERE card = ?"
-                  (list (json-serialize (vconcat (car choices))) card)))
+         card id)
+    (unwind-protect
+        (progn
+          (setq card (toko-card-create :title (format "Answer: %s" (plist-get qcard :title))
+                                       :body text :format toko-agent-answer-format
+                                       :tags '("answer")))
+          (toko-thread-add card (plist-get run :card) "answer" agent session)
+          (toko-agent--save-stats card run stats)
+          (when (car choices)
+            (toko--exec "UPDATE threads SET choices = ? WHERE card = ?"
+                        (list (json-serialize (vconcat (car choices))) card)))
+          (when (plist-get parsed :session)
+            (toko-agent-set-session agent (plist-get parsed :session)))
+          ;; The place of the live node, lower when the answer is taller.
+          (setq id (toko-agent--answer-node card (rary-node-x lnode) (rary-node-y lnode) live)))
+      ;; The cascade deletes the rows of the card.
+      (when (and card (not id) (not (toko--card-node card)))
+        (toko--exec "DELETE FROM cards WHERE id = ?" (list card)))
+      (toko-agent--forget live))
     (toko-agent--save-changes card run)
-    (when (plist-get parsed :session)
-      (toko-agent-set-session agent (plist-get parsed :session)))
-    (remhash live (toko-agent--runs))
-    ;; The place of the live node, lower when the answer is taller.
-    (setq id (toko-agent--answer-node card (rary-node-x lnode) (rary-node-y lnode) live))
-    (rary-delete-node live)
     (let ((edges (and (rary-node question) (list (rary-add-edge question id :label agent)))))
       ;; A send of several cards: an edge from each other card.  A card
       ;; that a stack hides gets it too: the stack shows it.
@@ -1833,7 +1932,6 @@ message says it."
                                          (push (rary-add-edge n id) edges)))))
       (toko-agent--color-edges id)
       (toko-agent--enter id edges))
-    (toko-agent--kill run)
     (toko-flush)
     (when (get-buffer-window (current-buffer))
       (rary-reveal-node id))
@@ -1904,14 +2002,15 @@ output and the output of the agent (the JSON lines of claude and pi)."
         (erase-buffer)
         (insert (format "Command: %s\nDirectory: %s\nConversation: %s\nStatus: %s\n\n"
                         (mapconcat #'shell-quote-argument (plist-get run :command) " ")
-                        (abbreviate-file-name (plist-get run :dir))
+                        (abbreviate-file-name (or (plist-get run :dir) ""))
                         (cond ((eq (plist-get run :kind) 'plain) "none")
                               ((plist-get run :fork) (format "forks %s" session))
                               (session (format "continues %s" session))
                               (t "new"))
                         (let ((proc (plist-get run :process)))
-                          (if (process-live-p proc) "running"
-                            (format "%s %s" (process-status proc) (process-exit-status proc)))))
+                          (cond ((process-live-p proc) "running")
+                                (proc (format "%s %s" (process-status proc) (process-exit-status proc)))
+                                (t "not started"))))
                 (propertize "Error output\n" 'face 'bold)
                 (funcall text (plist-get run :err))
                 (propertize "\nOutput\n" 'face 'bold)
