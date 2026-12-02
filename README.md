@@ -141,6 +141,7 @@ Emacs 32 with the canvas image type: the install script builds one.
 - [Threads](#threads)
 - [Stacks](#stacks)
 - [History](#history)
+- [Export and import a board](#export-and-import-a-board)
 - [Import from Toko](#import-from-toko)
 - [Where the data lives](#where-the-data-lives)
 - [Limits](#limits)
@@ -228,8 +229,8 @@ Then `M-x toko`.
 The first `M-x toko` on a new database (no card yet) shows the welcome
 panel once: what toko.el is, the first keys, and the buttons Open the
 guide (this file, read only), Agent guide
-([docs/agents-guide.md](docs/agents-guide.md), read only), Import from
-Toko and Close. The row "Open the agent guide" of the command palette
+([docs/agents-guide.md](docs/agents-guide.md), read only), Import...
+(see [Export and import a board](#export-and-import-a-board)) and Close. The row "Open the agent guide" of the command palette
 (`M-x toko-agent-guide`) also shows the agent guide. `?` on a
 board, the help button (a question mark) at the top right of the
 board, or `M-x toko-help` shows it again. The keys are in two columns,
@@ -322,7 +323,9 @@ type to show only the boards whose name contains the text (the case
 does not matter), and the first match is selected. `RET` in the search
 field opens the first match; with no match, it shows the panel of a new
 board with the text as its name. Open, or a double click on a row,
-opens the selected board. `TAB` goes to the rows.
+opens the selected board. `TAB` goes to the rows. Export... writes the
+selected board to a file and Import... reads a board file (see
+[Export and import a board](#export-and-import-a-board)).
 
 "New board..." and Rename... show a small panel with a field Name and
 the buttons Create (or Rename) and Cancel. The edit of the name starts
@@ -352,7 +355,7 @@ above it.
 
 | Key | Command | Action |
 |---|---|---|
-| `b` | `toko-boards-panel` | Show the boards panel: open, rename or make a board. |
+| `b` | `toko-boards-panel` | Show the boards panel: open, rename, make, import or export a board. |
 | `?` | `toko-help` | Show the welcome panel and the first keys. |
 | `s`, `/` | `toko-library` | Show the library panel on the board: search all cards and put one on the board (see [Library](#library)). |
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
@@ -379,6 +382,7 @@ above it.
 | `C-y` | `toko-yank` | Paste the image of the clipboard in the selected card, or in a new card. Without an image, paste the copied cards (see [Paste an image](#paste-an-image)). |
 | `DEL`, `<delete>` | `toko-archive` | Archive the selected cards and delete the selected edges, as one undo step (see [Archive](#archive)). |
 | `S-<delete>` | `toko-remove-from-board` | Remove the selection from the board, after a question. The cards stay in the library. |
+| `D` | `toko-delete-card` | Delete the selected cards for good, after a question: they leave the database, all boards and the library. No undo. |
 | `H` | `toko-toggle-archived` | Show or hide the archived cards of the board. |
 | `m` | `toko-toggle-minimap` | Show or hide the minimap of the board. The board keeps the choice. |
 | `U` | `toko-restore` | Bring the selected archived cards back from the archive. |
@@ -426,8 +430,8 @@ Color..., Tags..., Format: Markdown (Format: Org on a Markdown card),
 History, View thread (on a card of a thread), Reply (on an answer),
 Open in terminal (on an answer with a conversation), Review changes
 (on an answer that changed files), Collapse chain (on a card with an
-arrow), Archive (Restore on an archived card) and Remove from board...
-(it asks first). A click on a row runs it. The arrow keys move in the list
+arrow), Archive (Restore on an archived card), Remove from board...
+(it asks first) and Delete for good... (it asks first). A click on a row runs it. The arrow keys move in the list
 and `RET` runs the selected row. `Esc` closes the panel.
 
 An image node has Copy image after View in its action bar.
@@ -451,19 +455,19 @@ A key shows as Emacs writes it, from the keymap of the board. The context menu o
 | Copy | Copy text (`w`), Copy image (`W`, dim when the card has no image), Copy card, Cut card, Duplicate. |
 | Arrange | Group, Link to a new node, Fit height to text, Zoom to node, Bring to front, and on a card with an arrow Collapse chain (`K`) and Tidy chain (`y`). |
 | Archive | Archive the card (`DEL`), or Restore an archived card (`U`). |
-| More | Rename..., Edit in side window, Edit at the bottom, History (`h`), Insert image into the card..., Remove from board... (`S-<delete>`), and each other item. |
+| More | Rename..., Edit in side window, Edit at the bottom, History (`h`), Insert image into the card..., Remove from board... (`S-<delete>`), Delete for good... (`D`), and each other item. |
 
 The context menu of the background:
 
 | Row | Items |
 |---|---|
 | New card here, Paste here | A new card, or the copied cards, at the pointer. With an image on the clipboard, Paste here gives a new card with the image. |
-| Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live. |
+| Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live, Card from a buffer..., Card from a file... (see [Capture](#capture)). |
 | Library..., Command palette..., Tag list... | The panels (`/`, `C-k`, `#`). |
 | Board look..., Tidy board | The look panel (`B`), and Tidy board (`Y`, see [Tidy the board](#tidy-the-board)). |
 | View | Fit view, Select all, Lay out, Minimap (`m`, checked when it shows), Show (or Hide) archived cards (`H`), Legend..., Appearance (Auto, Light or Dark, for all of toko), Background. |
 | Agents | Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
-| More | Archive done cards, Undo, Redo. |
+| More | Archive done cards, Export board..., Import board... (see [Export and import a board](#export-and-import-a-board)), Undo, Redo. |
 
 An item that another package adds to these menus goes to More. The
 menus of a stack, of a live node and of an edge do not change.
@@ -564,6 +568,13 @@ A board does not fill up: archive the cards that you do not need now.
   only archived cards says "All cards are archived" with the key `H`.
 - `S-<delete>` (Remove from board...) removes the node and its
   placement after a question. The card stays in the library.
+- `D` (Delete for good... in the More panel and in the More submenu of
+  the context menu, Delete... in the library panel) deletes the
+  selected cards from the database after a question. The cards leave
+  all boards and the library, with their history, thread links,
+  scheduled sends and the edges of their nodes. There is no undo: the
+  boards that had the cards lose their undo history. A card with a
+  running or a queued send does not go: stop the send first.
 - Archive in the library panel archives the selected card, or Restore
   brings it back: the open boards hide or show its node at its place.
   A card that you place from the library comes back from the archive.
@@ -780,6 +791,7 @@ cards that are not archived, the last updated first.
 | History | Show the versions of the selected card (see [History](#history)). |
 | Edit | Open the editor of the selected card (put it on the board first when it is not there). |
 | Archive, Restore | Archive the selected card, or bring it back. The panel stays. |
+| Delete... | Delete the selected card for good, after a question (see [Archive](#archive)). The panel stays. |
 | `<escape>`, `C-g`, a click out of the panel | Close the panel. |
 
 The panel stays fast with many cards: with 500 cards a search updates
@@ -921,7 +933,15 @@ Suggested global keys:
 |---|---|
 | `toko-capture` | With an active region: the region becomes a card at once. Without a region: open the buffer `*toko capture*` at the bottom of the frame. |
 | `toko-send-region` | The same, then send the new card to an agent of `toko-agents`. The answer comes as a linked card on the same board. |
-| `C-u M-x toko-capture` | Read the board first (completion, or "New board..."). This also works with `toko-send-region`. |
+| `toko-capture-section` | With an active region: as `toko-capture`. Else the section at point becomes a card: the Org subtree, the Markdown or outline heading with its subheadings, the function in a programming mode, else the paragraph. |
+| `toko-capture-buffer` | All the text of a buffer becomes a card. The default is the current buffer (on a board: the other buffer). |
+| `toko-capture-file` | Each file becomes a card. In Dired: the marked files, or the file at point. Else read a file name. A file of more than 200000 bytes asks first; an image or a binary file gives an error. A file that no buffer visits does not stay open. |
+| `C-u M-x toko-capture` | Read the board first (completion, or "New board..."). This works with each capture command. |
+
+The card goes to the board `toko-capture-board`. A capture command
+that you start on a board (the command palette, Card from a buffer...
+and Card from a file... in the Add submenu of the background) puts
+the card on that board.
 
 ### A card from a region
 
@@ -936,6 +956,13 @@ Suggested global keys:
 - When the buffer visits a file, the body ends with a link to the file
   and the line of the region start: `Source: [[file:PATH::LINE][NAME:LINE]]`
   (Org) or `Source: [NAME:LINE](file://PATH)` (Markdown).
+- An Org section: the title has no Org tags (`:work:`).
+
+### A card from a buffer or a file
+
+- Title: the `#+title:` of an Org buffer (this line leaves the body),
+  the buffer name for code, else the first non-empty line.
+- Format, code block and `Source:` link (line 1): as for a region.
 
 ### The capture buffer
 
@@ -2246,6 +2273,41 @@ as toko (see [Light and dark](#light-and-dark)). A hunk starts with
 
 From Lisp, `(toko-history CARD)` takes a card ID or the node of a card.
 
+## Export and import a board
+
+Export a board to a file, for a backup, another computer or another
+user. Import the file to get the board back.
+
+- Export: Export... in the boards panel (`b`), Export board... in the
+  More submenu of the background, "Export this board..." in the
+  command palette, or `M-x toko-export-board`. The default file is
+  `~/NAME.toko.json`. A file that exists is overwritten only after a
+  question.
+- Import: Import... in the boards panel or in the welcome panel,
+  Import board... in the More submenu of the background, the command
+  palette, or `M-x toko-import`. The same command reads a file of the
+  Toko app (see [Import from Toko](#import-from-toko)). The new board
+  opens, and a toast gives its number of cards.
+
+The file is JSON (`app` "toko.el", `version` 1). It has the board (name,
+view, look, agent directory), its cards (the archived cards too), their
+places, sizes and groups, the edges, the thread links of the cards, the
+tags of the cards with their color and style, and the images of
+`assets/` that the cards show.
+
+The import is one transaction: an error leaves the database as it was.
+
+- The import always makes a new board. When the name exists, the name
+  is "NAME (2)", then "NAME (3)".
+- A card keeps its ID. A card that the database has stays one card:
+  it changes only when it is newer in the file. So an import in the
+  same database puts the same cards on a second board, without copies.
+- A tag that you have keeps its color and its style when they are set.
+- An image file that exists does not change.
+
+Not in the file: the history of the cards, the stacks (their cards
+show expanded after an import), the review changes of the answers.
+
 ## Import from Toko
 
 `M-x toko-import` reads a JSON export of the Toko desktop app and adds
@@ -2262,7 +2324,8 @@ Toko app do not change.
 ### The command
 
 `M-x toko-import` reads the file name (the default directory is
-`~/Documents/`, only `.json` files show). A file that is not a Toko
+`~/Documents/`, only `.json` files show). A board export of toko.el goes
+to [Export and import a board](#export-and-import-a-board). A file that is not a Toko
 export (no JSON, or no `app` "toko" with `version` 1) gives the error
 "The file is not a Toko export".
 
