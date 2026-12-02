@@ -76,6 +76,9 @@ each) sends each card to the agent of its tag. Guide:
 - [An agent on another machine](docs/agents-guide.md#an-agent-on-another-machine):
   with a folder `/ssh:tower:...`, the agent program runs on that
   machine.
+- [Show a screenshot to the agent](docs/agents-guide.md#show-a-screenshot-to-the-agent):
+  `C-y` pastes the image of the clipboard in the card, and the agent
+  reads it.
 
 ## What it does
 
@@ -128,6 +131,7 @@ Emacs 32 with the canvas image type: the install script builds one.
 - [Board look](#board-look)
 - [Card format](#card-format)
 - [Copy text and Copy image](#copy-text-and-copy-image)
+- [Paste an image](#paste-an-image)
 - [Library](#library)
 - [Tags](#tags)
 - [Capture](#capture)
@@ -365,6 +369,7 @@ above it.
 | `T` | `toko-toggle-appearance` | Switch all of toko between light and dark: the boards, the threads, the history, the editors and the frame (see [Light and dark](#light-and-dark)). |
 | `w` | `toko-copy-text` | Put the text of the selected card (title, empty line, body) in the kill ring and on the clipboard. |
 | `W` | `toko-copy-image` | Put an image of the selected card on the clipboard, as image data (see [Copy text and Copy image](#copy-text-and-copy-image)). |
+| `C-y` | `toko-yank` | Paste the image of the clipboard in the selected card, or in a new card. Without an image, paste the copied cards (see [Paste an image](#paste-an-image)). |
 | `DEL`, `<delete>` | `toko-archive` | Archive the selected cards and delete the selected edges, as one undo step (see [Archive](#archive)). |
 | `S-<delete>` | `toko-remove-from-board` | Remove the selection from the board, after a question. The cards stay in the library. |
 | `H` | `toko-toggle-archived` | Show or hide the archived cards of the board. |
@@ -428,6 +433,7 @@ item keeps its key hint. The context menu of a card:
 | Tags... | The tags of the card (`t`). |
 | Color | The colors of the card. |
 | Format | Org and Markdown, the current one marked (`F`). See [Card format](#card-format). |
+| Paste image into the card | Only when the clipboard has an image: the image goes at the end of the card text (see [Paste an image](#paste-an-image)). |
 | Copy | Copy text (`w`), Copy image (`W`, when the card has an image), Copy card, Cut card, Duplicate. |
 | Arrange | Group, Link to a new node, Fit height to text, Zoom to node, Bring to front, and on a card with an arrow Collapse chain (`K`) and Tidy chain (`y`). |
 | Archive | Archive the card (`DEL`), or Restore an archived card (`U`). |
@@ -437,7 +443,7 @@ The context menu of the background:
 
 | Row | Items |
 |---|---|
-| New card here, Paste here | A new card, or the copied cards, at the pointer. |
+| New card here, Paste here | A new card, or the copied cards, at the pointer. With an image on the clipboard, Paste here gives a new card with the image. |
 | Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live. |
 | Library..., Command palette..., Tags... | The panels (`/`, `C-k`, `#`). |
 | Board look..., Tidy board | The look panel (`B`), and Tidy board (`Y`, see [Tidy the board](#tidy-the-board)). |
@@ -698,6 +704,32 @@ can make it. Under X and pgtk, Emacs keeps the image on the clipboard
 itself. On another display, toko uses `wl-copy` (Wayland) or `xclip`
 (X) when the program is installed.
 
+## Paste an image
+
+Take a screenshot, or copy an image in another program, then paste it
+in a card:
+
+- `C-y` on the board (`toko-yank`) with one card selected: the image
+  goes at the end of the card text, and the card grows to show it. A
+  toast says `Image added to "TITLE"`.
+- `C-y` with no card selected (or more than one): a new card "Pasted
+  image" with the image comes under the pointer, or at the center of
+  the view. Paste here in the context menu of the background puts it
+  at the pointer.
+- Paste image into the card: in the context menu of a card (only when
+  the clipboard has an image) and in the command palette (`C-k`).
+- `C-y` in the editor of a card: the link goes at point.
+
+The clipboard image can be PNG data (a screenshot), the name of an
+image file, or the copied image files of a file manager. toko writes
+the image in `assets/` of `toko-directory` (a PNG file
+`pasted-DATE-TIME.png`, or a copy of the file) and adds a link: Org
+`[[file:assets/NAME.png]]`, Markdown `![NAME](assets/NAME.png)`. The
+paste is one undo step. When the clipboard has no image of another
+program, `C-y` pastes the cards that `M-w` copied, as before.
+
+A send gives the image to the agent: see [Agents](#agents).
+
 ## Library
 
 `s` or `/` on a board, the Library button of the toolbar (the list
@@ -929,6 +961,14 @@ the Send dialog (see [Send dialog](#send-dialog)). A send gives the
 card to an agent: the title, an empty line, then the text. A send
 continues the conversation of the agent, as the direct agents of the
 Toko app.
+
+The image links of the card text (see [Paste an image](#paste-an-image))
+name files of `toko-directory`, for example `assets/pasted-1.png`. The
+agent runs in its own directory, so the prompt gets the absolute name
+of each image: `[[file:/home/me/.local/share/toko.el/assets/pasted-1.png]]`.
+claude and pi read the image from this file. The card text does not
+change. An agent on another machine gets the links as they are: it
+cannot read the files of this computer.
 
 1. A live node of rary shows the run next to the card, with a `flow`
    edge. Its title is the agent and the model, after the state and the

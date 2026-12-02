@@ -1286,6 +1286,7 @@ The library uses it to show the new state.")
   "m" #'toko-toggle-minimap
   "w" #'toko-copy-text
   "W" #'toko-copy-image
+  "<remap> <yank>" #'toko-yank
   "DEL" #'toko-archive
   "<delete>" #'toko-archive
   "<deletechar>" #'toko-archive
@@ -1661,8 +1662,8 @@ Interactively, read them with completion of the existing tags."
                     :button (:radio . ,(eq a toko-appearance)))))
     map))
 
-(defun toko--context-menu (menu hit _x _y)
-  "Add the card items to the context MENU of HIT.
+(defun toko--context-menu (menu hit x y)
+  "Add the card items to the context MENU of HIT at world X, Y.
 On the background, add Tidy board, the tag list and the legend.
 This is in `rary-context-menu-functions' of a board of toko."
   (unless hit
@@ -1685,7 +1686,11 @@ This is in `rary-context-menu-functions' of a board of toko."
     (define-key menu [appearance] `(menu-item "Appearance" ,(toko--appearance-menu)))
     ;; The Minimap item of rary: the board keeps the choice.
     (define-key menu [minimap]
-      `(menu-item "Minimap" toko-toggle-minimap :keys "m" :button (:toggle . ,rary--minimap))))
+      `(menu-item "Minimap" toko-toggle-minimap :keys "m" :button (:toggle . ,rary--minimap)))
+    ;; Paste here: an image of the clipboard becomes a card, not an image node.
+    (define-key menu [paste]
+      `(menu-item "Paste here" ,(lambda () (interactive) (toko-yank x y))
+                  :enable ,(and (or rary--clipboard (rary-image--clipboard)) t))))
   (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
               (node (rary-node id))
               ((toko--node-card node)))
@@ -1715,6 +1720,9 @@ This is in `rary-context-menu-functions' of a board of toko."
       (define-key-after menu [toko-thread] '(menu-item "View thread" toko-thread :keys "v")))
     (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
     (define-key-after menu [toko-format] `(menu-item "Format" ,(toko--format-menu node)))
+    (when (and (rary-image--card-p node) (rary-image--clipboard))
+      (define-key-after menu [toko-paste-image]
+        `(menu-item "Paste image into the card" ,(lambda () (interactive) (toko-paste-image id)))))
     (define-key-after menu [toko-history] '(menu-item "History" toko-history :keys "h"))
     (define-key-after menu [toko-copy-text] '(menu-item "Copy text" toko-copy-text :keys "w"))
     (when (toko-card-images node)
@@ -1734,7 +1742,7 @@ This is in `rary-context-menu-functions' of a board of toko."
     "--"
     toko-send ("Send" toko-send-now toko-send-later toko-send-each)
     "--"
-    toko-tags color toko-format
+    toko-tags color toko-format toko-paste-image
     ("Copy" toko-copy-text toko-copy-image copy cut duplicate)
     ("Arrange" rary-group rary-ungroup rary-group-select-members link-new rary-text-fit
      zoom-to raise toko-stack-collapse toko-tidy-chain)
@@ -2541,6 +2549,80 @@ panel of its images next to it: the chosen one goes."
                                              (file-attribute-size (file-attributes f)))))
                             files)
                     #'toko--copy-image-file)))))
+
+;;; Paste an image
+
+(defun toko--clipboard-images ()
+  "Return the image files of the clipboard of another program, or nil.
+PNG data goes to a new file in the assets directory first.  See
+`rary-image--clipboard'."
+  (when-let* ((clip (rary-image--clipboard)))
+    (if (eq (car clip) 'png)
+        (list (rary-image--paste-data (cdr clip)))
+      (cdr clip))))
+
+(defun toko--image-card-p (id)
+  "Return non-nil when the node ID is a card that can take an image link."
+  (when-let* ((node (rary-node id)))
+    (and (toko--node-card node) (rary-image--card-p node))))
+
+(defun toko--insert-images (id files)
+  "Add a link to each image of FILES at the end of the text of the card node ID.
+This is one undo step.  A toast says it.  Return ID."
+  (rary-undo-group
+    (dolist (file files)
+      (rary-image-insert-into-card id file)))
+  (toko--tell (format "Image added to \"%s\"" (rary-node-title (rary-node id))))
+  id)
+
+(defun toko-paste-image (id)
+  "Add the image of the clipboard at the end of the text of the card node ID.
+The image comes from another program: PNG data, an image file name or
+a file: URI.  It goes to assets/ of `toko-directory', and a link to it
+goes at the end of the text.  The card grows to show it.  This is one
+undo step.  Interactively, ID is the selected card."
+  (interactive (progn (toko--board-check)
+                      (let ((sel (rary-selected-nodes)))
+                        (unless (and sel (null (cdr sel)))
+                          (user-error "Select one card"))
+                        (list (car sel)))))
+  (unless (toko--image-card-p id)
+    (user-error "Images go in a card with Org or Markdown text"))
+  (toko--insert-images id (or (toko--clipboard-images) (user-error "The clipboard has no image"))))
+
+(defun toko-yank (&optional x y)
+  "Paste the image of the clipboard in a card, or else the copied nodes.
+An image of another program (PNG data, an image file name or a file:
+URI) goes at the end of the text of the selected card, when exactly
+one card is selected.  Else a new card \"Pasted image\" with the image
+comes centered on world X, Y.  Without X and Y, it comes under the
+pointer when the pointer is on the board, else at the center of the
+view.  Without an image, run `rary-paste' with X and Y.  This is C-y on
+a board."
+  (interactive)
+  (toko--board-check)
+  (let ((sel (rary-selected-nodes))
+        (files (toko--clipboard-images)))
+    (cond
+     ((not files) (rary-paste x y))
+     ((and sel (null (cdr sel)) (toko--image-card-p (car sel)))
+      (toko--insert-images (car sel) files))
+     (t
+      (unless x
+        (let* ((xy (rary--pointer-xy))
+               (c (rary-pixel-to-world (if xy (car xy) (/ (rary--width) 2.0))
+                                       (if xy (cdr xy) (/ (rary--height) 2.0)))))
+          (setq x (car c) y (cdr c))))
+      (let ((id (rary-undo-group
+                  (let ((id (rary-add-node :title "Pasted image" :format toko-default-format)))
+                    (dolist (file files)
+                      (rary-image-insert-into-card id file))
+                    (let ((n (rary-node id)))
+                      (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0))))
+                    id))))
+        (rary-select (list id))
+        (rary--fade-in (list id))
+        id)))))
 
 ;;; Find
 

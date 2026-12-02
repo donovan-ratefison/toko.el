@@ -96,12 +96,14 @@ Close the connections at the end."
                                     :args ("-c" "cat; echo; printf '%s|' \"${TOKO_DB-unset}\"; pwd"))))
                     (toko-agent-notify 'never))
                 (with-current-buffer buf
+                  ;; A remote agent cannot read the images: the link stays.
+                  (rary-update-node q :text "Split it.\n[[file:assets/x.png]]")
                   (toko-send-to-agent (rary-node q) "mock")
                   (should (toko-test--wait (lambda () (toko-thread-children (toko--node-card (rary-node q))))
                                            20))
                   (let ((answer (car (toko-thread-children (toko--node-card (rary-node q))))))
                     (should (equal (plist-get (toko-card answer) :body)
-                                   (format "Refactor the parser\n\nSplit it.\nunset|%s"
+                                   (format "Refactor the parser\n\nSplit it.\n[[file:assets/x.png]]\nunset|%s"
                                            (directory-file-name dir))))
                     ;; No snapshot of a remote folder: no Review changes.
                     (should-not (toko-agent-card-changes answer))

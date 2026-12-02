@@ -580,6 +580,29 @@
                 (should (equal prompts '("Refactor the parser\n\nSplit it."))))
               (should (toko-send-test--wait-answers q 4)))))))))
 
+(ert-deftest toko-send-test-image-paths ()
+  "A local agent gets the absolute names of the images of the cards; the card text stays."
+  (let ((toko-directory "/data/toko/"))
+    (should (equal (toko-agent--image-paths
+                    "[[file:assets/a b.png]] [[file:assets/x.png][Shot]] ![cap](assets/y%20z.png)")
+                   "[[file:/data/toko/assets/a b.png]] [[file:/data/toko/assets/x.png][Shot]] ![cap](/data/toko/assets/y%20z.png)"))
+    ;; Absolute names, web links, other links and other files stay.
+    (let ((other "[[file:/abs/q.png]] [[https://e.com/i.png]] [[*Head]] ![w](https://e.com/w.png) [[file:assets/doc.pdf]]"))
+      (should (equal (toko-agent--image-paths other) other))))
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,_) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (let ((toko-agent-notify 'never)
+              (toko-agent-choices-hint nil))
+          (with-current-buffer buf
+            (let ((q (toko-place-card (toko-card-create :title "Look" :body "[[file:assets/shot.png]]"))))
+              (toko-test--with-prompts
+                (toko-send-to-agent (rary-node q) "fake" nil t)
+                (should (equal prompts (list (format "Look\n\n[[file:%sassets/shot.png]]" toko-directory)))))
+              (should (toko-send-test--wait-answers q 1))
+              (should (equal (plist-get (toko-card (toko--node-card (rary-node q))) :body)
+                             "[[file:assets/shot.png]]")))))))))
+
 (defun toko-send-test--choice-agent ()
   "Write a fake claude that answers with a block of two choices.  Return its file."
   (let ((file (expand-file-name "choice-agent" toko-directory)))

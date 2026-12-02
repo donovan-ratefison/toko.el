@@ -1,6 +1,6 @@
 # Work with agents: a simple guide
 
-This guide shows six things that an agent can do on your board, with
+This guide shows seven things that an agent can do on your board, with
 one short example for each.
 
 ## The picture: a cork board
@@ -68,8 +68,8 @@ It links the three skills for claude and pi:
 - `toko-board`: the agent adds cards to your board, for example a
   plan.
 
-The other three features (choices, Review changes, an agent on another
-machine) need no skill.
+The other four features (choices, Review changes, an agent on another
+machine, a screenshot for the agent) need no skill.
 
 ## The agent asks, you click
 
@@ -451,6 +451,45 @@ the other machine.
 
 Details: [Agents on another machine](../README.md#agents-on-another-machine).
 
+## Show a screenshot to the agent
+
+**The problem.** The bug is easy to see and hard to describe: a
+broken layout, a strange error dialog.
+
+**The idea.** You paste the screenshot in the card. When you send the
+card, the agent gets the full name of the image file, and claude or
+pi reads the image.
+
+```
+  +--------------------------------------+
+  | The menu is cut on a phone           |   a
+  | +----------------------------------+ | -------> claude reads the
+  | |  [screenshot of the cut menu]    | |          image file
+  | +----------------------------------+ |
+  +--------------------------------------+
+```
+
+**Try it.**
+
+1. Take a screenshot to the clipboard (for example `PrtSc`, then copy).
+2. Select a card on the board, then press `C-y`. The image goes at the
+   end of the card text. With no card selected, `C-y` adds a new card
+   "Pasted image".
+3. Press `a`, then `RET`. The prompt names the image with its full
+   name, for example
+   `/home/me/.local/share/toko.el/assets/pasted-20261202-101500.png`.
+
+`C-y` in the editor of a card puts the image at point.
+
+**What it does not do.**
+
+- An agent on another machine cannot read the image: the files stay on
+  your computer.
+- A `plain` agent gets the name, but reads the image only when the
+  program can.
+
+Details: [Paste an image](../README.md#paste-an-image).
+
 ## Which feature for which need
 
 | You want to | Feature | Key or phrase |
@@ -461,3 +500,4 @@ Details: [Agents on another machine](../README.md#agents-on-another-machine).
 | Find an old decision | [toko-recall](#the-agent-remembers-your-old-cards) | "What did we decide about ...? Search my old cards." |
 | Run a slow build or test on a big machine | [toko-machines](#the-agent-uses-a-big-machine) | "Run the tests of myproject on tower." |
 | Work in a project of another machine | [An agent on another machine](#an-agent-on-another-machine) | `:directory "/ssh:tower:..."` in `toko-agents` |
+| Show a bug on the screen to the agent | [A screenshot](#show-a-screenshot-to-the-agent) | `C-y` on the card, then `a` |
