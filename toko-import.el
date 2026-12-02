@@ -98,11 +98,9 @@ automatic title of a card from this line, so the card would show it twice."
   (cdr (assoc (cdr (assoc name toko-import--colors)) rary-colors)))
 
 (defun toko-import--image (id url)
-  "Write the image of the data URL URL in assets/ and return its link target.
-ID is the Toko ID of the image: the file is assets/toko-ID.png (or
-.svg).  An image that is not PNG or SVG becomes PNG with
-`image-convert'.  Return nil when URL has no image data or when the
-conversion fails."
+  "Write the image of the data URL URL in assets/toko-ID.png and return its link.
+ID is the Toko ID of the image.  An SVG image stays SVG, another image
+becomes PNG.  Return nil when URL has no image data or a conversion fails."
   (when (and (stringp url) (string-match "\\`data:image/\\([a-z0-9.+-]+\\);base64," url))
     (let* ((type (match-string 1 url))
            (svg (equal type "svg+xml"))
@@ -255,32 +253,25 @@ other columns.  Return non-nil when the placement is new."
                  (list board node card x y w h z kind title color data))
      0))
 
-(defun toko-import--node (board card)
-  "Return the node of the local CARD on the local BOARD, or nil."
-  (caar (toko--select "SELECT node FROM placements WHERE board = ? AND card = ?"
-                      (list board card))))
-
-(defun toko-import--edge (board id src dst label kind)
-  "Add the edge ID from node SRC to node DST on BOARD when it is new.
-No edge is added when SRC and DST already have an edge.  LABEL and
+(defun toko-import--edge (board id from to label kind)
+  "Add the edge ID from the card FROM to the card TO on BOARD when it is new.
+No edge is added when their nodes already have an edge.  LABEL and
 KIND are its columns.  Return non-nil when the edge is new."
-  (and src dst
-       (not (toko--select "SELECT 1 FROM edges WHERE board = ? AND (id = ?
-                             OR (src = ? AND dst = ?) OR (src = ? AND dst = ?))"
-                          (list board id src dst dst src)))
-       (toko--exec "INSERT INTO edges (board, id, src, dst, label, kind) VALUES (?, ?, ?, ?, ?, ?)"
-                   (list board id src dst (and label (not (string-empty-p label)) label) kind))
-       t))
+  (cl-flet ((node (card) (caar (toko--select "SELECT node FROM placements WHERE board = ? AND card = ?"
+                                             (list board card)))))
+    (let ((src (node from)) (dst (node to)))
+      (and src dst
+           (not (toko--select "SELECT 1 FROM edges WHERE board = ? AND (id = ?
+                                 OR (src = ? AND dst = ?) OR (src = ? AND dst = ?))"
+                              (list board id src dst dst src)))
+           (toko--exec "INSERT INTO edges (board, id, src, dst, label, kind) VALUES (?, ?, ?, ?, ?, ?)"
+                       (list board id src dst (and label (not (string-empty-p label)) label) kind))
+           t))))
 
 (defun toko-import--answer (card cards in-links out-links comments)
   "Return (QUESTION AGENT) when the Toko CARD is an agent answer, else nil.
-A Herdr reply and a robot answer have the origin \"herdr\" or
-\"robot\".  The question is the card of the board link to CARD, else
-the source of a link \"derived_by_recipe\" that is not a robot recipe.
-The agent comes from the comment \"Reply from AGENT\" of Toko, else
-from the label of the board link.  CARDS is the hash table of the
-Toko cards, IN-LINKS the board links to CARD, OUT-LINKS its card
-links and COMMENTS its comments."
+CARDS is the hash table of the Toko cards, IN-LINKS the board links to
+CARD, OUT-LINKS its card links and COMMENTS its comments."
   (let ((origin (alist-get 'origin card)))
     (when (member origin '("herdr" "robot"))
       (let* ((link (car in-links))
@@ -300,9 +291,8 @@ links and COMMENTS its comments."
 
 (defun toko-import--refresh (boards fits)
   "Show the new state of the imported BOARDS (local IDs) in their buffers.
-An open buffer reads its board again.  FITS is an alist (BOARD . NODES)
-of the cards without a height: they get the height of their text, at
-most `toko-import--max-height'."
+FITS is an alist (BOARD . NODES) of the cards without a height: they
+get the height of their text, at most `toko-import--max-height'."
   (dolist (board boards)
     (let* ((open (toko--board-buffer board))
            (nodes (alist-get board fits)))
@@ -341,8 +331,7 @@ list of (ID NAME) of the imported boards."
          (card-tags (toko-import--group (alist-get 'cardTags data) 'cardId))
          (comments (toko-import--group (alist-get 'comments data) 'cardId))
          (revisions (toko-import--group
-                     (sort (copy-sequence (alist-get 'revisions data))
-                           (lambda (a b) (string< (alist-get 'createdAt a) (alist-get 'createdAt b))))
+                     (sort (alist-get 'revisions data) :key (lambda (r) (or (alist-get 'createdAt r) "")))
                      'cardId))
          (images (toko-import--group (alist-get 'images data) 'cardId))
          (in-links (toko-import--group (alist-get 'boardLinks data) 'toCardId))
@@ -424,16 +413,14 @@ list of (ID NAME) of the imported boards."
                   (from (gethash (alist-get 'fromCardId l) locals))
                   (to (gethash (alist-get 'toCardId l) locals)))
               (when (and board from to
-                         (toko-import--edge board (alist-get 'id l) (toko-import--node board from)
-                                            (toko-import--node board to) (alist-get 'label l) "arrow"))
+                         (toko-import--edge board (alist-get 'id l) from to (alist-get 'label l) "arrow"))
                 (toko-import--count 'edges))))
           (dolist (l (alist-get 'links data))
             (let ((from (gethash (alist-get 'fromCardId l) locals))
                   (to (gethash (alist-get 'toCardId l) locals)))
               (when (and from to)
                 (dolist (board (delete-dups (hash-table-values boards)))
-                  (when (toko-import--edge board (alist-get 'id l) (toko-import--node board from)
-                                           (toko-import--node board to)
+                  (when (toko-import--edge board (alist-get 'id l) from to
                                            (string-replace "_" " " (or (alist-get 'relation l) ""))
                                            "dashed")
                     (toko-import--count 'edges))))))
@@ -468,8 +455,7 @@ list of (ID NAME) of the imported boards."
   "Add the Toko TAGS (alists) to the table tags, in their Toko order.
 A tag that exists keeps its color and its style when they are set;
 else it gets the Toko values.  A Toko favorite becomes a favorite."
-  (dolist (tag (sort (copy-sequence tags)
-                     (lambda (a b) (< (or (alist-get 'position a) 0) (or (alist-get 'position b) 0)))))
+  (dolist (tag (sort tags :key (lambda (tag) (or (alist-get 'position tag) 0))))
     (let* ((name (toko-tag-normalize (alist-get 'name tag)))
            (color (car (assoc (alist-get 'color tag) toko-tag-palette)))
            (style (toko--style-json (toko-style-from-alist (alist-get 'style tag)))))
