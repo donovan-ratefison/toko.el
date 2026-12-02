@@ -13,6 +13,7 @@
 (require 'toko)
 (require 'toko-library)
 (require 'toko-agent)
+(declare-function toko-ui--send-spec "toko-ui" ())
 
 (defconst toko-test--fake-agent
   (expand-file-name "../scripts/fake-agent.sh"
@@ -786,9 +787,12 @@ an editor saves, closes and shows the dialog once."
               (pcase-let ((`(,id ,editor) (reply "And the tests?")))
                 (with-current-buffer editor (rary-text-edit-ctrl-c-ctrl-c))
                 (should-not (buffer-live-p editor))
-                (should (equal (rary-node-text (rary-node id)) "And the tests?"))
+                ;; The first line is the title of the reply.
+                (should (equal (rary-node-title (rary-node id)) "And the tests?"))
+                (should (equal (rary-node-text (rary-node id)) ""))
                 (should (equal (rary-selected-nodes) (list id)))
                 (should (equal (plist-get toko-ui--send :node) id))
+                (should (equal (plist-get (toko-ui--send-spec) :title) "Send \"And the tests?\""))
                 (should (equal (alist-get 'agent (rary-panel-values)) "fake"))
                 ;; The send continues the conversation of the answer.
                 (should (equal (plist-get (cl-find "fake" (plist-get (plist-get toko-ui--send :options) :agents)

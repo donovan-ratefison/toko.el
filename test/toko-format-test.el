@@ -191,6 +191,51 @@ and the database keeps it."
           (with-current-buffer editor
             (rary-text-edit-abort)))))))
 
+(ert-deftest toko-format-test-new-card-title ()
+  "The first line of the text of a new card becomes its title at the save.
+The Org or Markdown heading mark goes.  A card with an other title
+keeps it.  The title and the text are one undo step and one version."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (rary-text-edit-display 'bottom-window)
+           (buf (toko-test--open "A")))
+      (switch-to-buffer buf)
+      (delete-other-windows)
+      (cl-flet ((new (text &optional title)
+                  ;; `n', then TEXT in the editor and C-c C-c.  TITLE renames the card first.
+                  (set-buffer buf)
+                  (execute-kbd-macro "n")
+                  ;; The editor has the focus: it is the current buffer now.
+                  (set-buffer buf)
+                  (let ((id (car (rary-selected-nodes))))
+                    (when title
+                      (rary-update-node id :title title))
+                    (with-current-buffer (rary-text--editor buf id)
+                      (insert text)
+                      (rary-text-edit-ctrl-c-ctrl-c))
+                    (set-buffer buf)
+                    (rary-node id))))
+        (let ((n (new "  Plan the CSV export  ")))
+          (should (equal (rary-node-title n) "Plan the CSV export"))
+          (should (equal (rary-node-text n) "")))
+        (let* ((n (new "\nLine one\nLine two\nLine three"))
+               (card (toko--node-card n)))
+          (should (equal (rary-node-title n) "Line one"))
+          (should (equal (rary-node-text n) "Line two\nLine three"))
+          (toko-flush)
+          (should (equal (plist-get (toko-card card) :title) "Line one"))
+          (should (= (length (toko-card-history card)) 1))
+          ;; One undo step gives back the empty new card.
+          (rary-undo)
+          (should (equal (rary-node-title n) toko--new-title))
+          (should-not (rary-node-text n)))
+        (should (equal (rary-node-title (new "* Org title\nBody")) "Org title"))
+        (let ((toko-default-format 'markdown))
+          (should (equal (rary-node-title (new "# Markdown title\nBody")) "Markdown title")))
+        (let ((n (new "First line\nBody" "Mine")))
+          (should (equal (rary-node-title n) "Mine"))
+          (should (equal (rary-node-text n) "First line\nBody")))))))
+
 (ert-deftest toko-format-test-edit-place ()
   "The database keeps the place of the editors that the user chose."
   (toko-test--with-db

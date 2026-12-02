@@ -1032,6 +1032,8 @@ This is in `post-command-hook' for one command."
     (when (buffer-live-p board)
       (with-current-buffer board
         (when (rary-node id)
+          ;; The flush gives the node its card: the editor is a card editor.
+          (toko-flush)
           (rary-text-edit id))))))
 
 (defun toko--changed (_op type id)
@@ -1939,6 +1941,33 @@ and no text), or for a card that has an answer or a run."
     (toko--send-dialog-on rary-text--edit-board (rary-node-id node))))
 
 (add-hook 'rary-text-edit-closed-functions #'toko--editor-closed)
+
+(declare-function toko-capture--split "toko-capture" (text))
+
+(defun toko--editor-save (save)
+  "Call SAVE, the save of an editor; first give a new card its title.
+This is an `:around' advice of `rary-text-edit-save'.  In the editor of
+a card with the title `toko--new-title' and a text, the first line of
+the text becomes the title (as in `toko-capture--split') and the
+editor keeps the other lines.  The title and the text are one undo step.
+The database gets them at once: the Send dialog reads the title there."
+  (require 'toko-capture)
+  (let* ((node (toko--editor-node))
+         (split (and node (equal (rary-node-title node) toko--new-title)
+                     (toko-capture--split (buffer-substring-no-properties (point-min) (point-max)))))
+         (editor (current-buffer)))
+    (if (not split)
+        (funcall save)
+      (delete-region (point-min) (point-max))
+      (insert (cdr split))
+      (with-current-buffer rary-text--edit-board
+        (rary-undo-group
+          (rary-update-node (rary-node-id node) :title (car split))
+          (with-current-buffer editor
+            (funcall save)))
+        (toko-flush)))))
+
+(advice-add 'rary-text-edit-save :around #'toko--editor-save)
 
 (defvar-keymap toko-card-edit-mode-map
   "C-c C-x F" #'toko-edit-toggle-format

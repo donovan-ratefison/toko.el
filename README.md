@@ -281,6 +281,10 @@ resized keeps its height. This fit is not an undo step.
   at the right side or at the bottom. A floating editor opens next to
   the card when there is room, so that the card stays in view. Cards
   that toko adds (answers, import, capture, plan) open no editor.
+  The first line is the title: when you save a card that has the
+  title "New card" (a new card, a reply), the first line of its text
+  becomes its title, without its Org `*` or Markdown `#`, and the
+  other lines become its text. A card with another title keeps it.
 - `RET` opens the editor of the card. A save of the editor saves the
   card and keeps the old text in the history. Send in the header line
   of the editor (`C-c C-x S`, `toko-edit-send`) saves the card, closes
@@ -1394,7 +1398,8 @@ reply in the panel Choose) adds a new empty card under the answer, in
 the column of the answers, with an edge from the answer and the tag
 `reply`, and opens its editor. Write the follow-up, then `C-c C-c`
 (Save in the header line): the editor saves and closes, and the Send
-dialog opens with the agent of the answer. `RET` sends the reply in
+dialog opens with the agent of the answer. The first line of the
+follow-up is the title of the reply. `RET` sends the reply in
 the conversation of the answer, also when the agent has moved to
 another session. `Esc` keeps the reply on the board, not sent: `a`
 sends it later. The dialog does not open when the reply stays empty,
