@@ -686,34 +686,24 @@ TEXT nil starts a new text block: a blank line after the text before."
 (defun toko-agent--show-event (view kind obj)
   "Show the event OBJ (an alist) of a run of KIND in the buffer VIEW.
 Only the text and the tool uses show."
-  (let ((type (alist-get 'type obj)))
-    (pcase kind
-      ('claude
-       (pcase type
-         ("stream_event"
-          (let ((event (alist-get 'event obj)))
-            (pcase (alist-get 'type event)
-              ("content_block_start"
-               (when (equal (alist-get 'type (alist-get 'content_block event)) "text")
-                 (toko-agent--view-text view nil)))
-              ("content_block_delta"
-               (let ((delta (alist-get 'delta event)))
-                 (when (equal (alist-get 'type delta) "text_delta")
-                   (toko-agent--view-text view (alist-get 'text delta))))))))
-         ("assistant"
-          (let ((content (alist-get 'content (alist-get 'message obj))))
-            (dolist (part (and (listp content) content))
-              (when (and (consp part) (equal (alist-get 'type part) "tool_use"))
-                (toko-agent--view-tool view (alist-get 'name part) (alist-get 'input part))))))))
-      ('pi
-       (pcase type
-         ("message_update"
-          (let ((event (alist-get 'assistantMessageEvent obj)))
-            (pcase (alist-get 'type event)
-              ("text_start" (toko-agent--view-text view nil))
-              ("text_delta" (toko-agent--view-text view (alist-get 'delta event))))))
-         ("tool_execution_start"
-          (toko-agent--view-tool view (alist-get 'toolName obj) (alist-get 'args obj))))))))
+  (let* ((event (alist-get (if (eq kind 'pi) 'assistantMessageEvent 'event) obj))
+         (delta (alist-get 'delta event)))
+    (pcase (list kind (alist-get 'type obj) (alist-get 'type event))
+      ('(claude "stream_event" "content_block_start")
+       (when (equal (alist-get 'type (alist-get 'content_block event)) "text")
+         (toko-agent--view-text view nil)))
+      ('(claude "stream_event" "content_block_delta")
+       (when (equal (alist-get 'type delta) "text_delta")
+         (toko-agent--view-text view (alist-get 'text delta))))
+      (`(claude "assistant" ,_)
+       (let ((content (alist-get 'content (alist-get 'message obj))))
+         (dolist (part (and (listp content) content))
+           (when (and (consp part) (equal (alist-get 'type part) "tool_use"))
+             (toko-agent--view-tool view (alist-get 'name part) (alist-get 'input part))))))
+      ('(pi "message_update" "text_start") (toko-agent--view-text view nil))
+      ('(pi "message_update" "text_delta") (toko-agent--view-text view delta))
+      (`(pi "tool_execution_start" ,_)
+       (toko-agent--view-tool view (alist-get 'toolName obj) (alist-get 'args obj))))))
 
 (defun toko-agent--filter (proc string)
   "Add STRING to the output buffer of PROC, then read its new complete lines.
