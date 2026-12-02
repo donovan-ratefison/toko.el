@@ -314,7 +314,7 @@ make install
   (let ((inhibit-message t))
     (push (apply #'message format args) gif--errors)))
 
-(defconst gif--steps
+(defvar gif--steps
   `(;; 1. The board, wide, then the camera moves in to the post.
     (0.3 ,#'gif--setup)
     (0.8 ,(lambda ()
@@ -458,6 +458,8 @@ and reads the pointer moves and the keys."
 ;; The size is the text area: the border of the clean frame comes around it.
 (let ((border (* 2 (frame-parameter nil 'internal-border-width))))
   (set-frame-size nil (- (x-display-pixel-width) border) (- (x-display-pixel-height) border) t))
-(gif--play gif--steps)
+;; A scene of scripts/gif-NAME.el sets its steps and plays them.
+(unless (getenv "GIF_SCENE")
+  (gif--play gif--steps))
 
 ;;; gif.el ends here

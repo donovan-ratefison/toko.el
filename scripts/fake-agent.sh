@@ -20,7 +20,14 @@
 #                     this text, and the exit code is 0.
 #   FAKE_AGENT_STATE  a directory for the session counter and the turns.
 #   FAKE_AGENT_LOG    a file: each run appends its arguments as one line.
+#   FAKE_AGENT_HOOK   a program: it gets the prompt on its standard input
+#                     and runs in the folder of the agent.  A non-empty
+#                     output is the answer.
 prompt=$(cat)
+custom=
+if [ -n "${FAKE_AGENT_HOOK:-}" ]; then
+  custom=$(printf '%s\n' "$prompt" | "$FAKE_AGENT_HOOK")
+fi
 first=$(printf '%s\n' "$prompt" | head -n 1)
 
 if [ -n "${FAKE_AGENT_LOG:-}" ]; then
@@ -75,6 +82,10 @@ if [ "${FAKE_AGENT_FAIL:-0}" = 1 ]; then
 fi
 
 answer() {
+  if [ -n "$custom" ]; then
+    printf '%s' "$custom"
+    return
+  fi
   printf '## Plan for "%s"\n\n' "$first"
   printf -- '- Read the parts of the card one at a time.\n'
   printf -- '- Write a small test first.\n'

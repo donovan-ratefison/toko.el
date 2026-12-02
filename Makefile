@@ -19,7 +19,7 @@ clean-emacs = $(EMACS) -Q $(LOAD) \
   --eval "(setq inhibit-startup-screen t)" \
   --eval "(load-theme '$(1) t)" -l toko-demo -f toko-demo-frame
 
-.PHONY: test elc compile demo run check shots video gif install-skills
+.PHONY: test elc compile demo run check shots video gif gif-choices gif-review gif-plan install-skills
 
 test:
 	$(EMACS) -Q --batch $(LOAD) -L test $(foreach f,$(wildcard test/*-test.el),--eval "(require '$(basename $(notdir $(f))))") -f ert-run-tests-batch-and-exit
@@ -73,3 +73,9 @@ shots: elc
 gif: elc
 	scripts/gif.sh out/gif $(EMACS) $(LOAD)
 	cp out/gif/toko.gif docs/toko.gif
+
+# The GIF of one feature in docs/NAME.gif: scripts/gif-NAME.el plays it
+# on the same private X server, after scripts/gif.el.
+gif-%: elc
+	GIF_SCENE=$* scripts/gif.sh out/gif $(EMACS) $(LOAD)
+	cp out/gif/$*.gif docs/$*.gif
