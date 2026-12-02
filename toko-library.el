@@ -16,7 +16,8 @@
 ;; the tags).  A row shows the title, the tags and an excerpt with the
 ;; match, and the date of the last change.  A click on a row, or `RET',
 ;; puts the card on the board, or goes to it when the board has it.
-;; The buttons act on the selected row: History, Edit and Archive.
+;; The buttons act on the selected row: History, Edit, Delete (for
+;; good, after a question) and Archive.
 
 ;;; Code:
 
@@ -102,6 +103,7 @@ the first row."
                                    "No card matches. Try other words, or show the archived cards."))))))
           :buttons `((:key history :label "History")
                      (:key edit :label "Edit")
+                     (:key delete :label "Delete...")
                      (:key archive :label ,(if archived "Restore" "Archive"))
                      (:key place :label ,(if (and card (or (toko--card-node card) (toko-stack-hiding card)))
                                                   "Show" "Place")
@@ -138,6 +140,8 @@ rows.  A click on a row places its card; the arrow keys only select."
            ('place (toko-library-place card))
            ('edit (toko-library-edit card))
            ('history (toko-history card))
+           ('delete (toko-delete-cards (list card) t)
+                    (toko-library--show))
            ('archive (toko-library-archive card)
                      (setq toko-library--card card)
                      (toko-library--show)))))))

@@ -1259,6 +1259,7 @@ The library uses it to show the new state.")
   "<delete>" #'toko-archive
   "<deletechar>" #'toko-archive
   "S-<delete>" #'toko-remove-from-board
+  "D" #'toko-delete-card
   "H" #'toko-toggle-archived
   "U" #'toko-restore)
 
@@ -1677,7 +1678,7 @@ VALUE.  The other items show KEYS."
     "--"
     toko-archive toko-restore
     ("More" rename rary-text-edit-side rary-text-edit-bottom toko-history
-     rary-image-insert-into-card rary-text-visit-source rary-text-detach delete))
+     rary-image-insert-into-card rary-text-visit-source rary-text-detach delete toko-delete))
   "Layout of the context menu of a card, as in the Toko app.
 An element is the key of an item, \"--\" (a separator) or (NAME KEY...),
 a submenu.  The frequent actions are at the top level.  An item that
@@ -2107,7 +2108,8 @@ A click on a row, or `RET', calls FN with the value of the row."
     (toko-restore "Restore" toko-restore "restore" :if (toko--archived-node-p node))
     (toko-archive "Archive" toko-archive "archive" :if (not (toko--archived-node-p node)))
     ;; The Delete item of rary: the node leaves the board, the card stays.
-    (delete "Remove from board..." toko-remove-from-board "delete"))
+    (delete "Remove from board..." toko-remove-from-board "delete")
+    (toko-delete "Delete for good..." toko-delete-card "delete"))
   "The actions of a card: (KEY LABEL COMMAND ICON . PROPS), in the order of More.
 KEY is the key of the item in the context menu (see `toko--card-menu')
 and of the row in More.  COMMAND runs on the selected card; a function
@@ -2180,7 +2182,8 @@ The row Format gives the other format, with its icon."
 ;; archived cards of a board, faded, and `toko-restore' (U) brings a
 ;; card back at its place.  `toko-remove-from-board' (S-<delete>) is
 ;; the old delete: the node and its placement go, the card stays in the
-;; library.
+;; library.  `toko-delete-card' (D) deletes the card for good: it
+;; leaves the database, all boards and the library, with no undo.
 
 (defun toko--archived-node-p (node)
   "Return non-nil when NODE is the node of an archived card."
@@ -2389,6 +2392,73 @@ The change is one undo step."
       (when archived
         (toko--drop-placements archived)))
     (toko-flush)))
+
+(defun toko-delete-cards (cards &optional confirm)
+  "Delete CARDS (a list of card IDs) for good, from the database.
+They leave all boards and the library.  Their history, threads, stack
+places and scheduled sends go with them (the foreign keys of the
+database), and the edges of their nodes too.  With CONFIRM non-nil,
+ask first.  A card with a running or a queued send signals a
+`user-error'.  This is not an undo step, and the boards that had the
+cards lose their undo history.  Return the deleted cards, or nil when
+the answer is no."
+  (when (and (featurep 'toko-agent)
+             (cl-find-if (lambda (run) (member (plist-get run :card) cards)) (toko-agent-runs)))
+    (user-error "A send of this card runs or waits: stop it first"))
+  (let ((n (toko--count (length cards) "card")))
+    (when (or (not confirm)
+              (yes-or-no-p (format "Delete %s for good? They leave all boards and the library. \
+This cannot be undone. " n)))
+      (toko--flush-all)
+      (let* ((json (json-serialize (vconcat cards)))
+             (boards (mapcar #'car (toko--select "SELECT DISTINCT board FROM placements
+                                                   WHERE card IN (SELECT value FROM json_each(?))"
+                                                 (list json)))))
+        (toko--transaction
+          (toko--exec "DELETE FROM edges WHERE EXISTS
+                         (SELECT 1 FROM placements p WHERE p.board = edges.board
+                            AND p.node IN (edges.src, edges.dst)
+                            AND p.card IN (SELECT value FROM json_each(?)))"
+                      (list json))
+          (toko--exec "DELETE FROM cards WHERE id IN (SELECT value FROM json_each(?))" (list json)))
+        ;; The database has the change: the boards only show it.  An
+        ;; older undo step of a board with the card would make the card
+        ;; again (`toko--save-card-node'), so these boards lose their undo
+        ;; history.
+        (dolist (buf (toko--boards))
+          (with-current-buffer buf
+            (when (memq toko--board boards)
+              (rary--reset-undo)))))
+      (dolist (buf (toko--boards))
+        (with-current-buffer buf
+          (let ((rary-inhibit-change-hooks t)
+                (rary-inhibit-undo t))
+            (when-let* ((ids (cl-loop for node in (rary-nodes)
+                                      when (member (toko--node-card node) cards)
+                                      collect (rary-node-id node))))
+              (rary-delete-nodes ids)))
+          (toko-ui-update-title)))
+      (dolist (card cards)
+        (remhash card toko--card-labels))
+      ;; The stacks show their new members (`toko-stack--sync').
+      (run-hooks 'toko-cards-changed-hook)
+      (toko--tell (format "%s deleted" n))
+      cards)))
+
+(defun toko-delete-card ()
+  "Delete the selected cards for good, after a question.
+The cards leave the database, all boards and the library.  Archived
+cards that the board shows can go too.  There is no undo."
+  (interactive)
+  (toko--board-check)
+  ;; A new card gets its ID on the save.
+  (toko-flush)
+  (toko-delete-cards (or (cl-loop for id in (rary-selected-nodes)
+                                  for node = (rary-node id)
+                                  when (toko--card-node-p node)
+                                  collect (toko--node-card node))
+                         (user-error "Select a card"))
+                     t))
 
 ;;; Copy text and images
 
