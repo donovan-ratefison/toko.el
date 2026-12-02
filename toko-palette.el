@@ -55,11 +55,6 @@
 The card actions come from `toko--actions'.  The badge is the key of
 KEYS, else of COMMAND, in `toko-board-mode-map' (see `toko--key').")
 
-(defconst toko-palette-card-limit 8 "The number of cards that the palette shows at most.")
-
-(defconst toko-palette--icon (expand-file-name "search.svg" toko--icons)
-  "Icon of the palette panel.")
-
 (defvar-local toko-palette--query ""
   "In a board buffer, the text of the search field of the palette.")
 
@@ -71,10 +66,9 @@ For example \"tag li\" matches \"Tag list...\"."
               (split-string (downcase query) "[^[:alnum:]]+" t))))
 
 (defun toko-palette--rows (query)
-  "Return the rows of the palette for the text QUERY.
-The groups come in this order: actions, agents, boards, cards.  A row
-value is (KIND . X): (action . COMMAND), (agent . NAME),
-\(board . ID) or (card . ID)."
+  "Return the rows of the palette for QUERY: actions, agents, boards, cards.
+A row value is (action . COMMAND), (agent . NAME), (board . ID) or
+\(card . ID)."
   (let ((selected (length (toko-agent-selected-cards))))
     (append
      (cl-loop for (command title keys) in toko-palette-commands
@@ -86,18 +80,12 @@ value is (KIND . X): (action . COMMAND), (agent . NAME),
               when (toko-palette--match query title)
               collect (list :value (cons 'agent name) :title title
                             ;; No detail: the rows of the list stay one line high.
-                            :badge (if (> selected 0)
-                                       (format "%d %s" selected (if (= selected 1) "card" "cards"))
-                                     "Select a card first")
+                            :badge (if (> selected 0) (toko--count selected "card") "Select a card first")
                             :disabled (= selected 0)))
-     (cl-loop for (id name count)
-              in (toko--select "SELECT b.id, b.name, count(p.card) FROM boards b
-                                  LEFT JOIN placements p ON p.board = b.id
-                                GROUP BY b.id ORDER BY b.opened DESC, b.id")
+     (cl-loop for (id name count) in (toko--board-counts)
               when (toko-palette--match query name)
               collect (list :value (cons 'board id) :title name
-                            :badge (concat (format "%d %s" count (if (= count 1) "card" "cards"))
-                                           (and (eql id toko--board) " · Open"))))
+                            :badge (concat (toko--count count "card") (and (eql id toko--board) " · Open"))))
      (unless (string-blank-p query)
        (mapcar (lambda (c)
                  (let ((excerpt (toko-excerpt c))
@@ -107,13 +95,13 @@ value is (KIND . X): (action . COMMAND), (agent . NAME),
                          :detail (cond ((not (string-empty-p excerpt)) excerpt)
                                        (tags (mapconcat (lambda (tag) (concat "#" tag)) tags " ")))
                          :badge (and (toko--card-node (plist-get c :id)) "On this board"))))
-               (toko-search query :limit toko-palette-card-limit))))))
+               (toko-search query :limit 8))))))
 
 (defun toko-palette--spec ()
   "Return the panel spec of the palette for `toko-palette--query'."
   (let ((rows (toko-palette--rows toko-palette--query)))
     (list :title "Command palette"
-          :icon toko-palette--icon
+          :icon (toko--icon "search")
           :width 560
           :focus 'query
           :sections

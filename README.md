@@ -512,8 +512,9 @@ groups, in this order. A row is one line (its title and a badge), so
    once, with its default model. The badge gives the number of selected
    cards. Without a selected card, the row is off and its badge says
    "Select a card first".
-3. Boards: open the board. The badge gives its number of cards, and
-   "Open" for the board that shows ("6 cards · Open").
+3. Boards: open the board. The badge gives its number of cards that
+   are not archived, as the title of the board, and "Open" for the
+   board that shows ("6 cards · Open").
 4. Cards: the cards that match the text, with the full text search of
    the library (8 cards at most). The detail is an excerpt of the
    match. `RET` on a card selects it when it is on this board ("On this

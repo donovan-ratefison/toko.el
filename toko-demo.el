@@ -137,10 +137,8 @@ one when toko goes to the other state (`toko-dark-p')."
 
 (defun toko-demo--look ()
   "Give the clean frame of toko the light or dark state of toko.
-The Emacs theme of `toko-demo-themes' that has the state replaces the
-other one.  The echo area, the fringes and the window borders get the
-colors of the Toko look (`toko-look-colors'): they read as one surface
-with the boards.  This is in `toko-look-changed-hook'."
+Swap the themes of `toko-demo-themes', and give the echo area, the
+fringes and the borders the colors of the Toko look."
   (let* ((dark (toko-dark-p))
          (want (if dark (cdr toko-demo-themes) (car toko-demo-themes)))
          (other (if dark (car toko-demo-themes) (cdr toko-demo-themes))))

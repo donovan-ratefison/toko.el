@@ -255,8 +255,8 @@ Add a new step at the end; never change an old one.")
   "Close the database."
   (when toko--db
     (sqlite-close toko--db))
-  (setq toko--tags nil)
-  (setq toko--db nil
+  (setq toko--tags nil
+        toko--db nil
         toko--db-file nil))
 
 (defun toko--select (sql &optional values)
@@ -271,9 +271,7 @@ Add a new step at the end; never change an old one.")
   "Return the value of the setting KEY, or nil.
 The value is the JSON of the table settings: an object is a plist, an
 array is a list, null and false are nil."
-  (when-let* ((json (caar (toko--select "SELECT value FROM settings WHERE key = ?" (list key)))))
-    (json-parse-string json :object-type 'plist :array-type 'list
-                       :null-object nil :false-object nil)))
+  (toko--json-data (caar (toko--select "SELECT value FROM settings WHERE key = ?" (list key)))))
 
 (defun toko-set-setting (key value)
   "Set the setting KEY to VALUE, a value that `json-serialize' takes.
@@ -357,22 +355,19 @@ Keys: :title :body :format :tags (a list) :color :archived.  A new body
 keeps the old one in the history (the last 50)."
   (let ((old (or (toko-card id) (error "Unknown card: %s" id)))
         sets values)
-    (cl-loop for (key val) on plist by #'cddr
-             for col = (pcase key
-                         (:title "title") (:body "body") (:format "format") (:tags "tags")
-                         (:color "color") (:archived "archived")
-                         (_ (error "Unknown card key: %S" key)))
-             for db-val = (pcase key
-                            (:format (symbol-name val))
-                            (:tags (toko-tags-string val))
-                            (:archived (if val 1 0))
-                            (_ val))
-             for old-val = (pcase key
-                             (:format (symbol-name (plist-get old :format)))
-                             (:archived (if (plist-get old :archived) 1 0))
-                             (_ (plist-get old key)))
-             unless (equal db-val old-val)
-             do (push (concat col " = ?") sets) (push db-val values))
+    (cl-flet ((db (key val)
+                (pcase key
+                  (:format (symbol-name val))
+                  ;; The old tags are a string, the new ones a list.
+                  (:tags (if (listp val) (toko-tags-string val) val))
+                  (:archived (if val 1 0))
+                  (_ val))))
+      (cl-loop for (key val) on plist by #'cddr
+               unless (memq key '(:title :body :format :tags :color :archived))
+               do (error "Unknown card key: %S" key)
+               unless (equal (db key val) (db key (plist-get old key)))
+               do (push (concat (substring (symbol-name key) 1) " = ?") sets)
+               (push (db key val) values)))
     (when sets
       (toko--transaction
         (toko--tag-ensure (plist-get plist :tags))
@@ -383,7 +378,7 @@ keeps the old one in the history (the last 50)."
           (toko--exec "DELETE FROM history WHERE card = ? AND id NOT IN
                           (SELECT id FROM history WHERE card = ? ORDER BY id DESC LIMIT ?)"
                         (list id id toko--history-limit)))
-        ;; The column names come from the `pcase' above, never from the caller.
+        ;; The column names come from the list above, never from the caller.
         (toko--exec (format "UPDATE cards SET %s, updated = ? WHERE id = ?"
                               (string-join (nreverse sets) ", "))
                       (append (nreverse values) (list (float-time) id))))
@@ -407,24 +402,20 @@ TEXT is words; each word matches the start of a word of the title, the
 body or the tags.  TAG is one tag.  ARCHIVED non-nil also returns the
 archived cards.  Each card is a plist of `toko-card' with :snippet,
 a part of the body with the matches between the characters 1 and 2."
-  (let* ((query (and text (toko--fts-query text)))
-         (cols (mapconcat (lambda (c) (concat "c." (symbol-name c))) toko--card-columns ", "))
-         (sql (concat "SELECT " cols ", "
-                      (if (string-empty-p (or query "")) "NULL"
-                        "snippet(cards_fts, 1, char(1), char(2), '...', 12)")
-                      " FROM cards c"
-                      (if (string-empty-p (or query "")) ""
-                        " JOIN cards_fts ON cards_fts.rowid = c.rowid AND cards_fts MATCH ?")
-                      " WHERE (? OR c.archived = 0)"
-                      (if tag " AND instr(c.tags, ?) > 0" "")
-                      " ORDER BY c.updated DESC LIMIT ?"))
-         (values (append (unless (string-empty-p (or query "")) (list query))
-                         (list (if archived 1 0))
-                         (and tag (list (concat ":" tag ":")))
-                         (list limit))))
+  (let ((query (and text (split-string text nil t) (toko--fts-query text))))
     (mapcar (lambda (row)
               (append (toko--card-plist row) (list :snippet (car (last row)))))
-            (toko--select sql values))))
+            (toko--select
+             (concat "SELECT "
+                     (mapconcat (lambda (c) (concat "c." (symbol-name c))) toko--card-columns ", ")
+                     (if query ", snippet(cards_fts, 1, char(1), char(2), '...', 12) FROM cards c
+                                  JOIN cards_fts ON cards_fts.rowid = c.rowid AND cards_fts MATCH ?"
+                       ", NULL FROM cards c")
+                     " WHERE (? OR c.archived = 0)"
+                     (if tag " AND instr(c.tags, ?) > 0" "")
+                     " ORDER BY c.updated DESC LIMIT ?")
+             (append (and query (list query)) (list (if archived 1 0))
+                     (and tag (list (concat ":" tag ":"))) (list limit))))))
 
 (defun toko-excerpt (card &optional width)
   "Return the excerpt of the plist CARD of `toko-search' as plain text on one line.
@@ -460,6 +451,14 @@ its appearance, background color and pattern (see `toko-look')."
 (defun toko-boards ()
   "Return the boards as a list of (ID NAME), the last opened first."
   (toko--select "SELECT id, name FROM boards ORDER BY opened DESC, id"))
+
+(defun toko--board-counts ()
+  "Return the boards as a list of (ID NAME COUNT), the last opened first.
+COUNT is the number of the cards of the board that are not archived."
+  (toko--select "SELECT b.id, b.name, count(c.id) FROM boards b
+                   LEFT JOIN placements p ON p.board = b.id
+                   LEFT JOIN cards c ON c.id = p.card AND c.archived = 0
+                 GROUP BY b.id ORDER BY b.opened DESC, b.id"))
 
 (defun toko--board-row (id)
   "Return (NAME VIEW APPEARANCE BACKGROUND PATTERN DIRECTORY) of board ID."
@@ -576,9 +575,8 @@ See `toko-appearance'."
 
 (defun toko--look-faces ()
   "Give the faces of toko the colors of the state `toko-dark-p'.
-A face of toko with a dark spec first, ((background dark)), and a light
-spec last gets one of the two as its override spec: the face does not
-follow the Emacs theme, but the state of toko."
+A face with a dark spec first and a light spec last gets one of them as
+its override spec: it follows toko, not the Emacs theme."
   (let ((dark (toko-dark-p)))
     (dolist (face (face-list))
       (when-let* (((string-prefix-p "toko-" (symbol-name face)))
@@ -675,10 +673,8 @@ Keys: :color :style :position :favorite."
 
 (defun toko-tag-names ()
   "Return the names of all tags in position order."
-  (let (names)
-    (maphash (lambda (k _) (push k names)) (toko--tag-table))
-    (sort names (lambda (a b) (< (plist-get (toko-tag a) :position)
-                                 (plist-get (toko-tag b) :position))))))
+  (sort (cl-loop for name being the hash-keys of (toko--tag-table) collect name)
+        :key (lambda (name) (plist-get (toko-tag name) :position)) :in-place t))
 
 (defun toko--tag-ensure (tags)
   "Give each tag of the list TAGS a row when it has none.
@@ -693,10 +689,8 @@ from `toko--tag-default-styles'."
       (setq toko--tags nil))))
 
 (defun toko--tags-upgrade (db)
-  "Fill the new table tags of DB with the values of Lisp.
-The tags of `toko--tag-default-styles' get their style, and the colors
-of `toko-tag-colors' go to the table, as the nearest color of
-`toko-tag-palette'."
+  "Fill the new table tags of DB: the default styles, and the colors of
+`toko-tag-colors' as the nearest color of `toko-tag-palette'."
   (pcase-dolist (`(,tag . ,style) toko--tag-default-styles)
     (sqlite-execute db "UPDATE tags SET style = ? WHERE name = ? AND style IS NULL"
                     (list (toko--style-json style) tag)))
@@ -731,13 +725,9 @@ its tag as :label.  rary takes one color for a style: it is the color
 of the tag of the silhouette, else of the outline, else of the mark,
 else of the first tag that fills a slot.  DARK non-nil takes the dark
 colors of `toko-tag-palette'."
-  (let* ((styled (sort (cl-remove-if-not (lambda (tag) (plist-get (toko-tag tag) :style))
-                                         (copy-sequence tags))
-                       (lambda (a b)
-                         (let ((pa (plist-get (toko-tag a) :position))
-                               (pb (plist-get (toko-tag b) :position)))
-                           (or (< pa pb) (and (= pa pb) (string< a b)))))))
-         style owners)
+  (let ((styled (sort (cl-remove-if-not (lambda (tag) (plist-get (toko-tag tag) :style)) tags)
+                      :key (lambda (tag) (list (plist-get (toko-tag tag) :position) tag))))
+        style owners)
     (pcase-dolist (`(,key . ,_) toko-tag-slots)
       (unless (eq key :icon)
         (when-let* ((tag (cl-find-if (lambda (tag) (plist-get (plist-get (toko-tag tag) :style) key))
@@ -762,11 +752,9 @@ colors of `toko-tag-palette'."
 Make the row when NAME has none.  Then show the new looks on all boards."
   (toko--tag-ensure (list name))
   (cl-loop for (key val) on plist by #'cddr
-           do (toko--exec (pcase key
-                            (:color "UPDATE tags SET color = ? WHERE name = ?")
-                            (:style "UPDATE tags SET style = ? WHERE name = ?")
-                            (:favorite "UPDATE tags SET favorite = ? WHERE name = ?")
-                            (_ (error "Unknown tag key: %S" key)))
+           unless (memq key '(:color :style :favorite)) do (error "Unknown tag key: %S" key)
+           ;; The column name comes from the list above, never from the caller.
+           do (toko--exec (format "UPDATE tags SET %s = ? WHERE name = ?" (substring (symbol-name key) 1))
                           (list (pcase key
                                   (:style (toko--style-json val))
                                   (:favorite (if val 1 0))
@@ -816,10 +804,8 @@ The tag line gets the tag colors again too."
 (defun toko-tag-completions ()
   "Return a completion table of the tags: favorites first, then name order."
   (let ((names (sort (toko-tag-names)
-                     (lambda (a b)
-                       (let ((fa (plist-get (toko-tag a) :favorite))
-                             (fb (plist-get (toko-tag b) :favorite)))
-                         (if (eq fa fb) (string< (downcase a) (downcase b)) fa))))))
+                     :key (lambda (tag) (list (if (plist-get (toko-tag tag) :favorite) 0 1) (downcase tag)))
+                     :in-place t)))
     (lambda (string pred action)
       (if (eq action 'metadata)
           '(metadata (display-sort-function . identity) (cycle-sort-function . identity))
@@ -895,10 +881,8 @@ in italic."
   (and (fboundp 'toko-agent-card-footer) (toko-agent-card-footer card)))
 
 (defun toko--node-plist (card)
-  "Return the node keys :title :text :format :color :style :footer for CARD.
-CARD is a card plist.  The style comes from the tags of the card and its
-archive state \(`toko--card-style'), the footer from its answer
-statistics (`toko--card-footer')."
+  "Return the node keys :title :text :format :color :style :footer of CARD.
+CARD is a card plist."
   (list :title (plist-get card :title) :text (plist-get card :body)
         :format (plist-get card :format) :color (plist-get card :color)
         :style (toko--card-style (toko-tags-list (plist-get card :tags)) (plist-get card :archived)
@@ -932,11 +916,9 @@ The key :stack-home of an old version goes away too."
               (error nil))))
 
 (defun toko--placement-nodes (board dark &optional stack)
-  "Return the node plists of the placements of BOARD.
-Without STACK, return the placements that no stack of BOARD hides.
-With STACK (an ID), return the placements that STACK hides.  DARK
-non-nil gives the dark tag colors.  The placements of archived cards
-come only when `toko--show-archived' is non-nil."
+  "Return the node plists of the placements of BOARD; DARK for dark colors.
+Without STACK, the placements that no stack hides; with STACK (an ID),
+the ones that it hides.  Archived cards need `toko--show-archived'."
   (mapcar (lambda (row)
             (pcase-let ((`(,node ,card ,x ,y ,w ,h ,kind ,title ,color ,data ,title2
                                  ,body ,format ,tags ,ccolor ,archived)
@@ -968,7 +950,7 @@ come only when `toko--show-archived' is non-nil."
   "Fill the current buffer with the nodes and the edges of BOARD.
 BOARD is the board of the buffer.  Its stacks show collapsed, and the
 edges of the sends show their state (`toko-agent--color-edges')."
-  (setq toko--show-archived (toko-setting (toko--show-archived-key board)))
+  (setq toko--show-archived (toko-setting (format "show-archived:%d" board)))
   (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
                (rary-inhibit-change-hooks t)
                (rary-inhibit-undo t)
@@ -1002,14 +984,17 @@ edges of the sends show their state (`toko-agent--color-edges')."
 (defvar toko--new-card nil
   "(BOARD . ID) of the card that the current command added, or nil.")
 
+(defun toko--center (id x y)
+  "Center the node ID on world X, Y and return ID."
+  (let ((n (rary-node id)))
+    (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0)))
+    id))
+
 (defun toko--new-node (x y)
   "Add a new card node centered on world X, Y and return its ID.
-This is `rary-new-node-function' on a board of toko.  In a command of
-the user (`n', a double click on the board), the editor of the card
-opens after the command."
-  (let* ((id (rary-add-node :title toko--new-title :format toko-default-format))
-         (n (rary-node id)))
-    (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0)))
+This is `rary-new-node-function' on a board of toko.  After a command of
+the user (`n', a double click), the editor of the card opens."
+  (let ((id (toko--center (rary-add-node :title toko--new-title :format toko-default-format) x y)))
     ;; After the command: `rary-new-node' selects the node, and some
     ;; commands move it after this function.
     (when this-command
@@ -1040,10 +1025,8 @@ TYPE is `node' or `edge'.  ID can be a list of IDs."
 
 (defun toko--board-changed ()
   "Mark the board settings dirty.  This is in `rary-board-changed-hook'.
-A light or dark appearance of rary (its sun or moon button, its
-Appearance menu) becomes the state of all of toko (`toko-set-appearance'),
-and the board goes back to the appearance `auto' of rary.  A change
-from a light to a dark look gives the tags their other color."
+A light or dark appearance of rary becomes the state of all of toko
+\(`toko-set-appearance'), and the board goes back to `auto'."
   (let ((appearance (rary-appearance)))
     (unless (eq appearance 'auto)
       (rary-set-appearance 'auto)
@@ -1097,9 +1080,8 @@ The board crossfades to its new colors.  This is in
 
 (defun toko--save-card-node (node seen)
   "Write the card of NODE; give NODE a new card when it has none.
-SEEN is a hash table of the cards of the nodes of this flush.  A second
-node of the same card on one board (a paste, a duplicate) gets a copy
-of the card.  Return the list of the changed card IDs."
+SEEN maps the cards of this flush to their node: a second node of a card
+on one board gets a copy of the card.  Return the changed card IDs."
   (let* ((id (rary-node-id node))
          (card (toko--node-card node))
          (row (and card (toko-card card)))
@@ -1144,49 +1126,41 @@ Then show the changed cards on the other boards."
                                (> (hash-table-count toko--dirty-edges) 0)
                                toko--dirty-board))
     (let ((seen (make-hash-table :test #'equal))
-          (z (make-hash-table :test #'equal))
           changed gone)
-      (cl-loop for n in (rary-nodes) for i from 0 do (puthash (rary-node-id n) i z))
       (toko--transaction
         (maphash
          (lambda (id _)
            (let ((node (rary-node id)))
              (if (not (toko--persistent-p node))
-                 (progn
-                   (when-let* ((card (caar (toko--select
-                                            "SELECT card FROM placements WHERE board = ? AND node = ?"
-                                            (list toko--board id)))))
-                     (push card gone))
-                   ;; An archived card keeps its place: the board shows it
-                   ;; again when the card comes back, or with H.
-                   (toko--exec "DELETE FROM placements WHERE board = ? AND node = ?
-                                  AND NOT EXISTS (SELECT 1 FROM cards c
-                                                  WHERE c.id = placements.card AND c.archived = 1)"
-                                 (list toko--board id)))
+                 ;; An archived card keeps its place: the board shows it
+                 ;; again when the card comes back, or with H.
+                 (dolist (row (toko--select "DELETE FROM placements WHERE board = ? AND node = ?
+                                               AND NOT EXISTS (SELECT 1 FROM cards c
+                                                               WHERE c.id = placements.card AND c.archived = 1)
+                                             RETURNING card"
+                                            (list toko--board id)))
+                   (push (car row) gone))
                (let ((card (and (not (eq (rary-node-kind node) 'frame))
                                 (progn (setq changed (append (toko--save-card-node node seen)
                                                              changed))
                                        (toko--node-card node)))))
                  (toko--exec
-                  "INSERT INTO placements (board, node, card, x, y, w, h, z, kind, title, color, data)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  "INSERT INTO placements (board, node, card, x, y, w, h, kind, title, color, data)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (board, node) DO UPDATE SET card = excluded.card, x = excluded.x,
-                     y = excluded.y, w = excluded.w, h = excluded.h, z = excluded.z,
-                     kind = excluded.kind, title = excluded.title, color = excluded.color,
-                     data = excluded.data"
+                     y = excluded.y, w = excluded.w, h = excluded.h, kind = excluded.kind,
+                     title = excluded.title, color = excluded.color, data = excluded.data"
                   (list toko--board id card (rary-node-x node) (rary-node-y node)
-                        (rary-node-w node) (rary-node-h node) (gethash id z)
+                        (rary-node-w node) (rary-node-h node)
                         (symbol-name (rary-node-kind node))
                         (and (not card) (rary-node-title node))
                         (and (not card) (rary-node-color node))
                         (toko--data-json (rary-node-data node))))))))
          toko--dirty-nodes)
-        ;; ponytail: the z-order of all nodes on each flush; a raise moves
-        ;; all indexes.  Keep only the changed ones if boards get very large.
-        (maphash (lambda (id i)
-                   (toko--exec "UPDATE placements SET z = ? WHERE board = ? AND node = ?"
-                                 (list i toko--board id)))
-                 z)
+        ;; The z of each node is its index in `rary-nodes'.
+        (toko--exec "UPDATE placements SET z = (SELECT key FROM json_each(?1) WHERE value = node)
+                       WHERE board = ?2 AND node IN (SELECT value FROM json_each(?1))"
+                    (list (json-serialize (vconcat (mapcar #'rary-node-id (rary-nodes)))) toko--board))
         (maphash
          (lambda (id _)
            (let* ((edge (rary-edge id))
@@ -1248,8 +1222,7 @@ The library uses it to show the new state.")
   "Write all boards.  This is in `kill-emacs-hook'."
   (dolist (buf (toko--boards))
     (with-current-buffer buf
-      (toko-flush)
-      (toko--save-board))))
+      (toko--killed))))
 
 (add-hook 'kill-emacs-hook #'toko--flush-all)
 
@@ -1328,56 +1301,44 @@ back to it.  Keys of rary boards work, and:
   (require 'toko-stack)
   (require 'toko-ui))
 
+(defconst toko--toolbar
+  '((toko-look "palette" toko-look "Board look")
+    (toko-legend "tags" toko-legend "Tag legend")
+    (toko-library "list" toko-library "Library")
+    (toko-minimap "minimap" toko-toggle-minimap "Minimap")
+    (toko-archived "archive" toko-toggle-archived "Show archived cards")
+    (toko-help "help" toko-help "Help"))
+  "The toolbar of a board: (KEY ICON COMMAND TIP).")
+
+(defun toko--toolbar-click (key)
+  "Run the command of the toolbar button KEY.  This is in `rary-toolbar-functions'."
+  (when-let* ((button (assq key toko--toolbar)))
+    (funcall (nth 2 button))))
+
 (defun toko-board-buffer (board)
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
   (or (toko--board-buffer board)
       (with-current-buffer (generate-new-buffer (format "*toko: %s*" (toko-board-name board)))
-        (let ((rary-minimap (toko--minimap-p board)))
+        ;; A board without a choice of its own follows `toko-minimap'.
+        (let ((rary-minimap (pcase (caar (toko--select "SELECT value FROM settings WHERE key = ?"
+                                                       (list (format "minimap:%d" board))))
+                              ('nil toko-minimap)
+                              ("false" nil)
+                              (_ t))))
           (toko-board-mode))
         (setq toko--board board)
         (toko--load board)
         (add-hook 'rary-change-functions #'toko--changed nil t)
         (toko--fit-to-font)
         (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
-        (rary-set-toolbar 'top-right
-                          (list (list :key 'toko-look :icon (expand-file-name "palette.svg" toko--icons)
-                                      :tip "Board look (B)")
-                                (list :key 'toko-legend :icon (expand-file-name "tags.svg" toko--icons)
-                                      :tip "Tag legend")
-                                (list :key 'toko-library :icon (expand-file-name "list.svg" toko--icons)
-                                      :tip "Library (/)")
-                                (list :key 'toko-minimap :icon (expand-file-name "minimap.svg" toko--icons)
-                                      :tip "Minimap (m)" :state (if rary--minimap 'on 'normal))
-                                (list :key 'toko-archived :icon (expand-file-name "archive.svg" toko--icons)
-                                      :tip "Show archived cards (H)")
-                                (list :key 'toko-help :icon (expand-file-name "help.svg" toko--icons)
-                                      :tip "Help (?)")))
-        (add-hook 'rary-toolbar-functions #'toko--toolbar nil t)
+        (rary-set-toolbar
+         'top-right
+         (cl-loop for (key icon command tip) in toko--toolbar
+                  collect (list :key key :icon (toko--icon icon) :tip (toko--tip tip command)
+                                :state (and (eq key 'toko-minimap) (if rary--minimap 'on 'normal)))))
+        (add-hook 'rary-toolbar-functions #'toko--toolbar-click nil t)
         (toko-ui-setup)
         (current-buffer))))
-
-(defun toko--toolbar (key)
-  "Run the toolbar button KEY of a board.  This is in `rary-toolbar-functions'."
-  (pcase key
-    ('toko-look (toko-look))
-    ('toko-legend (toko-legend))
-    ('toko-library (toko-library))
-    ('toko-minimap (toko-toggle-minimap))
-    ('toko-archived (toko-toggle-archived))
-    ('toko-help (toko-help))))
-
-(defun toko--minimap-key (board)
-  "Return the key in the table settings of the minimap choice of BOARD."
-  (format "minimap:%d" board))
-
-(defun toko--minimap-p (board)
-  "Return non-nil when BOARD shows the minimap.
-A board without a choice of its own follows `toko-minimap'."
-  (pcase (caar (toko--select "SELECT value FROM settings WHERE key = ?"
-                             (list (toko--minimap-key board))))
-    ('nil toko-minimap)
-    ("false" nil)
-    (_ t)))
 
 (defun toko-toggle-minimap ()
   "Show or hide the minimap at the bottom right of this board.
@@ -1386,7 +1347,7 @@ moves the view.  The board keeps the choice (see `toko-minimap')."
   (interactive)
   (toko--board-check)
   (rary-toggle-minimap)
-  (toko-set-setting (toko--minimap-key toko--board) (if rary--minimap t :false))
+  (toko-set-setting (format "minimap:%d" toko--board) (if rary--minimap t :false))
   (rary-update-toolbar-button 'toko-minimap :state (if rary--minimap 'on 'normal)))
 
 (defun toko-open-board (board)
@@ -1397,7 +1358,8 @@ moves the view.  The board keeps the choice (see `toko-minimap')."
     (unless (nth 1 (toko--board-row board))
       ;; No saved view: fit the cards to the window, once it has its size.
       (redisplay)
-      (toko--fit-view))
+      (when (rary-nodes)
+        (apply #'rary-set-view (rary-fit-target 48 1.25))))
     buf))
 
 (defun toko--fit-key (board)
@@ -1406,12 +1368,8 @@ moves the view.  The board keeps the choice (see `toko-minimap')."
 
 (defun toko--fit-to-font ()
   "Fit the cards of this board to the font of the face `toko-card', once.
-Before `toko-card', the cards used the font of the default face.  A
-card whose height is the height of its text in that font gets the
-height of its text in the new font.  A card with another height (the
-user resized it, or it has a maximum height) keeps it.  The fit is
-not an undo step.  The setting `toko--fit-key' of the board keeps that
-the fit is done."
+A card with the height of its text in the default face gets the height
+of its text in `toko-card'.  Other cards keep their height."
   (let ((key (toko--fit-key toko--board)))
     (unless (toko-setting key)
       (let* ((ids (cl-loop for n in (rary-nodes)
@@ -1437,12 +1395,8 @@ the fit is done."
 
 (defun toko--frame-border (&optional window)
   "Give the internal border of the frame of WINDOW the background of its board.
-WINDOW is nil or a window that shows a board: nil is a window of the
-current buffer.  A frame without an internal border does not change.
-The frame of `make run' has one: the board then fills the frame to
-its edges.  This is in `window-buffer-change-functions',
-`window-selection-change-functions' and `rary-board-changed-hook' of
-a board."
+WINDOW nil is a window of the current buffer.  A frame without an
+internal border (all but the frame of `make run') does not change."
   (when-let* ((win (or window (get-buffer-window nil t)))
               (buf (window-buffer win))
               ((buffer-local-value 'toko--board buf))
@@ -1461,10 +1415,9 @@ echo area."
       (apply #'rary-show-toast text props)
     (message "%s" text)))
 
-(defun toko--fit-view ()
-  "Show all nodes of the board, at a zoom of 1.25 at most."
-  (when (rary-nodes)
-    (apply #'rary-set-view (rary-fit-target 48 1.25))))
+(defun toko--count (n singular &optional plural)
+  "Return \"N SINGULAR\" when N is 1, else \"N PLURAL\" (by default SINGULAR and s)."
+  (format "%d %s" n (if (= n 1) singular (or plural (concat singular "s")))))
 
 (defun toko--current-board ()
   "Return the board buffer of the selected window, else the last used one, or nil."
@@ -1575,7 +1528,7 @@ search goes right and down from X, Y on a grid of 80 x 40 units."
   "Return the node of the single selected card, or signal a `user-error'."
   (toko--board-check)
   (let ((node (rary-node (car (or (rary-selected-nodes) (user-error "Select a card"))))))
-    (unless (and (toko--persistent-p node) (not (eq (rary-node-kind node) 'frame)))
+    (unless (toko--card-node-p node)
       (user-error "Select a card"))
     (toko-flush)
     node))
@@ -1603,9 +1556,7 @@ the stack stays collapsed."
                                :data (list :card card :tags (plist-get row :tags))
                                (toko--node-plist row))))
                 (rary-node-fit-height id)
-                (let ((n (rary-node id)))
-                  (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0))))
-                id))))
+                (toko--center id x y)))))
         (rary-new-node))))))
 
 (defun toko-set-tags (node tags)
@@ -1645,71 +1596,70 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-stack-expand "toko-stack" (id &optional reveal))
 (declare-function toko-stack--draw-edges "toko-stack" ())
 (declare-function toko-stack-edge-ends "toko-stack" (edge))
-(declare-function rary-show-toast "rary-panel" (text &rest props))
 
-(defun toko--appearance-menu ()
-  "Return the Appearance submenu: Auto, Light and Dark, for all of toko."
-  (let ((map (make-sparse-keymap "Appearance")))
-    ;; `define-key' puts a new item first.
-    (pcase-dolist (`(,a ,label) '((dark "Dark") (light "Light") (auto "Auto (Emacs theme)")))
-      (define-key map (vector a)
-        `(menu-item ,label ,(lambda () (interactive) (toko-set-appearance a))
-                    :button (:radio . ,(eq a toko-appearance)))))
+(defun toko--radio-menu (choices current fn &optional keys)
+  "Return a submenu of the CHOICES, a list of (VALUE LABEL).
+The VALUE that is `eq' to CURRENT is marked.  An item calls FN with its
+VALUE.  The other items show KEYS."
+  (let ((map (make-sparse-keymap)))
+    (pcase-dolist (`(,value ,label) choices)
+      (define-key-after map (vector value)
+        `(menu-item ,label ,(lambda () (interactive) (funcall fn value))
+                    :button (:radio . ,(eq value current))
+                    ,@(and keys (not (eq value current)) (list :keys keys)))))
     map))
 
 (defun toko--context-menu (menu hit x y)
-  "Add the card items to the context MENU of HIT at world X, Y.
-On the background, add Tidy board, the tag list and the legend.
-This is in `rary-context-menu-functions' of a board of toko."
-  (unless hit
-    (require 'toko-tags)
-    ;; `define-key' puts a new item first: the look leads the background menu.
-    (define-key menu [toko-look-sep] '(menu-item "--"))
-    (define-key menu [toko-look] `(menu-item "Board look..." toko-look :keys ,(toko--key 'toko-look)))
-    (define-key-after menu [toko-tidy-board]
-      `(menu-item "Tidy board" toko-tidy-board :keys ,(toko--key 'toko-tidy-board)))
-    (define-key-after menu [toko-sep] '(menu-item "--"))
-    (define-key-after menu [toko-tag-list]
-      `(menu-item "Tag list..." toko-tags :keys ,(toko--key 'toko-tags)))
-    (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend))
-    (define-key-after menu [toko-library]
-      `(menu-item "Library..." toko-library :keys ,(toko--key 'toko-library)))
-    (define-key-after menu [toko-palette]
-      `(menu-item "Command palette..." toko-palette :keys ,(toko--key 'toko-palette)))
-    (define-key-after menu [toko-archive-sep] '(menu-item "--"))
-    (define-key-after menu [toko-toggle-archived]
-      `(menu-item ,(if toko--show-archived "Hide archived cards" "Show archived cards")
-                  toko-toggle-archived :keys ,(toko--key 'toko-toggle-archived)))
-    (define-key-after menu [toko-archive-done] '(menu-item "Archive done cards" toko-archive-done))
-    ;; The Appearance submenu of rary: light or dark is the state of all of toko.
-    (define-key menu [appearance] `(menu-item "Appearance" ,(toko--appearance-menu)))
-    ;; The Minimap item of rary: the board keeps the choice.
-    (define-key menu [minimap]
-      `(menu-item "Minimap" toko-toggle-minimap :keys ,(toko--key 'toko-toggle-minimap)
-                  :button (:toggle . ,rary--minimap)))
-    ;; Paste here: an image of the clipboard becomes a card, not an image node.
-    (define-key menu [paste]
-      `(menu-item "Paste here" ,(lambda () (interactive) (toko-yank x y))
-                  :enable ,(and (or rary--clipboard (rary-image--clipboard)) t))))
-  (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
-              (node (rary-node id))
-              ((toko--node-card node)))
-    (define-key-after menu [toko-sep] '(menu-item "--"))
-    (pcase-dolist (`(,key ,label ,command ,_ ,keys ,enabled) (toko--card-actions node t))
-      (define-key-after menu (vector key)
-        `(menu-item ,label ,command :enable ,enabled ,@(and keys (list :keys keys)))))
-    (when-let* ((choices (toko-agent-card-choices (toko--node-card node))))
-      (let ((sub (make-sparse-keymap)))
-        (cl-loop for c in choices for i from 1
-                 do (let ((n i))
-                      (define-key-after sub (vector (intern (format "toko-choice-%d" n)))
-                        `(menu-item ,(format "%d. %s" n c)
-                                    ,(lambda () (interactive) (toko-agent-choose id n))))))
-        (define-key-after menu [toko-choose] `(menu-item "Choose" ,sub))))
-    (define-key-after menu [toko-format] `(menu-item "Format" ,(toko--format-menu node)))
-    (when (and (rary-image--card-p node) (rary-image--clipboard))
-      (define-key-after menu [toko-paste-image]
-        `(menu-item "Paste image into the card" ,(lambda () (interactive) (toko-paste-image id))))))
+  "Add the items of toko to the context MENU of HIT at world X, Y.
+`toko--menu-tidy' puts them in their place.  This is in
+`rary-context-menu-functions' of a board of toko."
+  (cl-flet ((add (key label command &rest props)
+              (let ((keys (and (symbolp command) (toko--key command))))
+                (define-key-after menu (vector key)
+                  `(menu-item ,label ,command ,@props ,@(and keys (list :keys keys)))))))
+    (unless hit
+      (require 'toko-tags)
+      (add 'toko-look "Board look..." 'toko-look)
+      (add 'toko-tidy-board "Tidy board" 'toko-tidy-board)
+      (add 'toko-tag-list "Tag list..." 'toko-tags)
+      (add 'toko-legend "Legend..." 'toko-legend)
+      (add 'toko-library "Library..." 'toko-library)
+      (add 'toko-palette "Command palette..." 'toko-palette)
+      (add 'toko-toggle-archived (if toko--show-archived "Hide archived cards" "Show archived cards")
+           'toko-toggle-archived)
+      (add 'toko-archive-done "Archive done cards" 'toko-archive-done)
+      ;; The Appearance submenu of rary: light or dark is the state of all of toko.
+      (add 'appearance "Appearance"
+           (toko--radio-menu '((auto "Auto (Emacs theme)") (light "Light") (dark "Dark"))
+                             toko-appearance #'toko-set-appearance))
+      ;; The Minimap item of rary: the board keeps the choice.
+      (add 'minimap "Minimap" 'toko-toggle-minimap :button (cons :toggle rary--minimap))
+      ;; Paste here: an image of the clipboard becomes a card, not an image node.
+      (add 'paste "Paste here" (lambda () (interactive) (toko-yank x y))
+           :enable (and (or rary--clipboard (rary-image--clipboard)) t)))
+    (when-let* ((id (and (eq (car hit) 'node) (cadr hit)))
+                (node (rary-node id))
+                ((toko--node-card node)))
+      (pcase-dolist (`(,key ,label ,command ,_ ,keys ,enabled) (toko--card-actions node t))
+        (define-key-after menu (vector key)
+          `(menu-item ,label ,command :enable ,enabled ,@(and keys (list :keys keys)))))
+      (when-let* ((choices (toko-agent-card-choices (toko--node-card node))))
+        (let ((sub (make-sparse-keymap)))
+          (cl-loop for c in choices for i from 1
+                   do (let ((n i))
+                        (define-key-after sub (vector (intern (format "toko-choice-%d" n)))
+                          `(menu-item ,(format "%d. %s" n c)
+                                      ,(lambda () (interactive) (toko-agent-choose id n))))))
+          (define-key-after menu [toko-choose] `(menu-item "Choose" ,sub))))
+      (define-key-after menu [toko-format]
+        `(menu-item "Format" ,(toko--radio-menu
+                               '((org "Org") (markdown "Markdown"))
+                               (if (eq (rary-node-format node) 'markdown) 'markdown 'org)
+                               (lambda (format) (toko-set-format (toko--card-nodes) format))
+                               (toko--key 'toko-set-format))))
+      (when (and (rary-image--card-p node) (rary-image--clipboard))
+        (define-key-after menu [toko-paste-image]
+          `(menu-item "Paste image into the card" ,(lambda () (interactive) (toko-paste-image id)))))))
   menu)
 
 ;;; Layout of the context menus
@@ -1758,57 +1708,45 @@ See `toko--card-menu'.")
 
 (defun toko--menu-layout (menu layout)
   "Return a new menu with the items of the keymap MENU in the order of LAYOUT.
-LAYOUT is a list such as `toko--card-menu'.  An item that MENU does not
-have, an empty submenu and a separator at the start, at the end or
-after a separator do not show.  The items that LAYOUT does not name go
-to the end of the submenu More; a LAYOUT without More gets one at its
-end."
-  (let* ((items nil)
-         (out (make-sparse-keymap))
+Missing items, empty submenus and extra separators do not show.  The
+items that LAYOUT does not name go to the end of the submenu More."
+  (let* ((items (let (l) (map-keymap (lambda (k b) (push (cons k b) l)) menu) (nreverse l)))
          (named (flatten-tree layout))
+         (out (make-sparse-keymap))
          (n 0)
-         (sep nil)
-         (copy (lambda (key binding)
-                 (if-let* ((label (alist-get key toko--menu-labels)))
-                     (cl-list* 'menu-item label (cddr binding))
-                   binding))))
-    (map-keymap (lambda (key binding) (push (cons key binding) items)) menu)
-    (setq items (nreverse items))
-    (let ((extra (cl-remove-if (lambda (kb) (or (memq (car kb) named) (toko--menu-sep-p (cdr kb))))
-                               items))
-          (add (lambda (key binding)
-                 (when sep
-                   (define-key-after out (vector (intern (format "toko-sep-%d" (cl-incf n))))
-                     '(menu-item "--"))
-                   (setq sep nil))
-                 (define-key-after out (vector key) binding))))
-      (dolist (entry (if (assoc "More" (cl-remove-if-not #'consp layout))
-                         layout
-                       (append layout (list (cons "More" nil)))))
+         sep)
+    (cl-flet ((item (key)
+                ;; The binding of KEY in MENU, with its label of `toko--menu-labels'.
+                (when-let* ((binding (alist-get key items)))
+                  (if-let* ((label (alist-get key toko--menu-labels)))
+                      (cl-list* 'menu-item label (cddr binding))
+                    binding)))
+              (add (key binding)
+                (when sep
+                  (define-key-after out (vector (intern (format "toko-sep-%d" (cl-incf n)))) '(menu-item "--"))
+                  (setq sep nil))
+                (define-key-after out (vector key) binding)))
+      (dolist (entry layout)
         (pcase entry
           ("--" (setq sep (and (cdr out) t)))
-          ((pred symbolp)
-           (when-let* ((binding (alist-get entry items)))
-             (funcall add entry (funcall copy entry binding))))
+          ((pred symbolp) (when-let* ((binding (item entry))) (add entry binding)))
           (`(,name . ,keys)
            (let ((sub (make-sparse-keymap)))
              (dolist (key keys)
-               (when-let* ((binding (alist-get key items)))
-                 (define-key-after sub (vector key) (funcall copy key binding))))
-             (when (equal name "More")
-               (pcase-dolist (`(,key . ,binding) extra)
+               (when-let* ((binding (item key)))
                  (define-key-after sub (vector key) binding)))
+             (when (equal name "More")
+               (pcase-dolist (`(,key . ,binding) items)
+                 (unless (or (memq key named) (toko--menu-sep-p binding))
+                   (define-key-after sub (vector key) binding))))
              (when (cdr sub)
-               (funcall add (intern (concat "toko-menu-" (downcase name)))
-                        `(menu-item ,name ,sub))))))))
+               (add (intern (concat "toko-menu-" (downcase name))) `(menu-item ,name ,sub))))))))
     out))
 
 (defun toko--menu-tidy (menu hit _x _y)
   "Return the context MENU of HIT in the layout of the Toko app.
-On a card, the layout is `toko--card-menu'; on the background,
-`toko--background-menu'.  Other menus (a stack, a live node, an edge)
-do not change.  This is the last function of
-`rary-context-menu-functions' of a board of toko."
+A card gets `toko--card-menu', the background `toko--background-menu'.
+This is the last function of `rary-context-menu-functions'."
   (cond ((null hit) (toko--menu-layout menu toko--background-menu))
         ((and (eq (car hit) 'node) (toko--node-card (rary-node (cadr hit))))
          (toko--menu-layout menu toko--card-menu))
@@ -1840,23 +1778,6 @@ other format of the first one."
   (toko-flush)
   (toko--tell (format "Format: %s" (toko--format-name format))))
 
-(defun toko--format-menu (node)
-  "Return the Format submenu of the card NODE: Org and Markdown.
-The current format is marked."
-  (let ((map (make-sparse-keymap))
-        (current (if (eq (rary-node-format node) 'markdown) 'markdown 'org)))
-    (dolist (format '(org markdown))
-      (define-key-after map (vector format)
-        `(menu-item ,(toko--format-name format)
-                    ,(lambda () (interactive) (toko-set-format (toko--card-nodes) format))
-                    :button (:radio . ,(eq format current))
-                    ,@(and (not (eq format current)) '(:keys "F")))))
-    map))
-
-(defvar rary-text--edit-board)
-(defvar rary-text--edit-id)
-(defvar rary-text--edit-ref)
-(defvar rary-text--edit-entry)
 (declare-function toko-capture--button "toko-capture" (label command help))
 
 (defun toko--editor-node ()
@@ -1912,11 +1833,8 @@ The Send dialog of the card opens on its board."
 
 (defun toko--editor-closed (_base)
   "Show the Send dialog of a new reply card after a save and close of its editor.
-This is in `rary-text-edit-closed-functions'.  The editor must have
-`toko--send-on-close'.  No dialog shows after a cancel (the title or the
-text of the editor is not the one of the card), for an empty card (the
-title `toko--new-title' and no text), or for a card that has an answer
-or a run."
+This is in `rary-text-edit-closed-functions'.  Not after a cancel, for
+an empty card, or for a card with an answer or a run."
   (when-let* ((toko--send-on-close)
               (node (toko--editor-node))
               (split (toko--editor-split))
@@ -1933,7 +1851,6 @@ or a run."
 
 ;; The editor of a card shows the title of the card on its first line.
 
-(defvar rary-text--edit-title)
 (declare-function toko-capture--title "toko-capture" (line))
 
 (defvar-local toko--editor-title nil
@@ -1956,13 +1873,9 @@ When the line is empty, show the placeholder \"Title\".  This is in
                  (and (= end (point-min)) (propertize "Title" 'face 'shadow 'cursor t)))))
 
 (defun toko--editor-title-setup (node)
-  "Put the title of the card NODE on the first line of the current editor.
-Do it once: a major mode change keeps the text.  A new card (the title
-`toko--new-title') has an empty first line.  The text of the card
-follows on the next lines, after one more empty line when the text
-starts with an empty line, so that a save keeps the text as it is (see
-`toko--editor-split').  Point goes to the start of the text, or to the
-empty first line."
+  "Put the title of the card NODE on the first line of the current editor, once.
+A new card has an empty first line.  A text that starts with an empty
+line gets one more (see `toko--editor-split')."
   (unless toko--editor-title
     (let ((line (if (equal (rary-node-title node) toko--new-title)
                     ""
@@ -1985,10 +1898,8 @@ empty first line."
 
 (defun toko--editor-split ()
   "Return (LINE TITLE START) of the text of the current card editor.
-LINE is the first line.  TITLE is the new title of the card from LINE
-\(see `toko-capture--title'), or nil when LINE is empty or did not
-change.  START is the start of the text of the card: the second line,
-or the third line when the second line is empty."
+TITLE is the new title from the first LINE, or nil when LINE is empty or
+did not change.  START is the start of the text of the card."
   (require 'toko-capture)
   (save-excursion
     (goto-char (point-min))
@@ -2003,11 +1914,8 @@ or the third line when the second line is empty."
 
 (defun toko--editor-save (save)
   "Call SAVE, the save of an editor; in the editor of a card, save its title.
-This is an `:around' advice of `rary-text-edit-save'.  The first line
-of the editor of a card is the title of the card, the other lines are
-its text (see `toko--editor-split').  The title and the text are one
-undo step.  The database gets a new title at once: the Send dialog
-reads it there.  The editor keeps its first line."
+This is an `:around' advice of `rary-text-edit-save'.  The title and the
+text are one undo step; the database gets the new title at once."
   (if-let* ((toko--editor-title)
             (node (toko--editor-node)))
       (pcase-let ((`(,line ,title ,start) (toko--editor-split))
@@ -2070,10 +1978,9 @@ A click on the format gives the card its other format.  Send runs
                 header-line-format))))
 
 (defun toko--editor-opened (_editor _id)
-  "Add the format of the card and Send to the header line of the current editor.
-Put the title of the card on the first line of the editor.  This is in
-`rary-text-edit-functions': it runs in a new editor and after each major
-mode change in it, which sets the header line of rary again."
+  "Add the header line and the title line of a card to the current editor.
+This is in `rary-text-edit-functions': it runs again after a major mode
+change."
   (toko--editor-header)
   (when-let* ((node (toko--editor-node)))
     (toko--editor-title-setup node)))
@@ -2101,17 +2008,9 @@ opens the editors there."
     (if (file-exists-p own) own
       (expand-file-name (concat "icons/" name ".svg") (toko-rary-directory)))))
 
-(defun toko--on-card (command)
-  "Return a function of a node ID that selects the node and runs COMMAND."
-  (lambda (id)
-    (rary-select (list id))
-    (call-interactively command)))
-
 (defun toko--context-button (node)
   "Return the contextual button of the card NODE, or nil.
-It is Restore on an archived card, else Choose on an answer with
-choices and no follow-up, else Reply on an answer, else View thread on
-a card of a thread, else Collapse chain on a card with an arrow."
+The first that applies: Restore, Choose, Reply, View thread, Collapse."
   (cond ((toko--archived-node-p node)
          (toko--button 'toko-restore))
         ((and (toko-agent-card-choices (toko--node-card node))
@@ -2130,18 +2029,15 @@ a card of a thread, else Collapse chain on a card with an arrow."
 A click gives the card its other format."
   (let ((md (eq (rary-node-format node) 'markdown)))
     (list :key 'toko-format :icon (toko--icon (if md "format-md" "format-org"))
-          :tip (format "Format: %s. Click for %s (F)" (if md "Markdown" "Org") (if md "Org" "Markdown"))
+          :tip (toko--tip (format "Format: %s. Click for %s" (if md "Markdown" "Org") (if md "Org" "Markdown"))
+                          'toko-set-format)
           :run (lambda (id)
                  (rary-select (list id))
                  (toko-set-format (list (rary-node id)) (if md 'org 'markdown))))))
 
 (defun toko--bar-buttons (node buttons)
   "Return the action bar BUTTONS of NODE for a board of toko.
-A card gets Edit, Send, Copy text, Copy image (when it has an image),
-the button of `toko--context-button', the format of the card
-\(`toko--format-button') and More.  A bar has 6 buttons at most: with
-7, Copy image goes (More has it).  More shows all the actions of the
-card (`toko-card-more').  An image node gets Copy image after View.
+A bar has 6 buttons at most: with 7, Copy image goes (More has it).
 This is in `rary-node-actions-filter-functions'."
   (cond
    ((not toko--board) buttons)
@@ -2168,9 +2064,7 @@ This is in `rary-node-actions-filter-functions'."
 
 (defun toko--pick (spec rows fn)
   "Show the panel SPEC with a choice list of ROWS, and call FN on a choice.
-ROWS are rows of a choice item of `rary-show-panel'.  A click on a row,
-or `RET' on the selected row, closes the panel and calls FN with the
-value of the row.  SPEC has no :sections and no :buttons."
+A click on a row, or `RET', calls FN with the value of the row."
   (rary-actions-hide t)
   (rary-show-panel
    (append spec `(:sections ((:items ((:type choice :key pick :value nil :radio nil :rows ,rows))))
@@ -2233,13 +2127,15 @@ example \"C-u a\" for (universal-argument toko-send-to-agent)."
     (unless (memq nil keys)
       (mapconcat #'key-description keys " "))))
 
+(defun toko--tip (label commands)
+  "Return LABEL with the keys of COMMANDS in parentheses, as a tooltip."
+  (if-let* ((keys (toko--key commands))) (format "%s (%s)" label keys) label))
+
 (defun toko--button (key)
-  "Return the action bar button of the action KEY of `toko--actions'.
-Its tip is the label and the key of the action."
-  (pcase-let* ((`(,_ ,label ,command ,icon . ,props) (assq key toko--actions))
-               (keys (toko--key (or (plist-get props :key) command))))
-    (list :key key :icon (toko--icon icon) :tip (if keys (format "%s (%s)" label keys) label)
-          :run (toko--on-card command))))
+  "Return the action bar button of the action KEY of `toko--actions'."
+  (pcase-let ((`(,_ ,label ,command ,icon . ,props) (assq key toko--actions)))
+    (list :key key :icon (toko--icon icon) :tip (toko--tip label (or (plist-get props :key) command))
+          :run (rary-actions--on-selection command))))
 
 (defun toko--card-actions (node &optional menu)
   "Return the actions of the card NODE in More, or with MENU in the context menu.
@@ -2274,7 +2170,7 @@ The row Format gives the other format, with its icon."
                 (lambda (key)
                   (let ((command (nth 2 (assq key actions))))
                     (if (commandp command)
-                        (funcall (toko--on-card command) id)
+                        (funcall (rary-actions--on-selection command) id)
                       (funcall command id)))))))
 
 ;;; Archive
@@ -2285,10 +2181,6 @@ The row Format gives the other format, with its icon."
 ;; card back at its place.  `toko-remove-from-board' (S-<delete>) is
 ;; the old delete: the node and its placement go, the card stays in the
 ;; library.
-
-(defun toko--show-archived-key (board)
-  "Return the key in the table settings of the Show archived choice of BOARD."
-  (format "show-archived:%d" board))
 
 (defun toko--archived-node-p (node)
   "Return non-nil when NODE is the node of an archived card."
@@ -2312,10 +2204,8 @@ The row Format gives the other format, with its icon."
 
 (defun toko--archive-apply (cards)
   "Show the archive state of the database of CARDS on the current board.
-An archived card leaves the board, or fades when the board shows the
-archived cards.  A card back from the archive shows again at its
-placement.  These are model changes: bind `rary-inhibit-change-hooks'
-and `rary-inhibit-undo' for a change of the view only."
+These are model changes: for a change of the view only, bind
+`rary-inhibit-change-hooks' and `rary-inhibit-undo'."
   (let ((dark (toko-dark-p)) gone add)
     (dolist (card cards)
       (let ((node (toko--card-node card))
@@ -2343,9 +2233,7 @@ and `rary-inhibit-undo' for a change of the view only."
 
 (defun toko--archive-sync (cards)
   "Show the archive state of CARDS on all boards.
-On the boards but the current buffer it is a change of the view: no
-undo step and no save.  `toko-stack--archive' and
-`toko-stack--unarchive' call it, also in an undo and a redo."
+On the other boards it is a change of the view: no undo step, no save."
   (dolist (buf (toko--boards))
     (unless (eq buf (current-buffer))
       (with-current-buffer buf
@@ -2356,30 +2244,10 @@ undo step and no save.  `toko-stack--archive' and
   (when toko--board
     (toko-ui-update-title)))
 
-(defun toko--archive-toast (cards step)
-  "Show the toast of the archive of CARDS, the undo STEP, with Undo."
-  (let ((text (if (cdr cards) (format "%d cards archived" (length cards)) "Card archived"))
-        ;; rary binds C-/ and C-_: `substitute-command-keys' gives C-_.
-        (key "C-/"))
-    (rary-show-toast text :action "Undo" :hint key :icon (expand-file-name "archive.svg" toko--icons)
-                     :callback (lambda () (toko--undo-archive cards step)))))
-
-(defun toko--undo-archive (cards step)
-  "Bring CARDS back from the archive of the undo STEP, at their place.
-When STEP is still the last undo step, undo it: a redo works then.
-Else restore CARDS as a new undo step.  This is the Undo of the toast."
-  (if (eq (rary-last-undo-step) step)
-      (rary-undo)
-    (toko-restore-cards cards)))
-
 (defun toko--archive (nodes edges)
-  "Archive the cards of NODES and delete EDGES, as one undo step.
-NODES and EDGES are IDs.  A stack node archives its cards, and the
-members of a group go with it.  Another node (a group, a frame, an
-image) goes as with `rary-delete-selection'.  The cards leave the board
-and keep their placements; on a board that shows the archived cards,
-they fade.  An archived card does not change.  Show a toast with Undo.
-Return the archived cards."
+  "Archive the cards of NODES and delete EDGES (IDs), as one undo step.
+A stack archives its cards; other nodes go as with
+`rary-delete-selection'.  Show a toast with Undo.  Return the cards."
   (toko-flush)
   (let (cards others step)
     (rary-undo-group
@@ -2413,7 +2281,13 @@ Return the archived cards."
     (toko-flush)
     (run-hooks 'toko-cards-changed-hook)
     (when cards
-      (toko--archive-toast cards step))
+      (rary-show-toast (if (cdr cards) (format "%d cards archived" (length cards)) "Card archived")
+                       ;; rary binds C-/ and C-_: `substitute-command-keys' gives C-_.
+                       :action "Undo" :hint "C-/" :icon (toko--icon "archive")
+                       ;; Undo the step while it is the last one: a redo works then.
+                       :callback (lambda () (if (eq (rary-last-undo-step) step)
+                                                (rary-undo)
+                                              (toko-restore-cards cards)))))
     cards))
 
 (defun toko-archive ()
@@ -2480,7 +2354,7 @@ a change of the view: the database keeps the cards and their places."
   (toko--board-check)
   (toko-flush)
   (setq toko--show-archived (not toko--show-archived))
-  (toko-set-setting (toko--show-archived-key toko--board) (if toko--show-archived t :false))
+  (toko-set-setting (format "show-archived:%d" toko--board) (if toko--show-archived t :false))
   (let ((rary-inhibit-change-hooks t)
         (rary-inhibit-undo t))
     (if toko--show-archived
@@ -2556,9 +2430,8 @@ is in `selection-converter-alist'."
 
 (defun toko--image-data (file)
   "Return the clipboard data of the image FILE: a list of (TYPE . BYTES).
-A PNG file gives image/png.  An SVG file gives image/svg+xml, and also
-image/png when `image-convert' can make it.  Another image gives
-image/png from `image-convert', or nil when that fails."
+An SVG file also gives PNG data, another image only PNG data, when
+`image-convert' can make it."
   (require 'image-converter)
   (cl-flet ((png () (ignore-errors
                       (let ((image-convert-to-format "png"))
@@ -2593,9 +2466,8 @@ when a program ran."
 
 (defun toko--copy-image-file (file)
   "Put the image data of FILE on the clipboard.
-Under X and pgtk, Emacs owns the clipboard: the string FILE carries the
-data of each type as a text property (see `toko--image-convert').
-Else, wl-copy or xclip take the data."
+Under X and pgtk, the string FILE carries the data as text properties
+\(see `toko--image-convert'); else wl-copy or xclip take it."
   (let ((data (or (toko--image-data file)
                   (user-error "Cannot read the image %s as PNG" (file-name-nondirectory file)))))
     (unless (if (memq window-system '(x pgtk))
@@ -2685,39 +2557,31 @@ a board."
      ((and sel (null (cdr sel)) (toko--image-card-p (car sel)))
       (toko--insert-images (car sel) files))
      (t
-      (unless x
-        (let* ((xy (rary--pointer-xy))
-               (c (rary-pixel-to-world (if xy (car xy) (/ (rary--width) 2.0))
-                                       (if xy (cdr xy) (/ (rary--height) 2.0)))))
-          (setq x (car c) y (cdr c))))
-      (let ((id (rary-undo-group
-                  (let ((id (rary-add-node :title "Pasted image" :format toko-default-format)))
-                    (dolist (file files)
-                      (rary-image-insert-into-card id file))
-                    (let ((n (rary-node id)))
-                      (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0))))
-                    id))))
-        (rary-select (list id))
-        (rary--fade-in (list id))
-        id)))))
+      ;; Under the pointer; `rary-new-node' takes the center of the view.
+      (when-let* (((not x))
+                  (xy (rary--pointer-xy)))
+        (pcase-setq `(,x . ,y) (rary-pixel-to-world (car xy) (cdr xy))))
+      (let ((rary-new-node-function
+             (lambda (x y)
+               (let ((id (rary-add-node :title "Pasted image" :format toko-default-format)))
+                 (dolist (file files)
+                   (rary-image-insert-into-card id file))
+                 (toko--center id x y)))))
+        (rary-new-node x y))))))
 
 ;;; Find
-
-(defun toko--card-choices (cards)
-  "Return an alist (LABEL . ID) for the CARDS plists."
-  (mapcar (lambda (c)
-            (cons (format "%s  %s" (if (string-empty-p (plist-get c :title)) "(no title)"
-                                     (plist-get c :title))
-                          (propertize (plist-get c :tags) 'face 'shadow))
-                  (plist-get c :id)))
-          cards))
 
 (defun toko-find (card)
   "Show CARD on the current board.  Interactively, read its title.
 A card that a stack hides shows on the board of the stack: the board
 centers on the stack, and the editor of the card opens."
   (interactive
-   (let* ((choices (toko--card-choices (toko-search)))
+   (let* ((choices (mapcar (lambda (c)
+                             (cons (format "%s  %s" (if (string-empty-p (plist-get c :title)) "(no title)"
+                                                      (plist-get c :title))
+                                           (propertize (plist-get c :tags) 'face 'shadow))
+                                   (plist-get c :id)))
+                           (toko-search)))
           (label (completing-read "Card: " choices nil t)))
      (list (cdr (assoc label choices)))))
   (unless (toko--current-board)

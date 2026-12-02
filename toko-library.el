@@ -27,12 +27,6 @@
 
 (declare-function toko-history "toko-history" (card))
 
-(defconst toko-library--icon (expand-file-name "list.svg" toko--icons)
-  "Icon of the library panel.")
-
-(defconst toko-library--archived-icon (expand-file-name "archive.svg" toko--icons)
-  "Icon of an archived card in the library panel.")
-
 (defvar-local toko-library--query ""
   "In a board buffer, the search text of the library panel.")
 (defvar-local toko-library--tag nil
@@ -53,10 +47,8 @@
                         time)))
 
 (defun toko-library--rows ()
-  "Return the choice rows of the library panel for its search and its filters.
-The detail of a row is its format (MD or Org), its tags, then its
-excerpt.  A card that a stack hides has \"In stack BOARD\" first, an
-archived card \"Archived\" and an icon."
+  "Return the choice rows of the library panel for its search and filters.
+The detail is the stack, Archived, the format, the tags and the excerpt."
   (let ((hidden (toko-stack-hidden-cards)))
     (mapcar (lambda (c)
               (let* ((id (plist-get c :id))
@@ -64,7 +56,7 @@ archived card \"Archived\" and an icon."
                      (tags (mapconcat (lambda (tag) (concat "#" tag)) (toko-tags-list (plist-get c :tags)) " ")))
                 (list :value id
                       :title (if (string-empty-p (plist-get c :title)) "(no title)" (plist-get c :title))
-                      :icon (and (plist-get c :archived) toko-library--archived-icon)
+                      :icon (and (plist-get c :archived) (toko--icon "archive"))
                       :detail (string-join
                                (cl-remove-if #'string-empty-p
                                              (list (if board (concat "In stack " board) "")
@@ -74,10 +66,6 @@ archived card \"Archived\" and an icon."
                                " · ")
                       :badge (toko-library--date (plist-get c :updated)))))
             (toko-search toko-library--query :tag toko-library--tag :archived toko-library--archived))))
-
-(defun toko-library--on-board-p (card)
-  "Return non-nil when this board shows CARD, or a stack of it hides CARD."
-  (or (toko--card-node card) (toko-stack-hiding card)))
 
 (defun toko-library--spec ()
   "Return the panel spec of the library of this board.
@@ -92,7 +80,7 @@ the first row."
     (setq toko-library--card card)
     (list :title "Library"
           :subtitle "Search all cards. A click or RET puts a card on this board."
-          :icon toko-library--icon
+          :icon (toko--icon "list")
           :width 680
           :focus 'search
           :sections
@@ -105,8 +93,8 @@ the first row."
                                          (:value all :label "All tags")))))))
             (:label ,(cond ((zerop n) nil)
                            ((string-empty-p toko-library--query)
-                            (format "%d %s · Last updated first" n (if (= n 1) "card" "cards")))
-                           (t (format "%d %s" n (if (= n 1) "match" "matches"))))
+                            (concat (toko--count n "card") " · Last updated first"))
+                           (t (toko--count n "match" "matches")))
              :items (,(if rows
                           `(:type choice :key card :radio nil :value ,card :rows ,rows)
                         `(:type text :face dim
@@ -115,7 +103,8 @@ the first row."
           :buttons `((:key history :label "History")
                      (:key edit :label "Edit")
                      (:key archive :label ,(if archived "Restore" "Archive"))
-                     (:key place :label ,(if (and card (toko-library--on-board-p card)) "Show" "Place")
+                     (:key place :label ,(if (and card (or (toko--card-node card) (toko-stack-hiding card)))
+                                                  "Show" "Place")
                       :hint "RET" :primary t)))))
 
 (defun toko-library--callback (action values)
