@@ -44,11 +44,12 @@ EOF
 - `--title` is required: 1 to 200 characters.
 - `--tags` is optional: at most 5 tags, with `,` between them.
 - `--from ID` puts the card under the card ID. The default is
-  `$TOKO_CARD`.
+  `$TOKO_CARD`. The card ID must be on the board of `$TOKO_CARD`.
 - The body is optional (at most 20000 characters). Without a body,
   use `< /dev/null`.
 
-Add an arrow from one card to another card of the same board:
+Add an arrow from one card to another card of the board of
+`$TOKO_CARD`:
 
 ```sh
 toko-card link c4d7594fe1229 c2ce541483cdf

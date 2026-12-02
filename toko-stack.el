@@ -18,9 +18,10 @@
 ;; First, the first card stays; with None, only the stack shows.
 ;;
 ;; The hidden cards keep their placements, with {"stack": ID} in the
-;; placement data, so an expand puts each card back at its place.  The
-;; tables stacks and stack_members keep the stacks.  The stack node is
-;; not a card: it goes to the table stacks only.
+;; placement data.  An expand puts the chain in the layout of Tidy
+;; chain, from the place of the stack.  The tables stacks and
+;; stack_members keep the stacks.  The stack node is not a card: it
+;; goes to the table stacks only.
 ;;
 ;; An archived card stays a member of its stack, hidden, but it does not
 ;; count: the badge, the list, the shown card and Expand skip it.  A
@@ -38,15 +39,6 @@
 (defvar toko-stack--busy nil
   "Non-nil while a stack command changes the board.
 Then `toko-stack--sync' does nothing.")
-
-(defconst toko-stack--layers-icon (expand-file-name "layers.svg" toko--icons)
-  "Icon of the Collapse chain button.")
-(defconst toko-stack--expand-icon (expand-file-name "expand.svg" toko--icons)
-  "Icon of the Expand button.")
-(defconst toko-stack--list-icon (expand-file-name "list.svg" toko--icons)
-  "Icon of the List button.")
-(defconst toko-stack--delete-icon (expand-file-name "icons/delete.svg" (toko-rary-directory))
-  "Icon of the Delete button of a stack.")
 
 ;;; The stacks in the database
 
@@ -71,6 +63,10 @@ has the archived members too."
 (defun toko-stack-of (card)
   "Return the stack that has CARD as a member, or nil."
   (caar (toko--select "SELECT stack FROM stack_members WHERE card = ?" (list card))))
+
+(defun toko-stack--node (card)
+  "Return the node ID of CARD on the current board, or nil."
+  (when-let* ((n (and card (toko--card-node card)))) (rary-node-id n)))
 
 (defun toko-stack--shown (id)
   "Return the card of the stack ID that stays visible, or nil for Show: None."
@@ -162,9 +158,7 @@ with the smallest time comes first.  A cycle takes the oldest ID."
                                     (cl-some (lambda (p) (and (equal (cdr p) id) (member (car p) left)))
                                              pairs))
                                   left))
-             (next (car (sort (copy-sequence (or ready left))
-                              (lambda (a b) (< (alist-get a times 0 nil #'equal)
-                                               (alist-get b times 0 nil #'equal)))))))
+             (next (car (sort (or ready left) :key (lambda (id) (alist-get id times 0 nil #'equal))))))
         (push next out)
         (setq left (delete next left))))
     (nreverse out)))
@@ -194,14 +188,15 @@ of the last card."
   "Return the text of the stack NODE as Pango markup: a dim line."
   (format "<span alpha=\"62%%\">%s</span>" (xml-escape-string (or (rary-node-text node) ""))))
 
+(defun toko-stack--without (plist keys)
+  "Return PLIST without the KEYS."
+  (cl-loop for (k v) on plist by #'cddr unless (memq k keys) nconc (list k v)))
+
 (defun toko-stack--style (tags count)
   "Return the style of a stack of COUNT cards whose first card has TAGS.
 The style of the tags stays; the stack and its badge \"N cards\" win."
-  (let ((style (copy-sequence (toko-tag-style-resolve tags (toko-dark-p)))))
-    (cl-remf style :icon)
-    (append (list :stack count :mark 'badge :label (format "%d cards" count))
-            (cl-loop for (k v) on style by #'cddr
-                     unless (memq k '(:stack :mark :label)) nconc (list k v)))))
+  (append (list :stack count :mark 'badge :label (format "%d cards" count))
+          (toko-stack--without (toko-tag-style-resolve tags (toko-dark-p)) '(:stack :mark :label :icon))))
 
 (defun toko-stack--add-face (id node x y members)
   "Add the node NODE of the stack ID of MEMBERS (cards) at X, Y."
@@ -216,48 +211,6 @@ The style of the tags stays; the stack and its badge \"N cards\" win."
                                              (length members))
                    :data (list :toko-stack id :count (length members)))
     (rary-node-fit-height node)))
-
-(defun toko-stack--without (plist key)
-  "Return PLIST without KEY."
-  (cl-loop for (k v) on plist by #'cddr unless (eq k key) nconc (list k v)))
-
-(defun toko-stack--free-place (x y w h &optional ignore)
-  "Return (X Y) for a card of W x H that comes back to X, Y.
-That is X, Y when no node but IGNORE and the groups covers the box,
-else the nearest free place of `toko-free-spot'."
-  (if (cl-some (lambda (n)
-                 (and (not (equal (rary-node-id n) ignore))
-                      (not (eq (rary-node-kind n) 'frame))
-                      (< (rary-node-x n) (+ x w)) (< x (+ (rary-node-x n) (rary-node-w n)))
-                      (< (rary-node-y n) (+ y h)) (< y (+ (rary-node-y n) (rary-node-h n)))))
-               (rary-nodes))
-      (toko-free-spot x y w h ignore)
-    (list x y)))
-
-(defun toko-stack--go-home (node-id)
-  "Move the node NODE-ID back to its place before its stack, if it has one.
-When another node took that place, go to the nearest free place."
-  (let* ((n (rary-node node-id))
-         (data (rary-node-data n))
-         (home (plist-get data :stack-home)))
-    (when home
-      (rary-update-node node-id :data (toko-stack--without data :stack-home))
-      (apply #'rary-move-node node-id
-             (toko-stack--free-place (elt home 0) (elt home 1) (rary-node-w n) (rary-node-h n)
-                                     node-id)))))
-
-(defun toko-stack--spot (from node)
-  "Return (X Y), the place of the card node NODE that follows the node FROM.
-This is the place of a new card in an expanded chain: an answer goes in
-the column of the answers (`toko-agent--answer-spot'), and a reply
-under FROM (`toko-agent-follow-up')."
-  (let ((f (rary-node from))
-        (n (rary-node node)))
-    (if (equal (plist-get (toko-thread-row (toko--node-card n)) :role) "answer")
-        (toko-agent--answer-spot from (rary-node-w n) (rary-node-h n) (list node))
-      (list (rary-node-x f)
-            (toko-agent--free-below (rary-node-x f) (+ (rary-node-y f) (rary-node-h f) toko-agent--row-gap)
-                                    (rary-node-w n) (rary-node-h n) (list node))))))
 
 (defun toko-stack--last-hidden (id)
   "Return the node of the last card in chain order that the stack ID hides.
@@ -289,13 +242,8 @@ database, for example a live node.  `toko-flush' uses it."
 
 (defun toko-stack--draw-edges ()
   "Show the edges of the board in the database again, with the stacks.
-An edge with a hidden end goes from or to the stack node of that end,
-with the ID of the edge and its hidden ends as :stack-src and
-:stack-dst in its data: a change or a delete of that edge goes to the
-database (`toko-stack-edge-ends').  An edge between two hidden cards of
-one stack does not show, nor an edge of an archived card.  An edge of
-the database that is not on the board and has its two ends there comes
-back."
+An edge with a hidden end goes to the stack node of that end, with its
+hidden ends as :stack-src and :stack-dst (`toko-stack-edge-ends')."
   (let ((rary-inhibit-change-hooks t)
         (rary-inhibit-undo t)
         (faces (make-hash-table :test #'equal)))
@@ -313,17 +261,15 @@ back."
                                     WHERE board = ?" (list toko--board)))
       (let ((from (if (rary-node src) src (gethash src faces)))
             (to (if (rary-node dst) dst (gethash dst faces))))
-        (cond ((rary-edge id))
-              ((and (equal from src) (equal to dst))
-               (rary-add-edge src dst :id id :label label :kind (intern kind) :color color
-                              :data (toko--json-data data)))
-              ;; Each edge shows, also when two edges get the same ends:
-              ;; then a delete or an undo finds the edge of its ID.
-              ((and from to (not (equal from to)) (rary-node from) (rary-node to))
-               (rary-add-edge from to :id id :label label :kind (intern kind) :color color
-                              :data (append (and (not (equal from src)) (list :stack-src src))
-                                            (and (not (equal to dst)) (list :stack-dst dst))
-                                            (toko--json-data data)))))))))
+        ;; Each edge shows, also when two edges get the same ends: then
+        ;; a delete or an undo finds the edge of its ID.  A stack node
+        ;; gets no edge to itself.
+        (when (and (not (rary-edge id)) from to (rary-node from) (rary-node to)
+                   (or (not (equal from to)) (equal from src)))
+          (rary-add-edge from to :id id :label label :kind (intern kind) :color color
+                         :data (append (and (not (equal from src)) (list :stack-src src))
+                                       (and (not (equal to dst)) (list :stack-dst dst))
+                                       (toko--json-data data))))))))
 
 (defun toko-stack--record (fn &rest args)
   "Record the call of FN with ARGS as the undo entry of the last change."
@@ -333,9 +279,7 @@ back."
 (defun toko-stack--make (snap)
   "Collapse the cards of SNAP into a stack on the current board.  Return its ID.
 SNAP is a plist of `toko-stack--snapshot'.  Without :x, the stack goes
-to the place of its first card, or at its right for Show: First.  The
-archived members stay in the stack, hidden, and do not count.  The
-change is one undo step: undo expands the stack."
+to the place of its first card, or at its right for Show: First."
   (toko-flush)
   (let* ((toko-stack--busy t)
          (id (plist-get snap :id))
@@ -344,23 +288,15 @@ change is one undo step: undo expands the stack."
          (members (plist-get snap :members))
          (live (cl-remove-if (lambda (c) (plist-get (toko-card c) :archived)) members))
          (shown (pcase show ('last (car (last live))) ('first (car live)))))
-    (unless (and (cdr live)
-                 (cl-every (lambda (c) (toko--card-node c)) live))
+    (unless (and (cdr live) (cl-every #'toko--card-node live))
       (user-error "A stack needs 2 cards or more on this board"))
     (rary-undo-group
       (let ((rary-inhibit-undo t))
-        ;; The cards that go: first back to their own place.
-        (dolist (c members)
-          (when-let* (((not (equal c shown)))
-                      (n (toko--card-node c)))
-            (toko-stack--go-home (rary-node-id n))))
-        (toko-flush)
         (let* ((first (toko--card-node (car live)))
                (fx (rary-node-x first)) (fy (rary-node-y first))
                ;; An archived member has a node only when the board shows
                ;; the archived cards.
-               (hide (delq nil (mapcar (lambda (c) (when-let* ((n (toko--card-node c))) (rary-node-id n)))
-                                       (remove shown members)))))
+               (hide (delq nil (mapcar #'toko-stack--node (remove shown members)))))
           (toko--transaction
             (toko--exec "INSERT INTO stacks (id, board, node, show, created) VALUES (?, ?, ?, ?, ?)"
                         (list id toko--board node (symbol-name show)
@@ -383,13 +319,9 @@ change is one undo step: undo expands the stack."
               (toko--exec "UPDATE stacks SET x = ?, y = ? WHERE id = ?" (list x y id))))
           ;; Show: Last puts the last card at the right of the stack.
           (when (eq show 'last)
-            (let* ((sn (rary-node-id (toko--card-node shown)))
+            (let* ((sn (toko-stack--node shown))
                    (n (rary-node sn))
                    (face (rary-node node)))
-              (unless (plist-get (rary-node-data n) :stack-home)
-                (rary-update-node sn :data (append (rary-node-data n)
-                                                   (list :stack-home (vector (rary-node-x n)
-                                                                             (rary-node-y n))))))
               (apply #'rary-move-node sn
                      (toko-free-spot (+ (rary-node-x face) (rary-node-w face) 60) (rary-node-y face)
                                      (rary-node-w n) (rary-node-h n) sn))))
@@ -398,27 +330,25 @@ change is one undo step: undo expands the stack."
     (toko-flush)
     id))
 
-(defun toko-stack-expand (id &optional tidy)
-  "Expand the stack ID: each card goes back to its place.  Return the snapshot.
-An archived member shows only when the board shows the archived cards.
-When a node took the place of a card, the card goes to the nearest
-free place.  The change is one undo step: undo collapses the stack.
-With TIDY non-nil, when a card is more than 4 units away from its place
-in the layout of `toko-tidy-chain', the cards then glide to that layout:
-the first card at its place, the other cards in a column at its right.
-The glide is a second undo step: undo puts the cards back to their
-places after the expand, a second undo collapses the stack.  With TIDY
-non-nil, the view also moves to the cards when it does not show them.
-Interactively, expand the selected stack, with TIDY."
+(defun toko-stack-expand (id &optional reveal)
+  "Expand the stack ID: its cards show in a layout.  Return the snapshot.
+The layout is the one of `toko-tidy-chain': the first card stays when
+the stack shows it (Show: First), else it goes to the place of the
+stack node; the other cards go to their places at its right and under
+it (`toko-agent--chain-places').  An archived member shows only when the
+board shows the archived cards.  The change is one undo step: undo
+collapses the stack.  With REVEAL non-nil, the view moves to the cards
+when it does not show them.  Interactively, expand the selected stack,
+with REVEAL."
   (interactive (list (toko-stack--selected) t))
   (toko-flush)
   (let* ((toko-stack--busy t)
          (snap (toko-stack--snapshot id))
          (node (plist-get snap :node))
          (hidden (mapcar (lambda (plist)
-                           (plist-put plist :data (toko-stack--without (plist-get plist :data) :stack)))
+                           (plist-put plist :data (toko-stack--without (plist-get plist :data) '(:stack))))
                          (toko--placement-nodes toko--board (toko-dark-p) id)))
-         homes)
+         places)
     (rary-undo-group
       (let ((rary-inhibit-undo t))
         (toko--transaction
@@ -428,93 +358,45 @@ Interactively, expand the selected stack, with TIDY."
           (toko--exec "DELETE FROM stacks WHERE id = ?" (list id)))
         (let ((rary-inhibit-change-hooks t))
           (when (and node (rary-node node))
-            (rary-delete-node node)))
-        ;; The shown card goes home first.  Then each hidden card goes to
-        ;; its place, or to the nearest free place when a node took it.
-        (dolist (c (plist-get snap :members))
-          (when-let* ((n (toko--card-node c)))
-            (when-let* ((home (plist-get (rary-node-data n) :stack-home)))
-              (push (list (rary-node-id n) (elt home 0) (elt home 1)) homes))
-            (toko-stack--go-home (rary-node-id n))))
-        (dolist (plist hidden)
-          (push (list (plist-get plist :id) (plist-get plist :x) (plist-get plist :y)) homes)
-          (pcase-let* ((x0 (plist-get plist :x))
-                       (y0 (plist-get plist :y))
-                       (`(,x ,y) (toko-stack--free-place x0 y0 (plist-get plist :w)
-                                                         (plist-get plist :h))))
-            (let ((rary-inhibit-change-hooks t))
-              (rary-add-nodes (list (plist-put (plist-put plist :x x) :y y))))
-            (unless (and (= x x0) (= y y0))
-              (toko--changed 'update 'node (plist-get plist :id)))))
-        (toko-stack--draw-edges))
+            (rary-delete-node node))
+          (rary-add-nodes hidden))
+        ;; The layout follows the edges.
+        (toko-stack--draw-edges)
+        (when-let* ((ids (delq nil (mapcar #'toko-stack--node (plist-get snap :members)))))
+          (setq places (apply #'toko-agent--chain-places ids
+                              ;; A hidden first card goes to the place of the stack.
+                              (and (plist-get snap :x)
+                                   (cl-find (car ids) hidden :key (lambda (p) (plist-get p :id)) :test #'equal)
+                                   (list (plist-get snap :x) (plist-get snap :y)))))
+          (pcase-dolist (`(,id ,x ,y) places)
+            (rary-move-node id x y))
+          ;; Also while the board loads: then the moves run no change hook.
+          (toko--changed 'update 'node ids)))
       (toko-stack--record #'toko-stack--make snap))
     (toko-flush)
-    (when tidy
-      (let* ((ids (delq nil (mapcar (lambda (c) (when-let* ((n (toko--card-node c))) (rary-node-id n)))
-                                    (plist-get snap :members))))
-             (places (mapcar (lambda (id) (let ((n (rary-node id))) (list id (rary-node-x n) (rary-node-y n))))
-                             ids))
-             (root (rary-node (car ids)))
-             (home (cdr (assoc (car ids) homes))))
-        ;; The first card goes back to its place when only cards of the
-        ;; chain cover it: they leave it for the column.
-        (unless (and home (= (cadr home) (toko-agent--free-below (car home) (cadr home) (rary-node-w root)
-                                                                 (rary-node-h root) ids)))
-          (setq home nil))
-        (let ((column (toko-agent--chain-places ids home)))
-          ;; The glide is its own undo step, after the step of the expand.
-          (when (cl-some (pcase-lambda (`(,id ,x ,y))
-                           (let ((n (rary-node id)))
-                             (> (max (abs (- x (rary-node-x n))) (abs (- y (rary-node-y n)))) 4)))
-                         column)
-            ;; `assoc' finds the new place of a card first.
-            (setq places (append column places))
-            (toko-agent--glide column)))
-        (when (get-buffer-window (current-buffer))
-          (toko-stack--reveal (mapcar (lambda (id) (assoc id places)) ids)))))
+    (when (and reveal places)
+      (toko-agent--show-places places nil t))
     snap))
 
-(defun toko-stack--reveal (places)
-  "Show the nodes at PLACES, a list of (ID X Y), when the view does not.
-The view moves to them.  It keeps its zoom when the nodes fit in the
-window, else it zooms out."
-  (pcase-let* ((`(,vx ,vy ,zoom) (rary-view))
-               (s (* zoom rary--scale))
-               (`(,x0 ,y0 ,x1 ,y1)
-                (cl-loop for (id x y) in places
-                         for n = (rary-node id)
-                         minimize x into x0 minimize y into y0
-                         maximize (+ x (rary-node-w n)) into x1 maximize (+ y (rary-node-h n)) into y1
-                         finally return (list x0 y0 x1 y1))))
-    (unless (and (>= x0 vx) (>= y0 vy)
-                 (<= x1 (+ vx (/ (rary--width) s))) (<= y1 (+ vy (/ (rary--height) s))))
-      ;; Floats: rary divides the sizes of the box.
-      (apply #'rary-animate-view (rary-fit-target 48 zoom (vector (float x0) (float y0)
-                                                                  (float (- x1 x0)) (float (- y1 y0))))))))
-
 (defun toko-stack--show-all ()
-  "Show the stacks of the current board, collapsed.
-A stack with less than 2 cards goes away.  `toko--load' calls it: a
-board that opens or loads again (an import) shows its stacks.  A stack
-whose cards changed while the board was closed shows its new state."
+  "Show the stacks of the current board, collapsed.  `toko--load' calls it.
+A stack whose cards changed while the board was closed shows its new
+state (`toko-stack--sync-board'): a stack with less than 2 cards goes."
   (let ((rary-inhibit-change-hooks t)
         (rary-inhibit-undo t)
         (toko-stack--busy t))
     (pcase-dolist (`(,id ,node ,x ,y)
                    (toko--select "SELECT id, node, x, y FROM stacks WHERE board = ? ORDER BY created"
                                  (list toko--board)))
-      (let ((members (toko-stack-members id)))
-        (if (cdr members)
-            (toko-stack--add-face id node x y members)
-          (toko-stack-expand id))))
+      (when-let* ((members (toko-stack-members id))
+                  ((cdr members)))
+        (toko-stack--add-face id node x y members)))
     (toko-stack--draw-edges))
   (toko-stack--sync-board))
 
 (defun toko-stack--stale-p (id)
   "Return non-nil when the board does not show the stack ID as it is now.
-Of the members, only the shown card has a node.  An archive or a
-restore of a member changes the shown card, also when the board is
-closed."
+Of the members, only the shown card has a node."
   (let ((shown (toko-stack--shown id)))
     (cl-some (lambda (c) (xor (equal c shown) (toko--card-node c)))
              (toko-stack-members id t))))
@@ -539,8 +421,7 @@ it shows its new count and its new shown card."
 (defun toko-stack--sync ()
   "Show the new state of the stacks whose cards changed in the database.
 A card that leaves its board leaves its stack (a trigger of the
-database).  An archived card stays in its stack but does not count.
-See `toko-stack--sync-board'.  This is in `toko-cards-changed-hook'."
+database).  This is in `toko-cards-changed-hook'."
   (unless toko-stack--busy
     (dolist (buf (toko--boards))
       (with-current-buffer buf
@@ -581,23 +462,19 @@ The change is one undo step."
         (toko-stack-expand id)
         (toko-stack--make (plist-put (plist-put (plist-put snap :show show) :x nil) :y nil))))))
 
-(defun toko-stack--unarchive (cards)
-  "Bring CARDS back from the archive.  Record the archive for a redo.
-The other open boards show the change (`toko--archive-sync')."
+(defun toko-stack--archive (cards &optional restore)
+  "Archive CARDS, or with RESTORE non-nil bring them back.
+Record the opposite change for an undo.  The other open boards show
+the change (`toko--archive-sync')."
   (toko--transaction
     (dolist (c cards)
-      (toko-card-update c :archived nil)))
-  (toko-stack--record #'toko-stack--archive cards)
+      (toko-card-update c :archived (not restore))))
+  (toko-stack--record #'toko-stack--archive cards (not restore))
   (toko--archive-sync cards))
 
-(defun toko-stack--archive (cards)
-  "Archive CARDS.  Record the way back for an undo.
-The other open boards show the change (`toko--archive-sync')."
-  (toko--transaction
-    (dolist (c cards)
-      (toko-card-update c :archived t)))
-  (toko-stack--record #'toko-stack--unarchive cards)
-  (toko--archive-sync cards))
+(defun toko-stack--unarchive (cards)
+  "Bring CARDS back from the archive: see `toko-stack--archive'."
+  (toko-stack--archive cards t))
 
 (defun toko-stack-archive-all (id &optional confirm)
   "Archive the cards of the stack ID and remove the stack.
@@ -620,17 +497,15 @@ ask first.  The change is one undo step."
   (interactive (list (toko-stack--selected)))
   (toko-thread (car (last (toko-stack-members id)))))
 
-(defun toko-stack--pulse (buf node count)
-  "Pulse a ring around NODE of the board BUF COUNT times."
-  (when (and (> count 0) (buffer-live-p buf))
+(defun toko-stack--pulse (buf node steps)
+  "Pulse a ring around NODE of the board BUF: STEPS is twice the count of pulses.
+An even step shows the ring, an odd step hides it."
+  (when (and (> steps 0) (buffer-live-p buf))
     (with-current-buffer buf
       (when (rary-node node)
-        (rary-fx-tween (cl-list* 'node node 'ring) 1.0 0.35 'out 0.0 nil
-                       (lambda ()
-                         (with-current-buffer buf
-                           (when (rary-node node)
-                             (rary-fx-tween (cl-list* 'node node 'ring) 0.0 0.35 'in nil nil
-                                            (lambda () (toko-stack--pulse buf node (1- count))))))))))))
+        (let ((off (cl-oddp steps)))
+          (rary-fx-tween (cl-list* 'node node 'ring) (if off 0.0 1.0) 0.35 (if off 'in 'out)
+                         (unless off 0.0) nil (lambda () (toko-stack--pulse buf node (1- steps)))))))))
 
 (defun toko-stack-reveal (id card)
   "Center the board on the stack ID, pulse it, and open the editor of CARD.
@@ -638,14 +513,9 @@ The stack stays collapsed.  Return the stack node ID."
   (let* ((node (car (toko-stack--row id)))
          (n (rary-node node)))
     (rary-select (list node))
-    (when (get-buffer-window (current-buffer))
-      (apply #'rary-animate-view
-             (rary-fit-target 48 (nth 2 (rary-view))
-                              (vector (rary-node-x n) (rary-node-y n) (rary-node-w n) (rary-node-h n)))))
-    (toko-stack--pulse (current-buffer) node 3)
-    (if (equal card (toko-stack--shown id))
-        (rary-text-edit (rary-node-id (toko--card-node card)))
-      (toko-stack-edit-card card))
+    (toko-agent--show-places (list (list node (rary-node-x n) (rary-node-y n))))
+    (toko-stack--pulse (current-buffer) node 6)
+    (toko-stack--open-card id card)
     node))
 
 ;;; The editor of a hidden card
@@ -714,7 +584,7 @@ This is for a card that a stack hides: the stack stays collapsed."
          (shown (toko-stack--shown id)))
     (list :title (plist-get (toko-card (car members)) :title)
           :subtitle (format "%d cards in chain order" (length members))
-          :icon toko-stack--layers-icon
+          :icon (toko--icon "layers")
           :anchor (car (toko-stack--row id))
           :width 420
           :sections
@@ -742,7 +612,7 @@ This is for a card that a stack hides: the stack stays collapsed."
 (defun toko-stack--open-card (id card)
   "Open CARD of the stack ID in an editor.  The stack stays collapsed."
   (if (equal card (toko-stack--shown id))
-      (rary-text-edit (rary-node-id (toko--card-node card)))
+      (rary-text-edit (toko-stack--node card))
     (toko-stack-edit-card card)))
 
 (defun toko-stack--list-callback (id)
@@ -773,14 +643,8 @@ stays collapsed."
 
 (defun toko-stack--grow (from new)
   "Put the card NEW in the stack of FROM: at the end of its chain.
-This is for an answer or a reply to the shown card of a stack with
-Show: Last (NEW becomes the shown card), and for an answer to a card
-that a stack of the board hides (a scheduled or a queued send, see
-`toko-stack-send-from'): then NEW also gets the edge from FROM.  NEW
-gets its place in the expanded chain (`toko-stack--spot'), not its
-place near the stack node: an expand shows it in the column of the
-answers.  This is in `toko-agent-answer-functions' and
-`toko-agent-follow-up-functions'."
+FROM is the shown card of a stack with Show: Last, or a hidden card
+\(`toko-stack-send-from'): then NEW also gets the edge from FROM."
   (when-let* ((toko--board)
               ((toko--card-node new))
               ((not (toko-stack-of new)))
@@ -796,15 +660,15 @@ answers.  This is in `toko-agent-answer-functions' and
            (place (list (rary-node-x n) (rary-node-y n)))
            snap)
       ;; NEW is at a place of the collapsed board, for example under the
-      ;; shown card.  It goes out of the way while the cards go home,
-      ;; then to its place in the expanded chain: an expand shows it there.
+      ;; shown card.  It goes out of the way while the stack expands, then
+      ;; back: with Show: Last, the collapse moves it next to the stack.
       (let ((rary-inhibit-change-hooks t))
         (rary-move-node node -1.0e6 -1.0e6))
       (setq snap (toko-stack-expand id))
-      (let ((f (toko--card-node from)))
-        (when (and hidden f)
-          (rary-add-edge (rary-node-id f) node :label (plist-get (toko-thread-row new) :agent)))
-        (apply #'rary-move-node node (if f (toko-stack--spot (rary-node-id f) node) place)))
+      (apply #'rary-move-node node place)
+      (when-let* ((hidden)
+                  (f (toko--card-node from)))
+        (rary-add-edge (rary-node-id f) node :label (plist-get (toko-thread-row new) :agent)))
       (toko-stack--make (plist-put snap :members (append (plist-get snap :members) (list new)))))))
 
 (defun toko-stack-follow-up (card parent title &optional body format)
@@ -819,7 +683,7 @@ on the stack node."
   (let* ((id (and (not (toko--card-node card)) (toko-stack-hiding card)))
          (rary-inhibit-undo (or id rary-inhibit-undo))
          (snap (and id (toko-stack-expand id)))
-         (node (if-let* ((n (toko--card-node card))) (rary-node-id n) (toko-place-card card)))
+         (node (or (toko-stack--node card) (toko-place-card card)))
          (new (toko--node-card (rary-node (toko-agent-follow-up node parent title body format)))))
     (when snap
       (toko-stack--make (if parent
@@ -845,13 +709,13 @@ when a card is not on the board."
                           collect (cons c (or (toko-stack-hiding c)
                                               (user-error "The card is not on its board")))))
          (snaps (mapcar #'toko-stack-expand (delete-dups (mapcar #'cdr hidden))))
-         (nodes (mapcar (lambda (c) (rary-node-id (toko--card-node c))) list))
+         (nodes (mapcar #'toko-stack--node list))
          runs)
     (unwind-protect
         (prog1 (funcall fn (if (consp cards) nodes (car nodes)))
           ;; The edges from a hidden card to a live node, with its stack node.
           (pcase-dolist (`(,c . ,id) hidden)
-            (dolist (edge (rary-node-edges (rary-node-id (toko--card-node c))))
+            (dolist (edge (rary-node-edges (toko-stack--node c)))
               (when (plist-get (rary-node-data (rary-node (rary-edge-to edge))) :toko-run)
                 (push (cons (plist-get (cl-find id snaps :key (lambda (s) (plist-get s :id))) :node)
                             edge)
@@ -873,10 +737,8 @@ when a card is not on the board."
 This is in `rary-members-functions'."
   (when toko--board
     (delq nil (mapcar (lambda (node-id)
-                        (when-let* ((id (toko-stack--id node-id))
-                                    (card (toko-stack--shown id))
-                                    (n (toko--card-node card)))
-                          (rary-node-id n)))
+                        (when-let* ((id (toko-stack--id node-id)))
+                          (toko-stack--node (toko-stack--shown id))))
                       ids))))
 
 (add-hook 'rary-members-functions #'toko-stack--members-of)
@@ -946,9 +808,8 @@ PAIRS is the alist (OLD-ID . NEW-ID).  This is in `rary-paste-functions'."
 
 (defun toko-stack--context-menu (menu hit _x _y)
   "Return the context MENU of HIT with the stack items.
-On a stack node, the menu is Expand, Show, Open thread, Archive all
-and Delete.  On a card with a chain, add Collapse chain.  This is in
-`rary-context-menu-functions'."
+On a stack node, the menu is the stack menu.  On a card with a chain,
+add Collapse chain and Tidy chain."
   (let* ((node-id (and toko--board (eq (car hit) 'node) (cadr hit)))
          (id (toko-stack--id node-id)))
     (cond
@@ -956,27 +817,25 @@ and Delete.  On a card with a chain, add Collapse chain.  This is in
       (let* ((map (make-sparse-keymap))
              (show (nth 1 (toko-stack--row id)))
              (members (toko-stack-members id))
-             (last (car (last members)))
              (shows (make-sparse-keymap "Show")))
         (dolist (mode '("none" "first" "last"))
           (define-key shows (vector (intern mode))
                       `(menu-item ,(capitalize mode)
                                   ,(lambda () (interactive) (toko-stack-set-show id (intern mode)))
                                   :button (:radio . ,(equal show mode)))))
-        (define-key-after map [toko-stack-expand]
-          `(menu-item "Expand" ,(lambda () (interactive) (toko-stack-expand id t)) :keys "RET"))
-        (define-key-after map [toko-stack-show] `(menu-item "Show" ,shows))
-        (define-key-after map [toko-stack-list]
-          `(menu-item "List cards" ,(lambda () (interactive) (toko-stack-list id))))
-        (define-key-after map [toko-stack-thread]
-          `(menu-item "Open thread" ,(lambda () (interactive) (toko-stack-open-thread id))
-                      :enable ,(and (toko-thread-row last) t)))
-        (define-key-after map [toko-stack-sep] '(menu-item "--"))
-        (define-key-after map [toko-stack-archive]
-          `(menu-item ,(format "Archive all (%d cards)..." (length members))
-                      ,(lambda () (interactive) (toko-stack-archive-all id t))))
-        (define-key-after map [toko-stack-delete]
-          `(menu-item "Delete" ,(lambda () (interactive) (toko-stack-delete id))))
+        (pcase-dolist (`(,key ,label ,fn . ,props)
+                       `((toko-stack-expand "Expand" ,(lambda () (interactive) (toko-stack-expand id t))
+                                            :keys "RET")
+                         (toko-stack-show "Show" ,shows)
+                         (toko-stack-list "List cards" ,(lambda () (interactive) (toko-stack-list id)))
+                         (toko-stack-thread "Open thread" ,(lambda () (interactive) (toko-stack-open-thread id))
+                                            :enable ,(and (toko-thread-row (car (last members))) t))
+                         (toko-stack-sep "--" nil)
+                         (toko-stack-archive ,(format "Archive all (%d cards)..." (length members))
+                                             ,(lambda () (interactive) (toko-stack-archive-all id t)))
+                         (toko-stack-delete "Delete" ,(lambda () (interactive) (toko-stack-delete id)))))
+          (define-key-after map (vector key)
+            `(menu-item ,label ,fn ,@props)))
         map))
      ((and node-id (toko--node-card (rary-node node-id)))
       (let ((n (length (toko-stack-chain node-id))))
@@ -998,13 +857,12 @@ and Delete.  On a card with a chain, add Collapse chain.  This is in
 The Collapse chain button of a card comes from toko.el.  This is in
 `rary-node-actions-filter-functions'."
   (if (and toko--board (toko-stack--id (rary-node-id node)))
-      (list (list :key 'toko-stack-expand :icon toko-stack--expand-icon :tip "Expand (RET)"
-                  :run (lambda (id) (toko-stack-expand (toko-stack--id id) t)))
-            (list :key 'toko-stack-list :icon toko-stack--list-icon :tip "List the cards"
-                  :run (lambda (id) (toko-stack-list (toko-stack--id id))))
-            (list :key 'toko-stack-delete :icon toko-stack--delete-icon
-                  :tip "Delete the stack, keep the cards"
-                  :run (lambda (id) (toko-stack-delete (toko-stack--id id)))))
+      (mapcar (pcase-lambda (`(,key ,icon ,tip ,fn))
+                (list :key key :icon (toko--icon icon) :tip tip
+                      :run (lambda (id) (funcall fn (toko-stack--id id)))))
+              `((toko-stack-expand "expand" "Expand (RET)" ,(lambda (id) (toko-stack-expand id t)))
+                (toko-stack-list "list" "List the cards" toko-stack-list)
+                (toko-stack-delete "delete" "Delete the stack, keep the cards" toko-stack-delete)))
     buttons))
 
 (add-hook 'rary-node-actions-filter-functions #'toko-stack--bar-buttons 99)

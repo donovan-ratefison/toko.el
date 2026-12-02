@@ -32,6 +32,7 @@
 
 (declare-function markdown-mode "markdown-mode" ())
 (declare-function toko-agent-card-changes "toko-agent" (card))
+(declare-function toko-agent-answer-stats "toko-agent" (card))
 (declare-function toko-agent--git "toko-agent" (&rest args))
 (declare-function ediff-setup-windows-plain "ediff-wind" (a b c control))
 (defvar ediff-window-setup-function)
@@ -46,11 +47,15 @@ DARK non-nil uses the dark colors.  The value is \"#rrggbb\"."
     (apply #'format "#%02x%02x%02x"
            (cl-mapcar (lambda (c p) (round (/ (+ (* alpha c) (* (- 1 alpha) p)) 257.0))) c p))))
 
-(defun toko-history--tint-spec (color alpha)
-  "Return a face spec with a background of COLOR at ALPHA, light and dark.
-See `toko-history--tint'."
-  `((((background dark)) :background ,(toko-history--tint color alpha t) :extend t)
-    (t :background ,(toko-history--tint color alpha nil) :extend t)))
+(defun toko-history--tint-spec (color &optional alpha)
+  "Return a face spec of the tag color COLOR, light and dark.
+With ALPHA, a background of COLOR at ALPHA (`toko-history--tint'), else
+a bold foreground of COLOR."
+  (cl-flet ((spec (dark) (if alpha
+                             (list :background (toko-history--tint color alpha dark) :extend t)
+                           (list :foreground (nth (if dark 2 1) (assoc color toko-tag-palette))
+                                 :weight 'bold))))
+    `((((background dark)) ,@(spec t)) (t ,@(spec nil)))))
 
 (defface toko-history-added (toko-history--tint-spec "emerald" 0.12)
   "Face of the added lines of a diff of the history: a soft green tint."
@@ -68,15 +73,11 @@ See `toko-history--tint'."
   "Face of the removed words in a changed line of a diff of the history."
   :group 'toko)
 
-(defface toko-history-sign-added
-  (let ((c (assoc "emerald" toko-tag-palette)))
-    `((((background dark)) :foreground ,(nth 2 c) :weight bold) (t :foreground ,(nth 1 c) :weight bold)))
+(defface toko-history-sign-added (toko-history--tint-spec "emerald")
   "Face of the + sign of an added line of a diff of the history."
   :group 'toko)
 
-(defface toko-history-sign-removed
-  (let ((c (assoc "rose" toko-tag-palette)))
-    `((((background dark)) :foreground ,(nth 2 c) :weight bold) (t :foreground ,(nth 1 c) :weight bold)))
+(defface toko-history-sign-removed (toko-history--tint-spec "rose")
   "Face of the - sign of a removed line of a diff of the history."
   :group 'toko)
 
@@ -169,17 +170,14 @@ changed: the line of OLD, or of NEW when OLD has no line there."
         ;; A and B are reversed: their first lines are at the end.
         (list (- (length b) same) (- (length a) same) (car (last (or a b))))))))
 
-(defun toko-history--words (n)
-  "Return \"N words\", or \"1 word\"."
-  (format "%d word%s" n (if (= (abs n) 1) "" "s")))
+(defun toko-history--count (n unit)
+  "Return \"N UNITs\", or \"1 UNIT\"."
+  (format "%d %s%s" n unit (if (= (abs n) 1) "" "s")))
 
 (defun toko-history--rows (versions)
   "Return the rows of the list of VERSIONS (the newest first).
-A row is (VERSION WHEN KIND SIZE TEXT).  WHEN is the time of the save
-in words.  KIND is the change that the save made: \"Added\",
-\"Removed\", \"Edited\", or \"Created\" for the first version.  SIZE is
-the change of the word count, \"+12 words\".  TEXT is the first line
-that the save changed, as plain text."
+A row is (VERSION WHEN KIND SIZE TEXT): the change that the save of
+VERSION made, its word count change and the first line that it changed."
   (cl-loop
    for (v older) on versions
    for body = (plist-get v :body)
@@ -194,9 +192,9 @@ that the save changed, as plain text."
                        ((and (zerop gone) (> new 0)) "Added")
                        ((and (zerop new) (> gone 0)) "Removed")
                        (t "Edited"))
-                 (cond ((not older) (toko-history--words words))
+                 (cond ((not older) (toko-history--count words "word"))
                        ((zerop delta) "Same size")
-                       (t (concat (if (> delta 0) "+" "-") (toko-history--words (abs delta)))))
+                       (t (concat (if (> delta 0) "+" "-") (toko-history--count (abs delta) "word"))))
                  (toko-excerpt (list :body (or first (cl-find-if-not #'string-blank-p
                                                                        (toko-history--lines body))
                                                ""))
@@ -223,9 +221,7 @@ fringes, and the centered column of `toko-thread--fit'."
 
 (defun toko-history--header-line (title detail actions)
   "Return a flat header line: TITLE, the dim DETAIL, then the text ACTIONS.
-ACTIONS is a list of (LABEL COMMAND HELP), at the right side of the
-window.  The value is a form of `header-line-format': in a narrow
-window, the last actions that do not fit go."
+ACTIONS is a list of (LABEL COMMAND HELP).  See `toko-thread--header-line'."
   (let ((left (concat (propertize " " 'display '(space :align-to (+ left (21))))
                       (propertize title 'face '(toko-thread-title toko-thread))
                       (toko-thread--space 14)
@@ -294,9 +290,9 @@ The row is high, with its text at the middle."
                    concat (concat (toko-history--at col) c))
           (propertize "\n" 'line-height 1.7 'line-spacing 0.6)))
 
-(defun toko-history--title ()
-  "Return the title of the card of this buffer."
-  (let ((title (plist-get (toko-card toko-history--card) :title)))
+(defun toko-history--title (&optional card)
+  "Return the title of CARD, by default the card of this buffer."
+  (let ((title (plist-get (toko-card (or card toko-history--card)) :title)))
     (if (string-empty-p title) "(no title)" title)))
 
 (defun toko-history--badge (label)
@@ -323,12 +319,10 @@ The row is high, with its text at the middle."
 
 (defun toko-history--goto (version)
   "Go to the row of VERSION, else to the first row."
-  (let ((pos (point-min)) first found)
-    (while (and (not found) (setq pos (next-single-property-change pos 'toko-history-version)))
-      (when-let* ((v (get-text-property pos 'toko-history-version)))
-        (setq first (or first pos)
-              found (and (equal v version) pos))))
-    (goto-char (or found first (point-min)))))
+  (goto-char (point-min))
+  (if-let* ((match (and version (text-property-search-forward 'toko-history-version version t))))
+      (goto-char (prop-match-beginning match))
+    (goto-char (or (next-single-property-change (point-min) 'toko-history-version) (point-min)))))
 
 (defun toko-history-refresh ()
   "Read the versions of the card of this buffer again."
@@ -338,7 +332,7 @@ The row is high, with its text at the middle."
     ;; The mark is the equal version of the new list, or nil.
     (setq toko-history--mark (car (member toko-history--mark toko-history--versions))
           header-line-format (toko-history--header-line
-                              (toko-history--title) (format "%d version%s" n (if (= n 1) "" "s"))
+                              (toko-history--title) (toko-history--count n "version")
                               toko-history--actions))
     (toko-history--render)
     (toko-history--goto at)
@@ -407,11 +401,11 @@ Without a mark, NEW is the current text."
         (list at other)
       (list other at))))
 
-(defun toko-history--text-buffer (name body)
-  "Return a new buffer NAME with BODY, in the mode of the card format."
+(defun toko-history--text-buffer (version)
+  "Return a new buffer with the body of VERSION, in the mode of the card format."
   (let ((format (plist-get (toko-card toko-history--card) :format)))
-    (with-current-buffer (generate-new-buffer name)
-      (insert body)
+    (with-current-buffer (generate-new-buffer (format "*toko %s*" (toko-history--name version)))
+      (insert (plist-get version :body))
       (cond ((eq format 'org) (org-mode))
             ((and (eq format 'markdown) (fboundp 'markdown-mode)) (markdown-mode))
             (t (text-mode)))
@@ -453,8 +447,7 @@ goes when the history made it (see `quit-window')."
          (card toko-history--card)
          (title (toko-history--title))
          (when (toko-history--when-of v))
-         (buf (toko-history--text-buffer (format "*toko %s*" (toko-history--name v))
-                                         (plist-get v :body))))
+         (buf (toko-history--text-buffer v)))
     (with-current-buffer buf
       (toko-history--look)
       (setq-local toko-history--card card
@@ -503,11 +496,9 @@ that changed in a line.
 
 (defun toko-history--tidy-diff ()
   "Show the unified diff of this buffer as prose, with overlays.
-The text does not change.  The lines --- and +++ go: the header line
-names the versions.  A hunk line @@ shows as \"Line N\".  The + or -
-of a line gets a gap after it, so that the text of all lines starts at
-the same place.  Overlays, because font-lock of `diff-mode' manages
-the `display' property of the text."
+The lines --- and +++ go, a hunk line shows as \"Line N\", and the text
+of all lines starts at the same place.  Overlays, because font-lock of
+`diff-mode' manages the `display' property of the text."
   (remove-overlays)
   (save-excursion
     (goto-char (point-min))
@@ -583,20 +574,15 @@ two buffers of the versions."
   (interactive)
   (require 'ediff)
   (pcase-let* ((`(,old ,new) (toko-history--pair))
-               (a (toko-history--text-buffer (format "*toko %s*" (toko-history--name old))
-                                             (plist-get old :body)))
-               (b (toko-history--text-buffer (format "*toko %s*" (toko-history--name new))
-                                             (plist-get new :body)))
+               (a (toko-history--text-buffer old))
+               (b (toko-history--text-buffer new))
                (ediff-window-setup-function #'ediff-setup-windows-plain))
     (ediff-buffers a b (list (lambda ()
                                ;; Later window setups of this session stay in the frame.
                                (setq-local ediff-window-setup-function
                                            #'ediff-setup-windows-plain)
                                (add-hook 'ediff-quit-hook
-                                         (lambda ()
-                                           (dolist (x (list a b))
-                                             (when (buffer-live-p x)
-                                               (kill-buffer x))))
+                                         (lambda () (mapc #'kill-buffer (seq-filter #'buffer-live-p (list a b))))
                                          90 t))))))
 
 (defun toko-history-restore (version &optional confirm)
@@ -655,6 +641,8 @@ in its file.
   "Show the files that the run of the answer CARD changed, as a diff.
 The buffer *toko changes: TITLE* has `git diff --stat', then `git diff'
 of the snapshots of the folder at the start and at the end of the run.
+A line before says when another send ran in the same work tree during
+the run: the diff can have its changes too.
 Its folder is the top folder of the git work tree, so that
 \\[universal-argument] \\[diff-apply-hunk] undoes a hunk in its file.  Interactively, use the
 selected card.  Return the buffer."
@@ -665,8 +653,7 @@ selected card.  Return the buffer."
          (before (plist-get changes :before))
          (after (plist-get changes :after))
          (files (plist-get changes :files))
-         (title (let ((title (plist-get (toko-card card) :title)))
-                  (if (string-empty-p title) "(no title)" title))))
+         (title (toko-history--title card)))
     (unless (file-directory-p dir)
       (user-error "The folder %s is not there any more" dir))
     (let ((default-directory dir))
@@ -678,13 +665,15 @@ selected card.  Return the buffer."
             (coding-system-for-read 'utf-8))
         (erase-buffer)
         (setq default-directory dir)
+        (when (plist-get (toko-agent-answer-stats card) :shared)
+          (insert "Another send ran in this project at the same time: the diff can include its changes.\n\n"))
         (call-process "git" nil t nil "diff" "--no-color" "--stat" before after)
         (insert "\n")
         (call-process "git" nil t nil "diff" "--no-color" before after))
       (toko-changes-mode)
       (setq-local toko-history--card card
                   header-line-format (toko-history--header-line
-                                      title (format "%d %s" files (if (= files 1) "file" "files"))
+                                      title (toko-history--count files "file")
                                       toko-changes--actions))
       (setq buffer-read-only t)
       (goto-char (point-min))

@@ -44,28 +44,43 @@ a.txt is committed, then changed; b.txt is new; ignored.txt is ignored."
     (toko-changes-test--write dir "ignored.txt" "x\n")
     dir))
 
+(defun toko-changes-test--snapshot (dir &optional before)
+  "Return the snapshot of DIR, from BEFORE (`toko-agent--snapshot'): wait for git."
+  (let ((done nil))
+    (toko-agent--snapshot dir (lambda (v) (setq done (list v))) before)
+    (should (toko-test--wait (lambda () done)))
+    (car done)))
+
 (ert-deftest toko-changes-test-snapshot ()
-  "A snapshot is a tree of the work tree; the index and the status do not change."
+  "A snapshot is a tree of the work tree; the index and the status do not change.
+Git runs in a process, without `call-process': the call returns before git ends."
   (toko-test--with-db
     (let* ((dir (toko-changes-test--repo))
            (status (toko-changes-test--git dir "status" "--porcelain"))
-           (snap (toko-agent--snapshot dir)))
+           (done nil)
+           (snap (cl-letf (((symbol-function 'call-process) (lambda (&rest _) (error "No call-process"))))
+                   (toko-agent--snapshot dir (lambda (v) (setq done (list v))))
+                   (should-not done)
+                   (should (toko-test--wait (lambda () done)))
+                   (car done))))
       (should (equal (car snap) (directory-file-name (file-truename dir))))
-      (should (equal (toko-changes-test--git dir "ls-tree" "-r" "--name-only" (cdr snap))
+      (should (equal (toko-changes-test--git dir "ls-tree" "-r" "--name-only" (cadr snap))
                      ".gitignore\na.txt\nb.txt\n"))
-      (should (equal (toko-changes-test--git dir "show" (concat (cdr snap) ":a.txt")) "one\nmod\n"))
+      (should (equal (toko-changes-test--git dir "show" (concat (cadr snap) ":a.txt")) "one\nmod\n"))
       (should (equal (toko-changes-test--git dir "status" "--porcelain") status))
       (should (equal (toko-changes-test--git dir "diff" "--cached") ""))
-      ;; The same files give the same tree.
-      (should (equal (toko-agent--snapshot dir) snap))
-      (should-not (toko-agent--snapshot toko-directory))
-      (should-not (toko-agent--snapshot nil))
-      (cl-letf (((symbol-function 'call-process) (lambda (&rest _) (error "No git here"))))
-        (should-not (toko-agent--snapshot "/ssh:host:/srv/app/"))))))
+      ;; The same files give the same tree, and no changed file.
+      (should (equal (toko-changes-test--snapshot dir (cadr snap)) (list (car snap) (cadr snap) 0)))
+      (toko-changes-test--write dir "c.txt" "c\n")
+      (should (= (nth 2 (toko-changes-test--snapshot dir (cadr snap))) 1))
+      (should-not (toko-changes-test--snapshot toko-directory))
+      (should-not (toko-changes-test--snapshot nil))
+      (should-not (toko-changes-test--snapshot "/ssh:host:/srv/app/")))))
 
 (defmacro toko-changes-test--with-agents (&rest body)
   "Run BODY on a board with the plain agents \"edit\" and \"same\" in a new repo.
-\"edit\" adds new.txt and a line to a.txt, \"same\" changes nothing.
+\"edit\" adds new.txt and a line to a.txt, \"same\" changes nothing,
+\"slow\" waits 1 second, then adds a line to a.txt.
 BODY runs in the board buffer with `q' the question node and `dir' the repo."
   (declare (indent 0) (debug t))
   `(toko-test--with-db
@@ -76,7 +91,9 @@ BODY runs in the board buffer with `q' the question node and `dir' the repo."
                 `(("edit" :kind plain :program "sh" :directory ,dir
                    :args ("-c" "cat >/dev/null; echo added > new.txt; echo two >> a.txt; echo Done"))
                   ("same" :kind plain :program "sh" :directory ,dir
-                   :args ("-c" "cat >/dev/null; echo Same"))))
+                   :args ("-c" "cat >/dev/null; echo Same"))
+                  ("slow" :kind plain :program "sh" :directory ,dir
+                   :args ("-c" "cat >/dev/null; sleep 1; echo two >> a.txt; echo Slow"))))
                (toko-agent-notify 'never))
            (with-current-buffer buf
              ,@body))))))
@@ -103,6 +120,7 @@ BODY runs in the board buffer with `q' the question node and `dir' the repo."
         (should (string-match-p "^ a\\.txt +| 1 \\+\n new\\.txt +| 1 \\+" (buffer-string)))
         (should (string-match-p "^\\+two$" (buffer-string)))
         (should (string-match-p "^\\+added$" (buffer-string)))
+        (should-not (string-match-p "Another send" (buffer-string)))
         ;; Undo the hunk of a.txt: its buffer gets the text of before the run.
         (goto-char (point-min))
         (re-search-forward "^\\+two$")
@@ -123,6 +141,21 @@ BODY runs in the board buffer with `q' the question node and `dir' the repo."
     (let ((card (cadr (toko-thread-children (toko--node-card (rary-node q))))))
       (should-not (toko-agent-card-changes card))
       (should-not (string-match-p "changed" (or (toko-agent-card-footer card) ""))))))
+
+(ert-deftest toko-changes-test-shared ()
+  "Two sends in one work tree at the same time: Review changes says it."
+  (toko-changes-test--with-agents
+    (let ((card (toko--node-card (rary-node q))))
+      (toko-send-to-agent (rary-node q) "slow")
+      (toko-send-to-agent (rary-node q) "same")
+      (should (toko-test--wait (lambda () (cl-some #'toko-agent-card-changes (toko-thread-children card)))
+                               20))
+      (let ((answer (cl-find-if #'toko-agent-card-changes (toko-thread-children card))))
+        (should (plist-get (toko-agent-answer-stats answer) :shared))
+        (with-current-buffer (toko-review-changes answer)
+          (should (string-prefix-p "Another send ran in this project at the same time: the diff can include its changes.\n\n a.txt"
+                                   (buffer-string)))
+          (kill-buffer))))))
 
 (ert-deftest toko-changes-test-migrate ()
   "A database at version 11 gets the table changes and keeps its threads."
@@ -154,11 +187,11 @@ BODY runs in the board buffer with `q' the question node and `dir' the repo."
                                              [toko-review-changes])
                                  t)
                             (and (assq key (toko--card-actions node)) t)))))
-          (should (equal (funcall has 'changes) '(nil nil)))
+          (should (equal (funcall has 'toko-review-changes) '(nil nil)))
           (should-error (toko-review-changes card) :type 'user-error)
           (toko--exec "INSERT INTO changes (card, dir, before, after, files) VALUES (?, ?, 'b', 'a', 1)"
                       (list card toko-directory))
-          (should (equal (funcall has 'changes) '(t t)))
+          (should (equal (funcall has 'toko-review-changes) '(t t)))
           ;; The snapshots are not in git: a user error.
           (should-error (toko-review-changes card) :type 'user-error)
           (should (assq 'toko-review-changes toko-palette-commands)))))))

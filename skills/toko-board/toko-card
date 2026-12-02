@@ -63,11 +63,11 @@ case ${1:-} in
     [[ -n $title ]] || die "use: toko-card add --title TITLE [--tags a,b] [--from ID] < body"
     body=''
     [[ -t 0 ]] || body=$(cat)
-    api card-add "$from" "$title" "$body" "$tags"
+    api card-add "${TOKO_CARD:-}" "$from" "$title" "$body" "$tags"
     ;;
   link)
     (($# == 3)) || die "use: toko-card link FROM TO"
-    api card-link "$2" "$3"
+    api card-link "${TOKO_CARD:-}" "$2" "$3"
     ;;
   agents)
     api agents

@@ -388,7 +388,7 @@ empty first line keeps the title.  \\`C-x C-s' keeps the first line."
                       (rary-context-menu nil 0 0)))
                (menu (rary-context-menu nil 0 0)))
           (should (equal (toko-format-test--top menu)
-                         '("New card here" "Paste here" "Add" "Library..." "Command palette..." "Tags..."
+                         '("New card here" "Paste here" "Add" "Library..." "Command palette..." "Tag list..."
                            "Board look..." "Tidy board" "View" "Agents" "More")))
           (should (lookup-key menu [toko-menu-agents toko-runs]))
           (should-not (cl-set-difference (toko-format-test--items raw)

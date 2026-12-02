@@ -111,7 +111,7 @@ Kill the board buffers and delete the directory at the end."
       (should (equal (car (car (toko-card-history id))) "v58"))
       (toko-card-update id :archived t :tags '("c"))
       (should (plist-get (toko-card id) :archived))
-      (should (equal (toko-all-tags) '("c"))))))
+      (should (equal (plist-get (toko-card id) :tags) ":c:")))))
 
 (ert-deftest toko-test-search ()
   "Full text search with prefixes, tags, snippets and archived cards."
@@ -471,9 +471,11 @@ An empty new card goes with its last placement."
             (should (= (toko-tidy-chain a) 3))
             (pcase-let ((`(,qx ,qy ,qr ,_) (toko-test--box q)))
               (should (equal (list qx qy) '(0 0)))
-              (should (equal (butlast (toko-test--box a) 2) (list (+ qr 120) qy)))
+              ;; On the grid from Q.
+              (should (equal (butlast (toko-test--box a) 2) (list (toko-agent--snap (+ qr 120)) qy)))
               (should (equal (butlast (toko-test--box r) 2)
-                             (list (+ qr 120) (+ (nth 3 (toko-test--box a)) 60)))))
+                             (list (toko-agent--snap (+ qr 120))
+                                   (toko-agent--snap (+ (nth 3 (toko-test--box a)) 60))))))
             ;; The stack stays collapsed: S1 hidden, S2 shown at its place.
             (should (rary-node (car (toko-stack--row stack))))
             (should-not (rary-node s1))

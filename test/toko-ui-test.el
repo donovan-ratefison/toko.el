@@ -276,6 +276,12 @@ The Send dialog shows all options (More options).
         (should (assoc "RET" (plist-get (toko-ui-test--item-of-type 'keys) :rows)))
         (let ((second (cl-find 2 (plist-get (rary-panel) :sections) :key (lambda (s) (plist-get s :column)))))
           (should (assoc "/" (plist-get (car (plist-get second :items)) :rows))))
+        ;; The keys come from the keymap.
+        (let ((toko-board-mode-map (define-keymap "x" #'toko-thread)))
+          (should (equal (assoc "x" (plist-get (car (plist-get (car (plist-get (toko-ui--help-spec) :sections))
+                                                               :items))
+                                               :rows))
+                         '("x" . "View thread"))))
         (rary-panel-accept)
         (should-not (rary-panel))
         (should (eq (toko-setting "welcome-seen") t)))

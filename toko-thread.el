@@ -192,9 +192,8 @@ The default title \"Answer: ...\" of an answer does not show."
 
 (defun toko-thread--pango (markup links)
   "Return the Pango MARKUP of rary-text as text with faces.
-LINKS are the (START END TARGET) of `rary-text-links' for the same
-text: each link of the markup, in order, gets its target as a button.
-An image shows as its alternative text in the face `shadow'."
+LINKS are the (START END TARGET) of `rary-text-links': the links of
+MARKUP get their targets in order.  An image shows its alternative text."
   (let ((stack nil) (out nil) (start 0))
     (cl-flet ((put (text)
                 (unless (string-empty-p text)
@@ -235,9 +234,8 @@ An image shows as its alternative text in the face `shadow'."
 
 (defun toko-thread--code (code lang)
   "Return CODE as a code block: monospace on a tint, one line of space around.
-LANG is the language of the block, or nil.  When its major mode exists
-\(see `org-src-get-lang-mode'), the code gets the faces of that mode,
-as Org source blocks do.  The top line shows LANG."
+The code gets the faces of the major mode of LANG, as in Org source
+blocks.  The top line shows LANG."
   (require 'org-src)
   (let* ((mode (and lang (org-src-get-lang-mode lang)))
          (text (with-temp-buffer
@@ -289,11 +287,8 @@ characters do not show."
 
 (defun toko-thread--render-body (text format)
   "Return the TEXT of a card in FORMAT (`org' or `markdown') as text with faces.
-Headings, bold, italic, lists, inline code and links show formatted,
-without the markup characters.  The prose has the face of the buffer
-\(the font of `toko-card'), a code block the face `toko-thread-code'
-and the faces of its language.  A blank line separates the parts.  The
-text ends with a newline only after a code block."
+The markup characters do not show.  A code block gets the faces of its
+language.  The text ends with a newline only after a code block."
   (require 'org-src)
   (let* ((format (if (eq format 'org) 'org 'markdown))
          (rule (alist-get format toko-thread--block-re))
@@ -363,7 +358,7 @@ text ends with a newline only after a code block."
 (defconst toko-thread--actions
   '(("Reply" toko-thread-reply "Reply to the last answer (r)")
     ("Fork" toko-thread-fork "Fork the thread at the message at point (f)")
-    ("Terminal" toko-thread-terminal "Continue the conversation in a terminal (t)")
+    ("Open in terminal" toko-thread-terminal "Continue the conversation in a terminal (t)")
     ("Export" toko-thread-export "Export the thread to Markdown or Org (e)")
     ("Show on board" toko-thread-show-card "Show the message at point on its board (RET)")
     ("Edit" toko-thread-edit-card "Edit the message at point on its board (o)")
@@ -374,8 +369,7 @@ text ends with a newline only after a code block."
 (defun toko-thread--action (label command help &optional face)
   "Return LABEL as a flat header line action that runs COMMAND on a click.
 HELP is the tooltip.  FACE is the face of LABEL, by default
-`toko-thread-action'.  The font and the paper come from the face of the
-header line (see `toko-thread--flat-header')."
+`toko-thread-action'."
   (propertize label 'face (or face 'toko-thread-action)
               'mouse-face 'highlight 'help-echo help 'keymap (toko-capture--click-map command)
               'pointer 'hand))
@@ -386,10 +380,8 @@ header line (see `toko-thread--flat-header')."
 
 (defun toko-thread--header-line (title agent &optional actions)
   "Return the header line of a thread: TITLE, AGENT, then the text actions.
-The actions are at the right side of the window.  ACTIONS is a list as
-`toko-thread--actions', the default.  The value is a form of
-`header-line-format': in a narrow window, the last actions that do not
-fit go (their keys stay)."
+ACTIONS is a list as `toko-thread--actions', the default.  In a narrow
+window, the last actions that do not fit go."
   (let ((left (concat (propertize " " 'display '(space :align-to (+ left (21))))
                       (propertize title 'face '(toko-thread-title toko-thread))
                       (if agent
@@ -446,9 +438,7 @@ The agent colors are in the text of a thread.  This is in
 
 (defun toko-thread--fit (&optional window)
   "Give WINDOW margins that center the thread in a column of 96 characters at most.
-WINDOW nil is the selected window.  This is in the window change
-functions of a thread buffer and of the composer: the composer under a
-thread gets the same column."
+This is in the window change functions of a thread and of the composer."
   (let* ((win (or window (selected-window)))
          (margin (max 2 (/ (- (window-total-width win) 96) 2))))
     ;; The hook also runs for a window that now shows another buffer.
@@ -460,10 +450,10 @@ thread gets the same column."
                 (equal (window-margins win) (cons margin margin)))
       (set-window-margins win margin margin))))
 
-(defun toko-thread--flat-header ()
-  "Give the header line of this buffer the flat look of a thread.
+(defun toko-thread--flat-header (&optional faces)
+  "Give the header line of this buffer, or FACES, the flat look of a thread.
 No box line, no underline, the paper of the thread."
-  (dolist (face '(header-line header-line-inactive))
+  (dolist (face (or faces '(header-line header-line-inactive)))
     (when (facep face)
       (face-remap-add-relative face '(:box (:line-width (1 . 10) :style flat-button)
                                       :underline nil :overline nil :inherit toko-thread)))))
@@ -525,9 +515,7 @@ It is \"HH:MM\" today, else the date and the time."
 
 (defun toko-thread--insert-message (msg)
   "Insert the message MSG: its heading line, its title and its body.
-The heading line has the author, the time, and for an answer the
-statistics, the word count and the short session.  Return the position
-of the heading line."
+Return the position of the heading line."
   (let* ((answer (equal (plist-get msg :role) "answer"))
          (name (toko-thread--name msg))
          (session (plist-get msg :session))
@@ -885,9 +873,8 @@ Read one also when that agent is not in `toko-agents'."
 
 (defun toko-thread--card-line (&rest parts)
   "Return PARTS as a header or mode line on the surface of the composer.
-The line has the paper of the thread in the margins and the surface of
-the composer over the column of the text, so that the header line, the
-text and the mode line make one card."
+The margins have the paper of the thread: the header line, the text and
+the mode line make one card."
   (let ((surface (lambda (s) (let ((s (copy-sequence s)))
                                (add-face-text-property 0 (length s) 'toko-thread-answer t s)
                                s))))
@@ -951,10 +938,7 @@ of the cards, the mode line has Cancel and Send."
   (face-remap-add-relative 'default 'toko-thread-answer 'toko-thread)
   (when (facep 'margin)
     (face-remap-add-relative 'margin 'toko-thread))
-  (dolist (face '(header-line header-line-inactive mode-line mode-line-active mode-line-inactive))
-    (when (facep face)
-      (face-remap-add-relative face '(:box (:line-width (1 . 10) :style flat-button)
-                                      :underline nil :overline nil :inherit toko-thread))))
+  (toko-thread--flat-header '(header-line header-line-inactive mode-line mode-line-active mode-line-inactive))
   ;; The text starts at the column of the text of the messages.
   (setq-local line-prefix (toko-thread--space 21)
               wrap-prefix (toko-thread--space 21)
@@ -970,12 +954,9 @@ of the cards, the mode line has Cancel and Send."
 
 (defun toko-thread--compose (node-card parent agent clear label)
   "Open the composer under the thread window.
-The new card goes under the card NODE-CARD on its board and follows
-PARENT; its send goes to AGENT, with CLEAR as \"Clear context first\".
-LABEL says what the card is, in the header line and in the
-placeholder.  The composer has the column of the thread, and the reply
-line of the thread goes while it is open: there is one input.  Without
-a thread window, the composer goes below the selected window."
+The new card goes under the card NODE-CARD and follows PARENT; its send
+goes to AGENT, with CLEAR as \"Clear context first\".  LABEL says what the
+card is.  The reply line of the thread goes while the composer is open."
   (let* ((buf (get-buffer-create "*toko reply*"))
          (thread (and (derived-mode-p 'toko-thread-mode) (current-buffer)))
          (thread-win (and thread (get-buffer-window thread)))
