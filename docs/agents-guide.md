@@ -500,19 +500,29 @@ that.
 
 **The idea.** You open the conversation of an answer in a terminal
 of Emacs. The agent runs there in its normal interactive mode, with
-the same conversation. When you quit it, you continue from the board:
-the next send knows what you said in the terminal.
+the same conversation. When you quit it, your messages and the
+answers of the agent come back to the board as cards. The next send
+knows what you said in the terminal.
 
 ```
   Your board                              *toko term: claude Fix...*
   +------------------------+   Open in    +------------------------+
-  | Answer: Fix the login  |   terminal   | > Can I run the tests? |
-  | page                   | -----------> | > yes                  |
-  | #answer                |              | Tests pass.            |
+  | Answer: Fix the login  |   terminal   | > Run the tests        |
+  | page                   | -----------> | Tests pass.            |
+  | #answer                |              |                        |
   +------------------------+              +------------------------+
-             ^                                        |
-             |        quit the agent: the next send   |
-             +------- continues the same conversation +
+             |                                        |
+             v                quit the agent:         |
+  +------------------------+  the cards come back     |
+  | Run the tests          | <------------------------+
+  | #reply #terminal       |
+  +------------------------+
+             |
+             v
+  +------------------------+
+  | Answer: Run the tests  |
+  | Tests pass.            |
+  +------------------------+
 ```
 
 **Try it.**
@@ -523,14 +533,18 @@ the next send knows what you said in the terminal.
    ELPA)?". Answer `y` for the best terminal, or `n` to use the
    terminal of Emacs.
 4. Write to the agent in the terminal. Quit it when you are done.
-5. Send a reply from the board: the agent remembers the terminal.
+5. Your messages and the answers come under the answer, with the tag
+   terminal. Send a reply from the board: the agent remembers the
+   terminal.
 
 **What it does not do.**
 
 - While the terminal runs, a send of the same conversation stops with
   a message: close the terminal first.
-- What you write in the terminal does not become cards.
-- An agent on another machine needs eat or vterm.
+- The tool uses and the commands (`/clear`, `/exit`) do not become
+  cards: only your messages and the last text of each answer.
+- An agent on another machine needs eat or vterm, and its exchanges
+  stay in the terminal.
 - A `plain` agent has no conversation to open.
 
 Details: [Open in terminal](../README.md#open-in-terminal).
