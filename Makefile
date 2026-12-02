@@ -19,7 +19,7 @@ clean-emacs = $(EMACS) -Q $(LOAD) \
   --eval "(setq inhibit-startup-screen t)" \
   --eval "(load-theme '$(1) t)" -l toko-demo -f toko-demo-frame
 
-.PHONY: test elc compile demo run check shots video gif gif-choices gif-review gif-plan install-skills
+.PHONY: test elc compile demo run check shots video gif install-skills
 
 test:
 	$(EMACS) -Q --batch $(LOAD) -L test $(foreach f,$(wildcard test/*-test.el),--eval "(require '$(basename $(notdir $(f))))") -f ert-run-tests-batch-and-exit
