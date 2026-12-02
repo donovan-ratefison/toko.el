@@ -82,6 +82,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- The command palette counts the cards of a board that are not archived, as the board title does.
+- A tag name that is not valid gives the same message in the tag panel and in `toko-tag-rename`.
+- Code: toko-agent.el is split into toko-agent.el, toko-tidy.el (layout, Tidy chain, Tidy board, glide) and toko-term.el (Open in terminal). One table `toko-agent--kinds` holds the command lines, sessions and default models of claude, pi and plain. Tables for the toolbar and the menus. About 470 lines less.
 - Expand always puts the chain in the layout of Tidy chain, from the place of the stack, in one undo step: undo collapses the stack. The cards keep no place from before the collapse.
 - One layout on a grid of 20 units for Tidy chain, Tidy board, Expand, Delete of a stack and the plan cards of card-add.
 - The git snapshots of Review changes run in the background. The agent gets its prompt after the first snapshot. The footer shows "N files changed" when git ends.
