@@ -1646,7 +1646,7 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-stack--unarchive "toko-stack" (cards))
 (declare-function toko-stack--record "toko-stack" (fn &rest args))
 (declare-function toko-stack--id "toko-stack" (node-id))
-(declare-function toko-stack-expand "toko-stack" (id))
+(declare-function toko-stack-expand "toko-stack" (id &optional tidy))
 (declare-function toko-stack--draw-edges "toko-stack" ())
 (declare-function toko-stack-edge-ends "toko-stack" (edge))
 (declare-function rary-show-toast "rary-panel" (text &rest props))

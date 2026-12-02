@@ -79,6 +79,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- Expand tidies a stack whose cards are not in order. When a card of the stack does not get its place back (two cards of the chain cover each other, or a node took its place), the cards glide to the layout of Tidy chain: the first card stays, the other cards go in a column at its right. A chain without overlap keeps its places. Expand and the tidy are one undo step. Delete of a stack and the expands that toko does for a send or an answer do not tidy.
 - The thread is a chat: the Markdown and the Org of the messages show
   formatted without their markup, in the font of the cards. Code blocks
   are monospace on a tint, with the colors of their language. Each

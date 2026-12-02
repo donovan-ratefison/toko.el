@@ -2019,8 +2019,9 @@ in its way (`toko-agent--free-below')."
 
 (defun toko-agent--glide (places &optional then)
   "Move the nodes to PLACES, a list of (ID X Y): they glide there.
-THEN is nil or a function that runs at the end.  The moves and the
-changes of THEN are one undo step."
+THEN is nil or a function that runs at the end, before the last moves.
+The moves and the changes of THEN are one undo step: an undo reverts
+the moves first, then the changes of THEN."
   (let ((moves (cl-loop for (id x y) in places
                         for n = (rary-node id)
                         unless (and (= x (rary-node-x n)) (= y (rary-node-y n)))
@@ -2042,11 +2043,19 @@ changes of THEN are one undo step."
              (pcase-dolist (`(,id ,x0 ,y0) moves)
                (rary-move-node id x0 y0)))
            (rary-undo-group
-             (pcase-dolist (`(,id ,_ ,_ ,x1 ,y1) moves)
-               (rary-move-node id x1 y1))
              (when then
-               (funcall then)))
+               (funcall then))
+             (pcase-dolist (`(,id ,_ ,_ ,x1 ,y1) moves)
+               (rary-move-node id x1 y1)))
            nil))))))
+
+(defun toko-agent--chain-places (ids)
+  "Return the places (ID X Y) of the chain IDS (node IDs) in the column layout.
+The first node stays in place and has no place in the list.  See
+`toko-tidy-chain'."
+  (let ((root (rary-node (car ids))))
+    (toko-agent--column (cdr ids) (+ (rary-node-x root) (rary-node-w root) toko-agent--column-gap)
+                        (rary-node-y root) ids)))
 
 (defun toko-tidy-chain (node-id)
   "Put the chain of the card NODE-ID in the column layout of the answers.
@@ -2062,10 +2071,7 @@ Interactively, use the selected card."
   (let ((ids (toko-stack-chain node-id)))
     (unless (cdr ids)
       (user-error "This card has no chain"))
-    (let ((root (rary-node (car ids))))
-      (toko-agent--glide (toko-agent--column (cdr ids)
-                                             (+ (rary-node-x root) (rary-node-w root) toko-agent--column-gap)
-                                             (rary-node-y root) ids)))
+    (toko-agent--glide (toko-agent--chain-places ids))
     (length ids)))
 
 (defun toko-agent--read-before-p (a b)
