@@ -97,6 +97,8 @@ BODY runs in the board buffer with `q' the question node and `dir' the repo."
       (with-current-buffer buf
         (should (equal (buffer-name) "*toko changes: Answer: Refactor the parser*"))
         (should (eq major-mode 'toko-changes-mode))
+        ;; The stat and the context lines have the fixed font too.
+        (should (memq 'fixed-pitch (alist-get 'diff-context face-remapping-alist)))
         (should (equal default-directory (file-name-as-directory (plist-get changes :dir))))
         (should (string-match-p "^ a\\.txt +| 1 \\+\n new\\.txt +| 1 \\+" (buffer-string)))
         (should (string-match-p "^\\+two$" (buffer-string)))

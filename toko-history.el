@@ -645,7 +645,10 @@ The code has a fixed font.  \\[universal-argument] \\[diff-apply-hunk] undoes th
 in its file.
 
 \\{toko-changes-mode-map}"
-  (face-remap-add-relative 'default 'fixed-pitch))
+  ;; The parent shows the context lines (and so the lines of the stat)
+  ;; in the card font.
+  (face-remap-add-relative 'default 'fixed-pitch)
+  (face-remap-add-relative 'diff-context 'fixed-pitch))
 
 ;;;###autoload
 (defun toko-review-changes (card)

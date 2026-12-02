@@ -39,7 +39,7 @@
     (rary-node id)))
 
 (ert-deftest toko-api-test-card-add ()
-  "card-add: the card, its tags, the edge plan, a row of cards under FROM."
+  "card-add: the card, its tags, the edge plan, a column of cards under FROM."
   (toko-test--with-db
     (pcase-let* ((`(,buf ,q) (toko-test--agent-board))
                  (from (with-current-buffer buf (toko--node-card (rary-node q))))
@@ -55,11 +55,12 @@
               (n2 (toko--card-node c2)))
           (should (cl-find-if (lambda (e) (and (equal (rary-edge-from e) q) (equal (rary-edge-label e) "plan")))
                               (rary-node-edges (rary-node-id n1))))
-          ;; The first card under FROM, at its left; the second at its right.
+          ;; The first card under FROM, at its left; the second under the first:
+          ;; the answer of a step has room at its right.
           (should (= (rary-node-x n1) (rary-node-x qn)))
           (should (>= (rary-node-y n1) (+ (rary-node-y qn) (rary-node-h qn) toko-agent--row-gap)))
-          (should (= (rary-node-y n2) (rary-node-y n1)))
-          (should (= (rary-node-x n2) (+ (rary-node-x n1) (rary-node-w n1) toko-agent--row-gap)))
+          (should (= (rary-node-x n2) (rary-node-x n1)))
+          (should (>= (rary-node-y n2) (+ (rary-node-y n1) (rary-node-h n1) toko-agent--row-gap)))
           ;; The board saved them.
           (should (equal (toko-card-boards c2) (list toko--board))))))))
 

@@ -47,24 +47,23 @@ Each tag becomes a tag of toko (`toko-tag-normalize').  At most 5."
 
 (defun toko-api--plan-spot (from w)
   "Return (X Y), the place of a new plan card W wide of the node FROM.
-The plan cards of FROM make a row.  The first one goes under the chain
-of FROM (`toko-stack-chain'), at the left of FROM, `toko-agent--row-gap'
-under the lowest card of the chain.  A next one goes at the right of
-the last plan card of FROM, `toko-agent--row-gap' away, at its top.
-Then the card goes down until it overlaps no node."
+The plan cards of FROM make a column at the left of FROM: the answer of
+each step goes at its right (`toko-agent--answer-spot').  The first one
+goes `toko-agent--row-gap' under the lowest card of the chain of FROM
+\(`toko-stack-chain').  A next one goes `toko-agent--row-gap' under the
+lowest plan card of FROM.  Then the card goes down until it overlaps no
+node."
   (let* ((node (rary-node from))
+         (below (lambda (n) (+ (rary-node-y n) (rary-node-h n) toko-agent--row-gap)))
          (plans (cl-loop for e in (rary-node-edges from)
                          when (and (equal (rary-edge-from e) from) (equal (rary-edge-label e) "plan")
                                    (rary-node (rary-edge-to e)))
                          collect (rary-node (rary-edge-to e))))
-         (last (car (last (sort plans (lambda (a b) (< (rary-node-x a) (rary-node-x b)))))))
-         (x (if last (+ (rary-node-x last) (rary-node-w last) toko-agent--row-gap) (rary-node-x node)))
-         (y (if last
-                (rary-node-y last)
-              (+ toko-agent--row-gap
-                 (cl-loop for id in (or (toko-stack-chain from) (list from))
-                          for n = (rary-node id)
-                          maximize (+ (rary-node-y n) (rary-node-h n)))))))
+         (x (rary-node-x node))
+         (y (if plans
+                (apply #'max (mapcar below plans))
+              (cl-loop for id in (or (toko-stack-chain from) (list from))
+                       maximize (funcall below (rary-node id))))))
     (list x (toko-agent--free-below x y w 120))))
 
 (defun toko-api--card-add (from title body tags)

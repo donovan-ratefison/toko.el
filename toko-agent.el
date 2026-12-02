@@ -1868,7 +1868,7 @@ sends it (`toko-agent-choose').  Write a reply runs `toko-agent-reply'."
     (rary-actions-hide t)
     (rary-show-panel
      `(:title "Choose" :subtitle ,(plist-get (toko-thread-row card) :agent) :icon ,(toko--icon "list")
-              :anchor ,answer :width 360
+              :anchor ,answer :width 420
               :sections ((:items ((:type choice :key choice :value nil :radio nil
                                          :rows ,(cl-loop for c in choices for i from 1
                                                          collect (list :value i :title c
