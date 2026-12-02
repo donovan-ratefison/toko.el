@@ -49,6 +49,7 @@
     (toko-stack-collapse "Collapse the chain into a stack")
     (toko-copy-text "Copy text")
     (toko-copy-image "Copy image")
+    (toko-paste-image "Paste image into the card")
     (toko-archive "Archive")
     (toko-restore "Restore")
     (toko-toggle-archived "Show or hide the archived cards")

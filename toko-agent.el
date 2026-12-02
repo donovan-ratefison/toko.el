@@ -59,6 +59,9 @@
 (declare-function server-start "server" (&optional leave-dead inhibit-prompt))
 (defvar server-process)
 (defvar server-name)
+(defvar rary-text--syntax)
+(declare-function org-link-escape "ol" (link))
+(declare-function org-link-unescape "ol" (link))
 
 (defun toko-agent--defaults ()
   "Return the agents of the PATH: claude and pi."
@@ -203,6 +206,33 @@ Each one is (BOARD . LIVE): the board buffer and the ID of the live node.")
 (defun toko-agent-prompt (card)
   "Return the prompt text of the CARD plist: its title, then its body."
   (string-trim (concat (plist-get card :title) "\n\n" (plist-get card :body))))
+
+(defun toko-agent--image-paths (text)
+  "Return TEXT with an absolute file name in each relative image link.
+The relative name of an Org or Markdown image link of a card is
+relative to `toko-directory', for example assets/pasted-1.png.  An
+agent runs in another directory: it needs the absolute name to read
+the image.  The other links do not change."
+  (require 'ol)
+  (dolist (format '(org markdown) text)
+    (setq text
+          (replace-regexp-in-string
+           (alist-get format rary-image--link-res)
+           (lambda (link)
+             (let ((target (match-string 1 link)))
+               (save-match-data
+                 (let* ((rary-text--syntax format)
+                        (plain (if (eq format 'org) (org-link-unescape target) target))
+                        (file (and (or (eq format 'markdown) (rary-text--image-link-p plain))
+                                   (rary-text--image-file plain))))
+                   (cond
+                    ((or (null file) (file-name-absolute-p file)) target)
+                    ((eq format 'org)
+                     (concat "file:" (org-link-escape (expand-file-name file toko-directory))))
+                    (t (replace-regexp-in-string
+                        "[][ ()%<>]" (lambda (c) (format "%%%02X" (string-to-char c)))
+                        (expand-file-name file toko-directory) t t)))))))
+           text t t 1))))
 
 ;;; Agent definitions, command line and output
 
@@ -1294,7 +1324,10 @@ again.  Return the ID of the live node."
          (command (cons program (toko-agent-command def session fork model extra)))
          (prompt (progn (unless (cl-every #'toko--card-node cards)
                           (user-error "A card of the send is not on the board"))
-                        (concat (toko-agent-context-prompt card context cards)
+                        ;; The images of the cards are in `toko-directory'.  A
+                        ;; remote agent cannot read them: its links stay.
+                        (concat (let ((text (toko-agent-context-prompt card context cards)))
+                                  (if (file-remote-p dir) text (toko-agent--image-paths text)))
                                 (and (not (eq kind 'plain)) toko-agent-choices-hint
                                      (concat "\n\n" toko-agent-choices-hint))))))
     (when (and (not now) (toko-agent--busy-p agent))

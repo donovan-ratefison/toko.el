@@ -443,5 +443,82 @@ a card of a thread and an answer; a row runs its action."
           (toko--copy-image-file one)))
       (should (equal calls `(("xclip" ,one 0 ("-selection" "clipboard" "-t" "image/png"))))))))
 
+;;; Paste an image
+
+(defun toko-look-test--pasted (text)
+  "Return the file of the last pasted image link in TEXT, in `toko-directory'."
+  (should (string-match "\\[\\[file:\\(assets/[^]]+\\.png\\)\\]\\]\n\\'" text))
+  (expand-file-name (match-string 1 text) toko-directory))
+
+(ert-deftest toko-look-test-paste-image ()
+  "C-y: the clipboard image goes in the one selected card, else in a new card.
+Without an image, the copied nodes come as before.  The card menu and
+the background menu paste the image too."
+  (toko-test--with-db
+    (let ((bytes (toko--file-bytes toko-look-test--png))
+          (clip nil))
+      (cl-letf (((symbol-function 'rary-image--clipboard) (lambda () clip)))
+        (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+          (with-current-buffer buf
+            (let ((rary-animate nil)
+                  (h (rary-node-h (rary-node q))))
+              (should (eq (key-binding (kbd "C-y")) #'toko-yank))
+              ;; One card selected: the link goes at the end of its text.
+              (setq clip (cons 'png bytes))
+              (rary-select (list q))
+              (toko-yank)
+              (let ((file (toko-look-test--pasted (rary-node-text (rary-node q)))))
+                (should (string-prefix-p "Split it.\n[[file:assets/pasted-" (rary-node-text (rary-node q))))
+                (should (equal (toko--file-bytes file) bytes))
+                (should (> (rary-node-h (rary-node q)) h))
+                (should (equal (toko-look-test--toast) "Image added to \"Refactor the parser\""))
+                ;; One undo step.
+                (rary-undo)
+                (should (equal (rary-node-text (rary-node q)) "Split it."))
+                (should (= (rary-node-h (rary-node q)) h)))
+              ;; No card selected: a new card at the center of the view.
+              (setq clip (list 'files toko-look-test--png))
+              (rary-select nil)
+              (let* ((n (length (rary-nodes)))
+                     (id (toko-yank))
+                     (node (rary-node id))
+                     (c (rary-pixel-to-world 500 400)))
+                (should (= (length (rary-nodes)) (1+ n)))
+                (should (equal (rary-selected-nodes) (list id)))
+                (should (equal (rary-node-title node) "Pasted image"))
+                (should (equal (rary-node-text node) "[[file:assets/board.png]]\n"))
+                (should (file-exists-p (expand-file-name "assets/board.png" toko-directory)))
+                (should (< (abs (- (+ (rary-node-x node) (/ (rary-node-w node) 2.0)) (car c))) 1))
+                (should (< (abs (- (+ (rary-node-y node) (/ (rary-node-h node) 2.0)) (cdr c))) 1))
+                (toko-flush)
+                (should (equal (plist-get (toko-card (toko--node-card node)) :title) "Pasted image"))
+                (rary-undo)
+                (should-not (rary-node id)))
+              ;; An image node selected: a new card too, not a link in the node.
+              (let ((img (rary-insert-image toko-look-test--png 0 0)))
+                (rary-select (list img))
+                (should (equal (rary-node-title (rary-node (toko-yank))) "Pasted image")))
+              ;; The card menu has the item only with an image on the clipboard.
+              (should (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-paste-image]))
+              (call-interactively (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-paste-image]))
+              (should (file-exists-p (toko-look-test--pasted (rary-node-text (rary-node q)))))
+              ;; Paste here on the background: a new card at the click.
+              (rary-select nil)
+              (let ((n (length (rary-nodes))))
+                (call-interactively (lookup-key (rary-context-menu nil 300 200) [paste]))
+                (should (= (length (rary-nodes)) (1+ n)))
+                (let ((node (rary-node (car (rary-selected-nodes)))))
+                  (should (equal (rary-node-title node) "Pasted image"))
+                  (should (= (+ (rary-node-x node) (/ (rary-node-w node) 2.0)) 300))))
+              ;; No image: no menu item, and C-y pastes the copied nodes.
+              (setq clip nil)
+              (should-not (lookup-key (rary-context-menu (list 'node q) 0 0) [toko-paste-image]))
+              (should (equal (cadr (should-error (toko-paste-image q) :type 'user-error))
+                             "The clipboard has no image"))
+              (rary-select (list q))
+              (rary-copy)
+              (let ((ids (toko-yank)))
+                (should (equal (rary-node-title (rary-node (car ids))) "Refactor the parser"))))))))))
+
 (provide 'toko-look-test)
 ;;; toko-look-test.el ends here
