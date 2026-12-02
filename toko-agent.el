@@ -1070,12 +1070,18 @@ last 10."
 
 (defun toko-agent-send-defaults (card)
   "Return the defaults of a send dialog on CARD (an ID).
-The value is a plist: :agent (the last agent of a send, else the first
-agent of `toko-agent-list', or nil without agent), :model (its last
-model, or nil), :context (its last context, but `card' when CARD has
-no thread parent), :clear nil and :when nil."
+The value is a plist: :agent (the agent of the answer that CARD
+follows, else the last agent of a send, else the first agent of
+`toko-agent-list', or nil without agent), :model (its last model, or
+nil), :context (its last context, but `card' when CARD has no thread
+parent), :clear nil and :when nil."
   (let* ((names (mapcar #'car (toko-agent-list)))
-         (agent (or (car (member (toko-setting "last-agent") names)) (car names)))
+         (parent (toko-thread-parent card))
+         (row (and parent (toko-thread-row parent)))
+         ;; A reply goes to the agent of its answer: the send continues its conversation.
+         (agent (or (and (equal (plist-get row :role) "answer") (car (member (plist-get row :agent) names)))
+                    (car (member (toko-setting "last-agent") names))
+                    (car names)))
          (last (and agent (toko-setting (concat "send:" agent)))))
     (list :agent agent
           :model (plist-get last :model)
@@ -1824,14 +1830,17 @@ On a queued send, remove the send from the queue."
 The new card follows the answer in its thread, has the tag reply and an
 edge from the answer.  A send of the new card continues the
 conversation of the answer.  Open the editor of the new card and return
-its node ID."
+its node ID.  A save and close of the editor shows the Send dialog of
+the new card (see `toko--send-on-close')."
   (interactive (list (rary-node-id (toko--selected-card))))
   (let ((node (rary-node answer)))
     (unless (and node (toko-agent-answer-p node))
       (user-error "Select the answer card of an agent"))
     (let ((id (toko-agent-follow-up answer (toko--node-card node) toko--new-title)))
       (rary-select (list id))
-      (rary-text-edit id)
+      (when-let* ((editor (rary-text-edit id)))
+        (with-current-buffer editor
+          (setq toko--send-on-close t)))
       id)))
 
 (defun toko-agent-choose-card (card n)
