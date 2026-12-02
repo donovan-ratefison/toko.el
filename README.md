@@ -205,7 +205,8 @@ Then `M-x toko`.
    The first run shows the welcome panel. `make demo` opens a demo
    database in a temporary directory in place of your data.
 2. `n` (or a double click on the background) adds a card and opens its
-   editor. `C-c C-c` saves the card.
+   editor. Write the title on the first line, then the text. `C-c C-c`
+   saves the card.
 3. In any buffer, select a region and press `C-c n` (`make run` binds
    it, see [Capture](#capture)): the region becomes a card on the board
    Inbox.
@@ -285,10 +286,14 @@ resized keeps its height. This fit is not an undo step.
   at the right side or at the bottom. A floating editor opens next to
   the card when there is room, so that the card stays in view. Cards
   that toko adds (answers, import, capture, plan) open no editor.
-  The first line is the title: when you save a card that has the
-  title "New card" (a new card, a reply), the first line of its text
-  becomes its title, without its Org `*` or Markdown `#`, and the
-  other lines become its text. A card with another title keeps it.
+- The first line of the editor of a card is its title, in bold; the
+  other lines are its text. A new card starts with an empty first
+  line and the placeholder "Title". A save gives the card the first
+  line as title, without its Org `*` or Markdown `#`, and the next
+  lines as text, without an empty line after the title. An empty
+  first line keeps the title. A save without a change changes
+  nothing. `C-x C-s` saves and keeps the editor open, with its title
+  line.
 - `RET` opens the editor of the card. A save of the editor saves the
   card and keeps the old text in the history. Send in the header line
   of the editor (`C-c C-x S`, `toko-edit-send`) saves the card, closes
@@ -1439,7 +1444,8 @@ the column of the answers, with an edge from the answer and the tag
 `reply`, and opens its editor. Write the follow-up, then `C-c C-c`
 (Save in the header line): the editor saves and closes, and the Send
 dialog opens with the agent of the answer. The first line of the
-follow-up is the title of the reply. `RET` sends the reply in
+editor is the title of the reply, the next lines its text. The dialog
+shows this title. `RET` sends the reply in
 the conversation of the answer, also when the agent has moved to
 another session. `Esc` keeps the reply on the board, not sent: `a`
 sends it later. The dialog does not open when the reply stays empty,

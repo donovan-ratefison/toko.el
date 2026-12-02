@@ -800,6 +800,13 @@ an editor saves, closes and shows the dialog once."
                                           :session)
                                "fake-session-1"))
                 (rary-hide-panel))
+              ;; A reply with a title and a text.
+              (pcase-let ((`(,id ,editor) (reply "Tests\nAnd the edge cases?")))
+                (with-current-buffer editor (rary-text-edit-ctrl-c-ctrl-c))
+                (should (equal (rary-node-title (rary-node id)) "Tests"))
+                (should (equal (rary-node-text (rary-node id)) "And the edge cases?"))
+                (should (equal (plist-get (toko-ui--send-spec) :title) "Send \"Tests\""))
+                (rary-hide-panel))
               (cl-letf (((symbol-function 'toko-send-dialog) (lambda (node) (push (rary-node-id node) dialogs)))
                         ((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
                 ;; An empty reply and a cancel show nothing.

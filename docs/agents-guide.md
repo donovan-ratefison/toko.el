@@ -29,8 +29,9 @@ agent. Its color shows the state of the work: green when the answer
 came, amber when the answer waits for your choice, red when the agent
 failed. This guide says "card" and "agent" from here.
 
-To add a card: press `n`. Its editor opens. Write the text, then
-press `C-c C-c` to save it.
+To add a card: press `n`. Its editor opens. Write the title on the
+first line and the text on the next lines, then press `C-c C-c` to
+save it.
 
 To give a card to an agent: select the card, press `a`, then press
 `RET` in the Send dialog. The answer card comes next to your card.
@@ -122,7 +123,8 @@ You can also use Choose in the context menu of the card, or the
 buttons under the last answer in the thread view (`v`).
 
 Write a reply (`r`) in the panel opens the editor of an empty reply
-card. Write your answer and press `C-c C-c`: the Send dialog opens
+card. Write a title on the first line and your answer on the next
+lines, then press `C-c C-c`: the Send dialog opens
 with the agent of the answer. `RET` sends the reply.
 
 **What it does not do.**
