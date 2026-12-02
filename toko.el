@@ -1940,12 +1940,15 @@ The Send dialog of the card opens on its board."
 (defun toko--editor-closed (_base)
   "Show the Send dialog of a new reply card after a save and close of its editor.
 This is in `rary-text-edit-closed-functions'.  The editor must have
-`toko--send-on-close'.  No dialog shows after a cancel (the editor text
-is not the card text), for an empty card (the title `toko--new-title'
-and no text), or for a card that has an answer or a run."
+`toko--send-on-close'.  No dialog shows after a cancel (the title or the
+text of the editor is not the one of the card), for an empty card (the
+title `toko--new-title' and no text), or for a card that has an answer
+or a run."
   (when-let* ((toko--send-on-close)
               (node (toko--editor-node))
-              (text (buffer-substring-no-properties (point-min) (point-max)))
+              (split (toko--editor-split))
+              ((not (nth 1 split)))
+              (text (buffer-substring-no-properties (nth 2 split) (point-max)))
               ((equal text (or (rary-node-text node) "")))
               ((not (and (string-blank-p text) (equal (rary-node-title node) toko--new-title))))
               (card (toko--node-card node))
@@ -1955,30 +1958,104 @@ and no text), or for a card that has an answer or a run."
 
 (add-hook 'rary-text-edit-closed-functions #'toko--editor-closed)
 
-(declare-function toko-capture--split "toko-capture" (text))
+;; The editor of a card shows the title of the card on its first line.
+
+(defvar rary-text--edit-title)
+(declare-function toko-capture--title "toko-capture" (line))
+
+(defvar-local toko--editor-title nil
+  "In the editor of a card: its first line at the open or at the last save.
+The first line is the title of the card.  Nil in other editors.")
+(put 'toko--editor-title 'permanent-local t)
+
+(defvar-local toko--editor-title-overlay nil
+  "In the editor of a card: the overlay of its first line.")
+(put 'toko--editor-title-overlay 'permanent-local t)
+
+(defun toko--editor-title-look (&rest _)
+  "Make the first line of the current card editor bold.
+When the line is empty, show the placeholder \"Title\".  This is in
+`after-change-functions' of the editor."
+  (let ((ov toko--editor-title-overlay)
+        (end (save-excursion (goto-char (point-min)) (line-end-position))))
+    (move-overlay ov (point-min) end)
+    (overlay-put ov 'before-string
+                 (and (= end (point-min)) (propertize "Title" 'face 'shadow 'cursor t)))))
+
+(defun toko--editor-title-setup (node)
+  "Put the title of the card NODE on the first line of the current editor.
+Do it once: a major mode change keeps the text.  A new card (the title
+`toko--new-title') has an empty first line.  The text of the card
+follows on the next lines, after one more empty line when the text
+starts with an empty line, so that a save keeps the text as it is (see
+`toko--editor-split').  Point goes to the start of the text, or to the
+empty first line."
+  (unless toko--editor-title
+    (let ((line (if (equal (rary-node-title node) toko--new-title)
+                    ""
+                  (string-replace "\n" " " (or (rary-node-title node) ""))))
+          (text (> (buffer-size) 0))
+          (blank (eq (char-after (point-min)) ?\n)))
+      (setq toko--editor-title line)
+      (goto-char (point-min))
+      (insert line (if text "\n" "") (if blank "\n" ""))
+      (when (string-empty-p line)
+        (goto-char (point-min)))
+      (set-buffer-modified-p nil)
+      ;; Undo cannot remove the title or the text that the editor opened with.
+      (setq buffer-undo-list nil
+            toko--editor-title-overlay (make-overlay (point-min) (point-min)))
+      (overlay-put toko--editor-title-overlay 'face 'bold)))
+  ;; A major mode change empties the local hooks.
+  (add-hook 'after-change-functions #'toko--editor-title-look nil t)
+  (toko--editor-title-look))
+
+(defun toko--editor-split ()
+  "Return (LINE TITLE START) of the text of the current card editor.
+LINE is the first line.  TITLE is the new title of the card from LINE
+\(see `toko-capture--title'), or nil when LINE is empty or did not
+change.  START is the start of the text of the card: the second line,
+or the third line when the second line is empty."
+  (require 'toko-capture)
+  (save-excursion
+    (goto-char (point-min))
+    (let* ((line (buffer-substring-no-properties (point) (line-end-position)))
+           (title (toko-capture--title line)))
+      (goto-char (min (point-max) (1+ (line-end-position))))
+      (when (looking-at-p "\n")
+        (forward-char 1))
+      (list line
+            (and (not (string-empty-p title)) (not (equal line toko--editor-title)) title)
+            (point)))))
 
 (defun toko--editor-save (save)
-  "Call SAVE, the save of an editor; first give a new card its title.
-This is an `:around' advice of `rary-text-edit-save'.  In the editor of
-a card with the title `toko--new-title' and a text, the first line of
-the text becomes the title (as in `toko-capture--split') and the
-editor keeps the other lines.  The title and the text are one undo step.
-The database gets them at once: the Send dialog reads the title there."
-  (require 'toko-capture)
-  (let* ((node (toko--editor-node))
-         (split (and node (equal (rary-node-title node) toko--new-title)
-                     (toko-capture--split (buffer-substring-no-properties (point-min) (point-max)))))
-         (editor (current-buffer)))
-    (if (not split)
-        (funcall save)
-      (delete-region (point-min) (point-max))
-      (insert (cdr split))
-      (with-current-buffer rary-text--edit-board
-        (rary-undo-group
-          (rary-update-node (rary-node-id node) :title (car split))
-          (with-current-buffer editor
-            (funcall save)))
-        (toko-flush)))))
+  "Call SAVE, the save of an editor; in the editor of a card, save its title.
+This is an `:around' advice of `rary-text-edit-save'.  The first line
+of the editor of a card is the title of the card, the other lines are
+its text (see `toko--editor-split').  The title and the text are one
+undo step.  The database gets a new title at once: the Send dialog
+reads it there.  The editor keeps its first line."
+  (if-let* ((toko--editor-title)
+            (node (toko--editor-node)))
+      (pcase-let ((`(,line ,title ,start) (toko--editor-split))
+                  (editor (current-buffer)))
+        (save-restriction
+          ;; The save of rary reads the text between `point-min' and `point-max'.
+          (narrow-to-region start (point-max))
+          (with-current-buffer rary-text--edit-board
+            (rary-undo-group
+              (when title
+                (rary-update-node (rary-node-id node) :title title))
+              (with-current-buffer editor
+                (funcall save)))
+            (when title
+              (toko-flush))))
+        (setq toko--editor-title line)
+        (when title
+          ;; The header line of rary shows the new title.
+          (setq rary-text--edit-title title)
+          (force-mode-line-update)))
+    (funcall save)))
 
 (advice-add 'rary-text-edit-save :around #'toko--editor-save)
 
@@ -2021,10 +2098,12 @@ A click on the format gives the card its other format.  Send runs
 
 (defun toko--editor-opened (_editor _id)
   "Add the format of the card and Send to the header line of the current editor.
-This is in `rary-text-edit-functions': it runs in a new editor and
-after each major mode change in it, which sets the header line of rary
-again."
-  (toko--editor-header))
+Put the title of the card on the first line of the editor.  This is in
+`rary-text-edit-functions': it runs in a new editor and after each major
+mode change in it, which sets the header line of rary again."
+  (toko--editor-header)
+  (when-let* ((node (toko--editor-node)))
+    (toko--editor-title-setup node)))
 
 (add-hook 'rary-text-edit-functions #'toko--editor-opened)
 

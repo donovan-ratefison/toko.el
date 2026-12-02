@@ -114,7 +114,8 @@
                   ;; The major mode change keeps the editor, its text and its header.
                   (should toko-card-edit-mode)
                   (should (buffer-modified-p))
-                  (should (equal (buffer-string) "New Text"))
+                  ;; The first line is the title of the card.
+                  (should (equal (buffer-string) "Note\nNew Text"))
                   (should (string-match-p "Org" (toko-format-test--header)))
                   (should (eq (with-current-buffer buf (rary-node-format (rary-node id))) 'org))
                   (should (equal (toko-format-test--db-format card) "org"))
@@ -189,27 +190,29 @@ and the database keeps it."
           (should (eq (window-buffer (selected-window)) editor))
           (should-not (memq #'toko--edit-new-card post-command-hook))
           (with-current-buffer editor
+            ;; An empty first line with the placeholder "Title".
+            (should (equal (buffer-string) ""))
+            (should (equal (overlay-get toko--editor-title-overlay 'before-string) "Title"))
             (rary-text-edit-abort)))))))
 
 (ert-deftest toko-format-test-new-card-title ()
-  "The first line of the text of a new card becomes its title at the save.
-The Org or Markdown heading mark goes.  A card with an other title
-keeps it.  The title and the text are one undo step and one version."
+  "The first line of the editor of a new card is its title at the save.
+The Org or Markdown heading mark goes, and the empty line after the
+title.  An empty first line keeps the title `toko--new-title'.  The title
+and the text are one undo step."
   (toko-test--with-db
     (let* ((rary-animate nil)
            (rary-text-edit-display 'bottom-window)
            (buf (toko-test--open "A")))
       (switch-to-buffer buf)
       (delete-other-windows)
-      (cl-flet ((new (text &optional title)
-                  ;; `n', then TEXT in the editor and C-c C-c.  TITLE renames the card first.
+      (cl-flet ((new (text)
+                  ;; `n', then TEXT in the editor and C-c C-c.
                   (set-buffer buf)
                   (execute-kbd-macro "n")
                   ;; The editor has the focus: it is the current buffer now.
                   (set-buffer buf)
                   (let ((id (car (rary-selected-nodes))))
-                    (when title
-                      (rary-update-node id :title title))
                     (with-current-buffer (rary-text--editor buf id)
                       (insert text)
                       (rary-text-edit-ctrl-c-ctrl-c))
@@ -218,23 +221,116 @@ keeps it.  The title and the text are one undo step and one version."
         (let ((n (new "  Plan the CSV export  ")))
           (should (equal (rary-node-title n) "Plan the CSV export"))
           (should (equal (rary-node-text n) "")))
-        (let* ((n (new "\nLine one\nLine two\nLine three"))
+        (let* ((n (new "Line one\nLine two\nLine three"))
                (card (toko--node-card n)))
           (should (equal (rary-node-title n) "Line one"))
           (should (equal (rary-node-text n) "Line two\nLine three"))
           (toko-flush)
           (should (equal (plist-get (toko-card card) :title) "Line one"))
-          (should (= (length (toko-card-history card)) 1))
           ;; One undo step gives back the empty new card.
           (rary-undo)
           (should (equal (rary-node-title n) toko--new-title))
           (should-not (rary-node-text n)))
-        (should (equal (rary-node-title (new "* Org title\nBody")) "Org title"))
+        (let ((n (new "* Org title\n\nBody")))
+          (should (equal (rary-node-title n) "Org title"))
+          (should (equal (rary-node-text n) "Body")))
         (let ((toko-default-format 'markdown))
           (should (equal (rary-node-title (new "# Markdown title\nBody")) "Markdown title")))
-        (let ((n (new "First line\nBody" "Mine")))
-          (should (equal (rary-node-title n) "Mine"))
-          (should (equal (rary-node-text n) "First line\nBody")))))))
+        (let ((n (new "\nOnly a text")))
+          (should (equal (rary-node-title n) toko--new-title))
+          (should (equal (rary-node-text n) "Only a text")))))))
+
+(defun toko-format-test--edit (buf id fn)
+  "Open the editor of node ID of BUF, call FN in it, then close it.
+FN saves or cancels the editor.  Return the node."
+  (let ((editor (with-current-buffer buf (rary-text-edit id))))
+    (with-current-buffer editor
+      (funcall fn))
+    (when (buffer-live-p editor)
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer editor)))
+    (with-current-buffer buf
+      (rary-node id))))
+
+(ert-deftest toko-format-test-editor-title ()
+  "The editor of a card shows its title on the first line, then its text.
+A save without a change changes nothing.  A change of the title or of
+the text changes only that part; only a new text makes a version.  An
+empty first line keeps the title.  \\`C-x C-s' keeps the first line."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (rary-text-edit-display 'bottom-window)
+           (buf (toko-test--open "A"))
+           (card (toko-card-create :title "Plan" :body "Step one\nStep two"))
+           (id (with-current-buffer buf (toko-place-card card))))
+      (switch-to-buffer buf)
+      (delete-other-windows)
+      (cl-flet ((row () (with-current-buffer buf (toko-flush)) (toko-card card))
+                (versions () (with-current-buffer buf (toko-flush)) (length (toko-card-history card))))
+        ;; The open: the title, then the text; point at the text.
+        (toko-format-test--edit buf id
+                                (lambda ()
+                                  (should (equal (buffer-string) "Plan\nStep one\nStep two"))
+                                  (should (looking-at-p "Step one"))
+                                  (should-not (buffer-modified-p))
+                                  (should (eq (overlay-get toko--editor-title-overlay 'face) 'bold))
+                                  (should (= (overlay-end toko--editor-title-overlay) 5))
+                                  (rary-text-edit-abort)))
+        ;; A save without a change: the same card, no version.
+        (let ((before (row)))
+          (toko-format-test--edit buf id #'rary-text-edit-ctrl-c-ctrl-c)
+          (should (equal (row) before))
+          (should (= (versions) 0)))
+        ;; The title only: no version.
+        (let ((n (toko-format-test--edit buf id
+                                         (lambda ()
+                                           (goto-char (point-min))
+                                           (insert "New ")
+                                           (rary-text-edit-ctrl-c-ctrl-c)))))
+          (should (equal (rary-node-title n) "New Plan"))
+          (should (equal (rary-node-text n) "Step one\nStep two"))
+          (should (equal (plist-get (row) :title) "New Plan"))
+          (should (= (versions) 0)))
+        ;; The text only: one version, the same title.
+        (let ((n (toko-format-test--edit buf id
+                                         (lambda ()
+                                           (goto-char (point-max))
+                                           (insert "\nStep three")
+                                           (rary-text-edit-ctrl-c-ctrl-c)))))
+          (should (equal (rary-node-title n) "New Plan"))
+          (should (equal (rary-node-text n) "Step one\nStep two\nStep three"))
+          (should (= (versions) 1))
+          (should (equal (caar (toko-card-history card)) "Step one\nStep two")))
+        ;; An empty first line keeps the title.
+        (let ((n (toko-format-test--edit buf id
+                                         (lambda ()
+                                           (goto-char (point-min))
+                                           (delete-region (point) (line-end-position))
+                                           (rary-text-edit-ctrl-c-ctrl-c)))))
+          (should (equal (rary-node-title n) "New Plan"))
+          (should (equal (rary-node-text n) "Step one\nStep two\nStep three")))
+        ;; C-x C-s saves and keeps the first line; the header line gets the title.
+        (toko-format-test--edit buf id
+                                (lambda ()
+                                  (goto-char (point-min))
+                                  (delete-region (point) (line-end-position))
+                                  (insert "Final plan")
+                                  (rary-text-edit-save)
+                                  (should (equal (buffer-string) "Final plan\nStep one\nStep two\nStep three"))
+                                  (should-not (buffer-modified-p))
+                                  (should (equal rary-text--edit-title "Final plan"))
+                                  (should (equal (with-current-buffer buf (rary-node-title (rary-node id)))
+                                                 "Final plan"))
+                                  (rary-text-edit-abort)))
+        (should (equal (plist-get (row) :title) "Final plan"))
+        (should (= (versions) 1))
+        ;; A text that starts with an empty line stays the same.
+        (with-current-buffer buf
+          (rary-update-node id :text "\nAfter an empty line"))
+        (let ((before (row)))
+          (toko-format-test--edit buf id #'rary-text-edit-ctrl-c-ctrl-c)
+          (should (equal (row) before))
+          (should (equal (rary-node-text (with-current-buffer buf (rary-node id))) "\nAfter an empty line")))))))
 
 (ert-deftest toko-format-test-edit-place ()
   "The database keeps the place of the editors that the user chose."
