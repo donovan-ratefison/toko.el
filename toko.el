@@ -1635,6 +1635,7 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-agent-answer-p "toko-agent" (node))
 (declare-function toko-thread-row "toko-agent" (card))
 (declare-function toko-agent-reply "toko-agent" (answer))
+(declare-function toko-agent-terminal-p "toko-agent" (node))
 (declare-function toko-agent-card-choices "toko-agent" (card))
 (declare-function toko-agent-card-changes "toko-agent" (card))
 (declare-function toko-agent-card-agent-tag "toko-agent" (card))
@@ -1706,6 +1707,9 @@ This is in `rary-context-menu-functions' of a board of toko."
         '(menu-item "Send each..." toko-send-each :keys "E")))
     (when (toko-agent-answer-p node)
       (define-key-after menu [toko-reply] '(menu-item "Reply" toko-agent-reply)))
+    (when (toko-agent-terminal-p node)
+      (define-key-after menu [toko-open-terminal]
+        '(menu-item "Open in terminal" toko-agent-open-terminal)))
     (when-let* ((choices (toko-agent-card-choices (toko--node-card node))))
       (let ((sub (make-sparse-keymap)))
         (cl-loop for c in choices for i from 1
@@ -1738,7 +1742,8 @@ This is in `rary-context-menu-functions' of a board of toko."
 ;;; Layout of the context menus
 
 (defconst toko--card-menu
-  '(rary-text-follow rary-text-edit toko-choose toko-reply toko-review-changes toko-thread
+  '(rary-text-follow rary-text-edit toko-choose toko-reply toko-open-terminal toko-review-changes
+    toko-thread
     "--"
     toko-send ("Send" toko-send-now toko-send-later toko-send-each)
     "--"
@@ -2163,6 +2168,8 @@ node ID, HINT the key of the action or nil."
                      (list 'thread "View thread" "v" (toko--on-card #'toko-thread)))
                 (and (toko-agent-answer-p node)
                      (list 'reply "Reply" nil (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
+                (and (toko-agent-terminal-p node)
+                     (list 'terminal "Open in terminal" nil (toko--on-card #'toko-agent-open-terminal)))
                 (and (toko-agent-card-changes card)
                      (list 'changes "Review changes" nil (toko--on-card #'toko-review-changes)))
                 (and (cdr (toko-stack-chain id))
@@ -2176,7 +2183,7 @@ node ID, HINT the key of the action or nil."
 (defconst toko--more-icons
   '((edit . "edit") (send . "send") (later . "clock") (send-each . "send") (copy-text . "copy") (copy-image . "image")
     (duplicate . "duplicate") (color . "color") (tags . "tag") (history . "history")
-    (thread . "thread") (reply . "reply") (changes . "view") (collapse . "layers") (restore . "restore")
+    (thread . "thread") (reply . "reply") (terminal . "send") (changes . "view") (collapse . "layers") (restore . "restore")
     (archive . "archive") (remove . "delete"))
   "The icon name of each row of the More panel, by action key (see `toko--icon').
 The row Format has the icon of the format that it gives.")
@@ -2661,6 +2668,7 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-threads "toko-thread" "Show the list of the threads of the agents." t)
 (autoload 'toko-history "toko-history" "Show the versions of a card: view, compare, restore." t)
 (autoload 'toko-review-changes "toko-history" "Show the files that the run of an answer changed." t)
+(autoload 'toko-agent-open-terminal "toko-agent" "Open the conversation of a card in a terminal." t)
 (autoload 'toko-api "toko-api" "The entry point of the agents: add and link cards.")
 (autoload 'toko-send-later "toko-queue" "Send the selected card to an agent at a later time." t)
 (autoload 'toko-scheduled "toko-queue" "Show the list of the scheduled sends." t)

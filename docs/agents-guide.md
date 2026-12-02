@@ -1,6 +1,6 @@
 # Work with agents: a simple guide
 
-This guide shows seven things that an agent can do on your board, with
+This guide shows eight things that an agent can do on your board, with
 one short example for each.
 
 ## The picture: a cork board
@@ -490,6 +490,49 @@ pi reads the image.
 
 Details: [Paste an image](../README.md#paste-an-image).
 
+## Continue in a terminal
+
+**The problem.** The agent stops and asks for a permission. Or you
+want to guide it step by step, or watch a long task. A card cannot do
+that.
+
+**The idea.** You open the conversation of an answer in a terminal
+of Emacs. The agent runs there in its normal interactive mode, with
+the same conversation. When you quit it, you continue from the board:
+the next send knows what you said in the terminal.
+
+```
+  Your board                              *toko term: claude Fix...*
+  +------------------------+   Open in    +------------------------+
+  | Answer: Fix the login  |   terminal   | > Can I run the tests? |
+  | page                   | -----------> | > yes                  |
+  | #answer                |              | Tests pass.            |
+  +------------------------+              +------------------------+
+             ^                                        |
+             |        quit the agent: the next send   |
+             +------- continues the same conversation +
+```
+
+**Try it.**
+
+1. Select an answer of claude or pi.
+2. Open More actions, then Open in terminal.
+3. The first time, toko can ask: "Install the package eat (NonGNU
+   ELPA)?". Answer `y` for the best terminal, or `n` to use the
+   terminal of Emacs.
+4. Write to the agent in the terminal. Quit it when you are done.
+5. Send a reply from the board: the agent remembers the terminal.
+
+**What it does not do.**
+
+- While the terminal runs, a send of the same conversation stops with
+  a message: close the terminal first.
+- What you write in the terminal does not become cards.
+- An agent on another machine needs eat or vterm.
+- A `plain` agent has no conversation to open.
+
+Details: [Open in terminal](../README.md#open-in-terminal).
+
 ## Which feature for which need
 
 | You want to | Feature | Key or phrase |
@@ -499,5 +542,6 @@ Details: [Paste an image](../README.md#paste-an-image).
 | Split a big task into steps for several agents | [A plan on the board](#the-board-becomes-a-plan) | "Make a plan on the board in 3 steps. Give each step to an agent.", then `E` |
 | Find an old decision | [toko-recall](#the-agent-remembers-your-old-cards) | "What did we decide about ...? Search my old cards." |
 | Run a slow build or test on a big machine | [toko-machines](#the-agent-uses-a-big-machine) | "Run the tests of myproject on tower." |
+| Answer a permission request, or guide the agent step by step | [Continue in a terminal](#continue-in-a-terminal) | More actions, then Open in terminal |
 | Work in a project of another machine | [An agent on another machine](#an-agent-on-another-machine) | `:directory "/ssh:tower:..."` in `toko-agents` |
 | Show a bug on the screen to the agent | [A screenshot](#show-a-screenshot-to-the-agent) | `C-y` on the card, then `a` |

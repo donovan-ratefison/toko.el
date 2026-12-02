@@ -318,7 +318,7 @@ a card of a thread and an answer; a row runs its action."
               (should (equal (toko-look-test--rows)
                              '("Edit" "Send to agent..." "Send later..." "Copy text" "Copy image"
                                "Duplicate" "Color..." "Tags..." "Format: Org" "History" "View thread" "Reply"
-                               "Collapse chain" "Archive" "Remove from board...")))
+                               "Open in terminal" "Collapse chain" "Archive" "Remove from board...")))
               (rary-panel-cancel))
             (toko-card-more q)
             (should (equal (toko-look-test--rows)

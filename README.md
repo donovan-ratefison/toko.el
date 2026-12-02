@@ -1517,6 +1517,48 @@ your index and your files do not change.
   point in its file: Emacs changes the buffer of the file, then you
   save it. `q` closes the buffer.
 
+### Open in terminal
+
+New to this? Read [the guide](docs/agents-guide.md#continue-in-a-terminal).
+
+Open in terminal opens the conversation of an answer in the
+interactive mode of its agent, in an Emacs terminal buffer. Use it
+when the agent asks for a permission, when you want to guide it step
+by step, or for a long task that you want to watch.
+
+- Open it with Open in terminal in the context menu or the More panel
+  of an answer, with the row "Open the conversation in a terminal" of
+  the command palette, with the `[Open in terminal]` button under the
+  last answer in the thread view, or with `M-x
+  toko-agent-open-terminal`. On a question card, toko uses the
+  session of its answer.
+- toko runs `claude --resume SESSION` or `pi --session-id SESSION`,
+  with the `:args` of the agent without the options of the print mode
+  (`-p`, `--output-format`, `--verbose`, `--include-partial-messages`,
+  `--mode`), in the directory of the agent. It is the same session:
+  the next send from the board continues what you did in the terminal.
+- The buffer is `*toko term: AGENT TITLE*`. When a terminal of toko
+  runs on this session, toko shows it and does not start a second one.
+- While the terminal runs, a send that continues its session stops
+  with the message "The conversation is open in a terminal (BUFFER).
+  Close it first.": the card is not sent. This is true for Send, a
+  reply, a choice and the queue. Two programs on one session at the
+  same time can break it. Quit the agent (or kill the buffer): toko
+  says "The conversation continues from the board: the next send
+  resumes it".
+- A `plain` agent has no session: the command is not available.
+- The terminal is `toko-agent-terminal`: `auto` (the default) uses eat,
+  else vterm, else the terminal of Emacs (`term`). We recommend eat: it
+  is fast, it needs no compiled module, and it is on NonGNU ELPA. Under
+  `emacs -Q` (as `make run`), toko activates the installed packages
+  first. When eat and vterm are not there, toko asks one time in a
+  session: "Install the package eat (NonGNU ELPA)?". `n` uses `term`.
+- An agent on another machine (TRAMP) opens on that machine with eat
+  or vterm. `term` runs only on this computer: toko says "Open in
+  terminal works only for a local agent".
+- The turns that you write in the terminal do not become cards. The
+  thread view shows the cards of the board only.
+
 ### Tidy a chain
 
 The answers of a conversation make a column at the right of the first
@@ -1711,6 +1753,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-agent-remove` | `M-x` | Remove an agent that you added in toko, after a confirmation. |
 | `toko-agent-reply` | action bar and context menu of an answer | Add a reply card under the answer. |
 | `toko-agent-choices-panel` | Choose in the action bar of an answer with choices | Show the panel Choose of the answer: a choice sends it as the reply. |
+| `toko-agent-open-terminal` | context menu, More panel, command palette, thread view | Open the conversation of the selected answer in the interactive mode of its agent, in a terminal (see [Open in terminal](#open-in-terminal)). |
 | `toko-review-changes` | context menu, More panel, command palette, thread view | Show the files that the send of the selected answer changed, as a diff (see [Review changes](#review-changes)). |
 | `toko-agent-clear-context` | context menu of the background | Start a new conversation at the next send. |
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |

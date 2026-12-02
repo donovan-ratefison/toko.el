@@ -617,6 +617,19 @@ A click on a chip, or its key 1 to 5, sends it (`toko-thread-choose')."
     (let ((prefix (toko-thread--space 21)))
       (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix)))))
 
+(defun toko-thread--insert-terminal (answer)
+  "Insert the chip [Open in terminal] of the last ANSWER when it has a session.
+See `toko-agent-open-terminal'."
+  (when (plist-get (toko-thread-row answer) :session)
+    (let ((start (point)))
+      (insert-text-button "[Open in terminal]" 'type 'toko-thread-chip
+                          'action (lambda (_) (toko-agent-open-terminal answer))
+                          'help-echo "mouse-1: continue this conversation in a terminal")
+      (insert "\n")
+      (add-text-properties start (point) (list 'line-prefix (toko-thread--space 21)
+                                               'wrap-prefix (toko-thread--space 21)))
+      (insert "\n"))))
+
 (defvar-keymap toko-thread-composer-map
   :doc "Keymap of the reply line at the end of a thread buffer."
   "<mouse-1>" #'toko-thread-reply
@@ -695,7 +708,9 @@ point stays on its message, or at the end when it was at the end."
                                         (cons last choices))))
       (when toko-thread--choices
         (toko-thread--insert-choices (cdr toko-thread--choices))
-        (insert "\n")))
+        (insert "\n"))
+      (when (equal (plist-get (car (last msgs)) :role) "answer")
+        (toko-thread--insert-terminal last)))
     (setq toko-thread--positions (nreverse toko-thread--positions)
           toko-thread--end (point))
     (cond (toko-thread--pending
