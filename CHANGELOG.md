@@ -82,6 +82,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- Expand always puts the chain in the layout of Tidy chain, from the place of the stack, in one undo step: undo collapses the stack. The cards keep no place from before the collapse.
+- One layout on a grid of 20 units for Tidy chain, Tidy board, Expand, Delete of a stack and the plan cards of card-add.
+- The git snapshots of Review changes run in the background. The agent gets its prompt after the first snapshot. The footer shows "N files changed" when git ends.
+- Review changes says when another send ran in the same project at the same time.
+- One table of the card actions: the card menu, the More panel, the command palette and the action bar have the same labels, keys and conditions. The keys come from the keymap.
+- One name per action: Open in terminal, Tag list... (`toko-tags`), Tidy board, Collapse chain, View thread. The palette has Tidy chain, Format, Reply and Paste.
+- The help panel reads its keys from the keymap.
 - Expand tidies a stack whose cards are not in order. When a card of the chain is not at its place in the layout of Tidy chain (more than 4 units away), the cards glide to that layout after the expand: the first card at its place, the other cards in a column at its right. A chain in that layout does not move. The tidy is a second undo step: the first undo puts the cards back to their places before the tidy (the stack stays expanded), the second undo collapses the stack. Delete of a stack and the expands that toko does for a send or an answer do not tidy.
 - The thread is a chat: the Markdown and the Org of the messages show
   formatted without their markup, in the font of the cards. Code blocks
@@ -209,6 +216,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- A queued or scheduled send that cannot start stays on the board as a failed run, with Run again. It is no longer lost.
+- Open in terminal refuses a conversation that a queued send continues.
+- An error while toko makes the answer card leaves no run and no card without its node.
+- Tidy chain and Expand keep a chain inside its group: a group frame does not push the cards.
+- Tidy board, then collapse, then Expand moves no card, also a plan card.
+- `toko-card` changes only the board of the card of the run (`$TOKO_CARD`): a `--from` or a link end on another board is an error.
 - An answer or a reply that came while its stack was collapsed went to a strange place after Expand: far at the right of the column, or 60 units to its left, because it kept its place near the stack node (Show: Last). Now a card that joins a collapsed stack gets its place in the expanded chain, under the card before it in the column of the answers, without overlap; the cards of the stack go home first. After Expand, the view moves to the cards when it does not show them.
 - An old chain that was not in order kept its disorder after a new collapse and Expand: Expand tidied only when a card did not get its place back, or when a card joined the stack while it was collapsed. Now Expand tidies each chain that is not in the layout of Tidy chain, and one undo gives back the places before the tidy.
 - An undo during the glide of a tidy collapsed the stack while the cards still moved: the glide stopped with an error. Now a key during a glide puts the cards at their end places first, and the undo reverts the whole glide.
@@ -253,6 +266,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Removed
 
+- `toko-all-tags` (no caller).
 - The buffer `*toko library*` (`toko-library-mode`, a tabulated list in
   a side window), its keys and the option `toko-library-width`.
 - The tabulated tag list (`toko-tags-mode`), its header line buttons
