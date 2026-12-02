@@ -120,6 +120,14 @@ nil adds nothing.  A `plain' agent never gets it."
   :type '(choice (string :tag "Text") (const :tag "None" nil))
   :group 'toko)
 
+(defcustom toko-agent-status-colors t
+  "Non-nil means that the edge of a send shows the state of the send.
+The edge from a question to its live node or to its answer gets the
+color of its state: see `toko-agent--status-looks'.  nil: these edges
+have the edge color of the board.  An edge color that you set stays."
+  :type 'boolean
+  :group 'toko)
+
 (defcustom toko-agent-answer-max-height 480
   "Maximum height in world units of a new answer card."
   :type 'natnum
@@ -1333,6 +1341,7 @@ again.  Return the ID of the live node."
                           :model model :context context :clear clear :extra extra :cards cards
                           :time (float-time))
                (toko-agent--runs))
+      (toko-agent--color-edges live)
       (toko-agent--show-time live (float-time))
       (unless toko-agent--clock
         (setq toko-agent--clock (run-with-timer 1 1 #'toko-agent--tick)))
@@ -1449,6 +1458,72 @@ The node shows the buffer VIEW at X, Y, or at the place of the answer
       (rary-reveal-node live))
     live))
 
+;;; The state of a send on its edge
+
+(defconst toko-agent--status-looks
+  '((running flow :accent) (queued dashed :muted) (answered nil "emerald")
+    (choose nil "amber") (failed dashed "rose"))
+  "The look of the edge of a send in each state: (STATE KIND COLOR).
+STATE is `running', `queued', `answered', `choose' (an answer with
+choices and without a reply) or `failed'.  KIND is the edge kind, or
+nil to keep it.  COLOR is a key of `toko-look-colors' or a name of
+`toko-tag-palette': the light or the dark color of the Toko look.")
+
+(defun toko-agent--status-color (color dark)
+  "Return the integer of COLOR of `toko-agent--status-looks', DARK or light."
+  (if (keywordp color)
+      (plist-get (alist-get (if dark 'dark 'light) toko-look-colors) color)
+    (string-to-number (substring (nth (if dark 2 1) (assoc color toko-tag-palette)) 1) 16)))
+
+(defun toko-agent--edge-state (edge)
+  "Return the state of the send that EDGE shows, or nil.
+An edge to a live node shows the state of its run.  An edge to an
+answer card from its question shows `choose' when the answer has
+choices and no reply, else `answered'.  See `toko-agent--status-looks'."
+  (let ((to (rary-edge-to edge)))
+    (if-let* ((run (and toko-agent--runs (gethash to toko-agent--runs))))
+        (cond ((plist-get run :queued) 'queued)
+              ((process-live-p (plist-get run :process)) 'running)
+              (t 'failed))
+      (when-let* ((card (toko--node-card (rary-node to)))
+                  (row (toko-thread-row card))
+                  ((equal (plist-get row :role) "answer"))
+                  ((equal (toko--node-card (rary-node (rary-edge-from edge))) (plist-get row :parent))))
+        (if (and (toko-agent-card-choices card) (not (toko-thread-children card)))
+            'choose
+          'answered)))))
+
+(defun toko-agent--color-edges (&optional node-id)
+  "Give the edges of the sends the look of their state.
+The edges are the edges of the node NODE-ID, or all edges of the board.
+See `toko-agent--status-looks' and `toko-agent-status-colors'.  The
+data key :toko-color of an edge keeps the color that toko gave it: an
+edge with another color has a color of the user, and its color stays."
+  (let ((rary-inhibit-undo t)
+        (dark (toko-dark-p)))
+    (dolist (edge (if node-id (rary-node-edges node-id) (rary-edges)))
+      (when-let* ((state (toko-agent--edge-state edge)))
+        (pcase-let* ((`(,kind ,color) (alist-get state toko-agent--status-looks))
+                     (data (rary-edge-data edge))
+                     (old (rary-edge-color edge))
+                     (new (and toko-agent-status-colors (toko-agent--status-color color dark)))
+                     (change (append (and kind (not (eq kind (rary-edge-kind edge))) (list :kind kind))
+                                     ;; Not mine: a color of the user.
+                                     (and (eql old (plist-get data :toko-color)) (not (eql old new))
+                                          (list :color new
+                                                :data (plist-put (copy-sequence data) :toko-color new))))))
+          (when change
+            (apply #'rary-update-edge (rary-edge-id edge) change)))))))
+
+(defun toko-agent--color-boards ()
+  "Give the edges of the sends of all boards the look of their state.
+This is in `toko-look-changed-hook': the colors are light or dark."
+  (dolist (buf (toko--boards))
+    (with-current-buffer buf
+      (toko-agent--color-edges))))
+
+(add-hook 'toko-look-changed-hook #'toko-agent--color-boards)
+
 ;;; Queue
 
 (defun toko-agent--queued-run (board live)
@@ -1505,6 +1580,7 @@ of the live node."
                         :cards cards :time (float-time) :queued t
                         :row (caar (toko--select "SELECT last_insert_rowid()")))
              (toko-agent--runs))
+    (toko-agent--color-edges live)
     (setq toko-agent--queue (append toko-agent--queue (list (cons (current-buffer) live))))
     (toko-agent--queue-changed)
     live))
@@ -1688,6 +1764,7 @@ message says it."
         (toko-stack-send-from others (lambda (nodes)
                                        (dolist (n nodes)
                                          (push (rary-add-edge n id) edges)))))
+      (toko-agent--color-edges id)
       (toko-agent--enter id edges))
     (toko-agent--kill run)
     (toko-flush)
@@ -1710,7 +1787,8 @@ message says it."
 CODE is the exit code of the program.  ERROR is the error text of its
 output, or nil.  The title of the node becomes \"AGENT could not
 answer\", its body one sentence: ERROR, else the exit code and the last
-line of the error output.  The node gets a red tint.  On a visible
+line of the error output.  The node gets a red tint and its edge the
+look `failed' (`toko-agent--color-edges').  On a visible
 board a toast offers the details (`toko-agent-show-details'); else a
 message says it."
   (let* ((view (plist-get run :view))
@@ -1735,8 +1813,7 @@ message says it."
       (let ((rary-inhibit-undo t))
         (rary-update-node live :color (cdr (assoc "Red" rary-colors)))
         (rary-live-set-status live nil)
-        (dolist (edge (rary-node-edges live))
-          (rary-update-edge (rary-edge-id edge) :kind 'dashed))))
+        (toko-agent--color-edges live)))
     (run-hook-with-args 'toko-agent-fail-functions (plist-get run :card) agent
                         (or error (format "exit %s" code)))
     (if (and (rary-node live) (get-buffer-window (current-buffer) 'visible))
@@ -1907,7 +1984,9 @@ PARENT is non-nil, an edge goes from NODE to the new card."
       (rary-node-fit-height id))
     (toko-thread-add card parent "question")
     (when parent
-      (rary-add-edge node-id id))
+      (rary-add-edge node-id id)
+      ;; An answer with choices and a reply is no longer amber.
+      (toko-agent--color-edges node-id))
     (toko-flush)
     (when parent
       (run-hook-with-args 'toko-agent-follow-up-functions (toko--node-card node) card))

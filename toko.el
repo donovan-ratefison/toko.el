@@ -962,9 +962,12 @@ come only when `toko--show-archived' is non-nil."
                    " ORDER BY p.z")
            (append (list board (if toko--show-archived 1 0)) (and stack (list stack))))))
 
+(declare-function toko-agent--color-edges "toko-agent" (&optional node-id))
+
 (defun toko--load (board)
   "Fill the current buffer with the nodes and the edges of BOARD.
-BOARD is the board of the buffer.  Its stacks show collapsed."
+BOARD is the board of the buffer.  Its stacks show collapsed, and the
+edges of the sends show their state (`toko-agent--color-edges')."
   (setq toko--show-archived (toko-setting (toko--show-archived-key board)))
   (pcase-let* ((`(,_name ,view ,appearance ,background ,pattern ,_dir) (toko--board-row board))
                (rary-inhibit-change-hooks t)
@@ -992,7 +995,9 @@ BOARD is the board of the buffer.  Its stacks show collapsed."
     (rary-set-background :color background :pattern (and pattern (intern pattern)))
     (pcase (and view (toko--json-data view))
       (`(,x ,y ,zoom) (rary-set-view x y zoom))))
-  (toko-stack--show-all))
+  (toko-stack--show-all)
+  ;; The edges of the sends show the state that they have now.
+  (toko-agent--color-edges))
 
 (defun toko--new-node (x y)
   "Add a new card node centered on world X, Y and return its ID.

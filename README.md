@@ -912,7 +912,8 @@ Toko app.
    action Show, which selects the answer card and shows it. Else the
    message `AGENT answered "TITLE" on board BOARD` shows.
 3. When the program fails (an exit code that is not 0, or an error
-   result in its output), the live node stays, with a red tint. Its
+   result in its output), the live node stays, with a red tint and a
+   red dashed edge. Its
    title is "claude could not answer", and its text is one sentence: the
    error of the agent, or the exit code and the last line of the error
    output. Run again (action bar or context menu) runs the agent again
@@ -920,6 +921,24 @@ Toko app.
    toast "claude could not answer" with the action Details shows on a
    visible board. Stop the agent (context menu) stops a run. A delete of
    the live node stops the run too.
+
+The edge of a send shows the state of the send in its color. Each
+color has a light and a dark tone, for the light and the dark look:
+
+| State | Edge |
+|---|---|
+| Running | `flow`, the accent stone of the Toko look |
+| Queued (see [Queue](#queue)) | dashed, gray |
+| Answered | green |
+| Waits for your choice: an answer with choices and no reply | amber |
+| Failed | dashed, red |
+
+The color changes with the state: when the answer comes, when you
+reply to an answer with choices (a choice or Reply), when a board
+opens and when toko goes light or dark. An edge color that you set
+(the context menu of the edge) stays: toko changes only the colors
+that it gave. `toko-agent-status-colors` nil turns the colors off;
+the dashed and `flow` edges stay.
 
 ![A failed run keeps its live node: the title "claude could not answer", one sentence with the error, a red tint, and the toast with Details](docs/agent-failed.png)
 
@@ -1434,10 +1453,10 @@ An agent runs one send at a time: claude and pi cannot run two
 prompts at the same time in one session. A send to an agent that runs
 goes to the queue of the agent.
 
-- The card shows a live node at once, with a `flow` edge, as a running
-  send. Its title is `[queued N] AGENT · MODEL` (N is the place in the
-  queue) and its text is "Waiting for AGENT:", then "N sends before this
-  one."
+- The card shows a live node at once, with a dashed gray edge. When the
+  send starts, the edge becomes a `flow` edge. The title of the node is
+  `[queued N] AGENT · MODEL` (N is the place in the queue) and its text
+  is "Waiting for AGENT:", then "N sends before this one."
 - When the run before it ends (answer, failure or stop), the next send
   of the queue starts, in order. A failure does not stop the queue.
 - The session rule applies when the run starts, not when the send goes

@@ -79,7 +79,8 @@ agent waits 1 second."
       (should (equal (with-current-buffer (plist-get (gethash l2 toko-agent--runs) :view)
                        (buffer-string))
                      "Waiting for fake:\n1 send before this one.\n"))
-      (should (cl-find-if (lambda (e) (and (eq (rary-edge-kind e) 'flow) (equal (rary-edge-from e) q2)))
+      ;; A queued send has a dashed edge; it flows when the send runs.
+      (should (cl-find-if (lambda (e) (and (eq (rary-edge-kind e) 'dashed) (equal (rary-edge-from e) q2)))
                           (rary-node-edges l2)))
       (should (toko-test--wait
                (lambda ()
