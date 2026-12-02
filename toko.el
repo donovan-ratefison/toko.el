@@ -1596,7 +1596,6 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-stack-expand "toko-stack" (id &optional reveal))
 (declare-function toko-stack--draw-edges "toko-stack" ())
 (declare-function toko-stack-edge-ends "toko-stack" (edge))
-(declare-function rary-show-toast "rary-panel" (text &rest props))
 
 (defun toko--radio-menu (choices current fn &optional keys)
   "Return a submenu of the CHOICES, a list of (VALUE LABEL).
@@ -1779,10 +1778,6 @@ other format of the first one."
   (toko-flush)
   (toko--tell (format "Format: %s" (toko--format-name format))))
 
-(defvar rary-text--edit-board)
-(defvar rary-text--edit-id)
-(defvar rary-text--edit-ref)
-(defvar rary-text--edit-entry)
 (declare-function toko-capture--button "toko-capture" (label command help))
 
 (defun toko--editor-node ()
@@ -1856,7 +1851,6 @@ an empty card, or for a card with an answer or a run."
 
 ;; The editor of a card shows the title of the card on its first line.
 
-(defvar rary-text--edit-title)
 (declare-function toko-capture--title "toko-capture" (line))
 
 (defvar-local toko--editor-title nil
