@@ -162,6 +162,10 @@ The header actions run on mouse-1 and mouse-2."
         (should (equal (toko-history--tint "rose" 1 t) (nth 2 (assoc "rose" toko-tag-palette))))
         (should (equal (cadr (memq :background (cdr (assq t (face-default-spec 'toko-history-added)))))
                        (toko-history--tint "emerald" 0.12 nil)))
+        ;; The + and - signs are bold, in the tag colors.
+        (should (equal (face-default-spec 'toko-history-sign-removed)
+                       `((((background dark)) :foreground ,(nth 2 (assoc "rose" toko-tag-palette)) :weight bold)
+                         (t :foreground ,(nth 1 (assoc "rose" toko-tag-palette)) :weight bold))))
         ;; The lines have the faces of diff-mode, remapped above.
         (font-lock-ensure)
         (goto-char (point-min))

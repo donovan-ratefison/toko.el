@@ -298,6 +298,31 @@ Return (BUFFER NODES BILLING): NODES are the node IDs in chain order."
           (should (= (caar (toko--select "SELECT count(*) FROM placements")) 8))
           (should (= (caar (toko--select "SELECT count(*) FROM edges")) 7)))))))
 
+(ert-deftest toko-stack-test-menu-and-bar ()
+  "The context menu and the action bar of a stack node."
+  (toko-stack-test--with-db
+    (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
+      (with-current-buffer buf
+        (let* ((id (toko-stack-collapse (car nodes)))
+               (face (car (toko-stack--row id)))
+               (menu (rary-context-menu (list 'node face) 0 0))
+               (shows (nth 2 (toko-stack-test--item menu 'toko-stack-show)))
+               (buttons (rary-actions--buttons (rary-node face))))
+          (should (equal (mapcar (lambda (k) (nth 1 (toko-stack-test--item menu k)))
+                                 '(toko-stack-expand toko-stack-show toko-stack-list toko-stack-thread
+                                   toko-stack-archive toko-stack-delete))
+                         '("Expand" "Show" "List cards" "Open thread" "Archive all (7 cards)..." "Delete")))
+          (should (equal (plist-get (nthcdr 3 (toko-stack-test--item menu 'toko-stack-expand)) :keys) "RET"))
+          (should (equal (plist-get (nthcdr 3 (toko-stack-test--item shows 'last)) :button) '(:radio . t)))
+          (should (equal (plist-get (nthcdr 3 (toko-stack-test--item shows 'none)) :button) '(:radio . nil)))
+          (funcall (nth 2 (toko-stack-test--item shows 'first)))
+          (should (equal (nth 1 (toko-stack--row id)) "first"))
+          (should (equal (mapcar (lambda (b) (plist-get b :key)) buttons)
+                         '(toko-stack-expand toko-stack-list toko-stack-delete)))
+          (should (cl-every (lambda (b) (file-exists-p (plist-get b :icon))) buttons))
+          (funcall (plist-get (car buttons) :run) face)
+          (should-not (toko-stack-test--face)))))))
+
 (ert-deftest toko-stack-test-delete-stack ()
   "A delete of the stack node shows the cards again and deletes no card."
   (toko-stack-test--with-db
@@ -1000,6 +1025,20 @@ Return (BUFFER CARDS ID): CARDS in chain order, ID the stack."
         (rary-add-edge (nth 0 nodes) (nth 1 nodes))
         (rary-add-edge (nth 1 nodes) (nth 2 nodes))
         (list buf cards (toko-stack-collapse (car nodes)))))))
+
+(ert-deftest toko-stack-test-load-one-card ()
+  "A stack that has one card left when its board opens goes; its card shows."
+  (toko-stack-test--with-db
+    (pcase-let* ((`(,buf ,cards ,id) (toko-stack-test--three "Three"))
+                 (board (buffer-local-value 'toko--board buf)))
+      (kill-buffer buf)
+      (toko-card-update (nth 0 cards) :archived t)
+      (toko-card-update (nth 1 cards) :archived t)
+      (with-current-buffer (toko-board-buffer board)
+        (should-not (toko-stack-test--face))
+        (should-not (toko-stack--row id))
+        (should (toko--card-node (nth 2 cards)))
+        (should-not (toko--select "SELECT * FROM placements WHERE data LIKE '%stack%'"))))))
 
 (defun toko-stack-test--archived-member (id card)
   "Check that the archived CARD stays a hidden member of the stack ID."
