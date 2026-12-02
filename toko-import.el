@@ -1,4 +1,4 @@
-;;; toko-import.el --- Import a JSON export of the Toko app  -*- lexical-binding: t; -*-
+;;; toko-import.el --- Import a JSON export of the Toko app or of toko.el  -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026 Donovan
 ;; SPDX-License-Identifier: GPL-3.0-or-later
@@ -15,12 +15,17 @@
 ;; database of toko.el.  The file does not change.  The table imports
 ;; keeps the Toko ID of each board and card, so a second import of the
 ;; same file makes no duplicates.
+;;
+;; For a board export of toko.el (`toko-export-board'), `toko-import'
+;; calls `toko-export-import-file' (toko-export.el) in place of this
+;; import.
 
 ;;; Code:
 
 (require 'toko)
 (require 'toko-agent)
 (require 'toko-capture)
+(require 'toko-export)
 
 (defvar rary-colors)
 (defvar image-convert-to-format)
@@ -515,18 +520,27 @@ Click a board name, or press \\`RET' on it, to open the board."
 
 ;;;###autoload
 (defun toko-import (file)
-  "Import the Toko export FILE: its boards and cards go to toko.
-FILE is a file of \"Export all data\" or \"Export board\" of the Toko
-app.  The file does not change.  A second import of the same file
-makes no duplicates: a card changes only when it is newer in FILE.
-Show a summary in the buffer *toko import*."
+  "Import the board export FILE of toko.el or the Toko export FILE.
+For a board export of toko.el (`toko-export-board'), add its board as
+a new board with `toko-export-import-file', open it and return its ID.
+Else FILE is a file of \"Export all data\" or \"Export board\" of the
+Toko app: its boards and cards go to toko.  A second import of the
+same Toko file makes no duplicates: a card changes only when it is
+newer in FILE.  Show a summary in the buffer *toko import* and return
+the result of `toko-import-file'.  The file does not change."
   (interactive
-   (list (read-file-name "Toko export: " "~/Documents/" nil t nil
+   (list (read-file-name "Import board (toko.el or Toko app): " "~/Documents/" nil t nil
                          (lambda (f) (or (file-directory-p f) (string-suffix-p ".json" f))))))
-  (let ((result (toko-import-file file)))
-    (when (called-interactively-p 'any)
-      (toko-import--summary file result))
-    result))
+  (if-let* ((data (toko-export--read file)))
+      (let ((board (toko-export--import data)))
+        (toko-open-board board)
+        (toko--tell (format "Board %s imported: %s" (toko-board-name board)
+                            (toko--count (length (alist-get 'cards data)) "card")))
+        board)
+    (let ((result (toko-import-file file)))
+      (when (called-interactively-p 'any)
+        (toko-import--summary file result))
+      result)))
 
 (provide 'toko-import)
 ;;; toko-import.el ends here

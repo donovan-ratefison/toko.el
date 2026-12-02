@@ -42,6 +42,8 @@
 
 (declare-function org-read-date-analyze "org" (ans def defdecode))
 (declare-function toko-import "toko-import" (file))
+(declare-function toko-export-board "toko-export" (board file))
+(declare-function toko-export--read-file "toko-export" (board))
 (declare-function toko-stack-members "toko-stack" (id))
 
 (defun toko-ui--capture-key ()
@@ -668,7 +670,7 @@ selected there.  A bad value shows the panel again."
                              (,(toko-ui--capture-key) . "Capture text from any buffer")))))))
         :buttons '((:key guide :label "Open the guide")
                    (:key agent-guide :label "Agent guide")
-                   (:key import :label "Import from Toko")
+                   (:key import :label "Import...")
                    (:key close :label "Close" :hint "RET" :primary t))))
 
 (defun toko-ui--help-callback (action _values)
@@ -750,7 +752,7 @@ When the board has archived cards, the hint says it, with the key H."
                            (list (cons (toko--key 'toko-toggle-archived) "Show archived cards")
                                  (cons (toko--key 'rary-new-node) "New card")))
     (rary-set-empty-hint "This board is empty"
-                         "Add a card, capture text from any buffer, or import your Toko library."
+                         "Add a card, capture text from any buffer, or import a board."
                          (list (cons (toko--key 'rary-new-node) "New card") (cons (toko-ui--capture-key) "Capture")
                                (cons (toko--key 'toko-help) "Help")))))
 
@@ -810,7 +812,7 @@ The selected row is the board of this buffer, or the first match."
                                       :badge (and (eql id toko--board) "Open")))))
     (list :title "Boards"
           :icon (toko--icon "board")
-          :width 440
+          :width 520
           :focus 'search
           :sections
           `((:items ((:type field :key search :prompt "Search boards" :value ,toko-ui--boards-search
@@ -821,14 +823,17 @@ The selected row is the board of this buffer, or the first match."
                                     (t 'custom))
                       :rows ,(append rows (list (list :value 'custom :title "New board..."
                                                       :icon (toko--icon "plus"))))))))
-          :buttons '((:key look :label "Look...")
+          :buttons '((:key import :label "Import...")
+                     (:key export :label "Export...")
+                     (:key look :label "Look...")
                      (:key rename :label "Rename...")
                      (:key open :label "Open" :hint "RET" :primary t)))))
 
 (defun toko-ui--boards-callback (action values)
   "Answer the ACTION of the boards panel with its VALUES.
 A new search text filters the rows.  \"New board...\" and Rename...
-show the panel of a board name."
+show the panel of a board name.  Export... writes the selected board
+to a file, Import... reads a board file (`toko-import')."
   (let ((board (alist-get 'board values))
         (search (alist-get 'search values)))
     (pcase action
@@ -839,11 +844,16 @@ show the panel of a board name."
              ((eq board 'custom) (toko-ui--name-panel nil search))))
       ('open (cond ((integerp board) (toko-switch-board board))
                    ((eq board 'custom) (toko-ui--name-panel nil search))))
+      ('import (call-interactively #'toko-import))
+      ('export (unless (integerp board)
+                 (user-error "Select a board"))
+               (require 'toko-export)
+               (toko-export-board board (toko-export--read-file board)))
       ('look (toko-look))
       ('rename (when (integerp board) (toko-ui--name-panel board))))))
 
 (defun toko-boards-panel ()
-  "Show the boards panel: search, open, rename or make a board."
+  "Show the boards panel: search, open, rename, make, import or export a board."
   (interactive)
   (toko--board-check)
   (toko-flush)
