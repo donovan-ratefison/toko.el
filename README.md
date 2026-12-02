@@ -1534,8 +1534,9 @@ by step, or for a long task that you want to watch.
 
 - Open it with Open in terminal in the context menu or the More panel
   of an answer, with the row "Open the conversation in a terminal" of
-  the command palette, with the `[Open in terminal]` button under the
-  last answer in the thread view, or with `M-x
+  the command palette, with Terminal in the header line of the thread
+  view (key `t`, the message at point), with the `[Open in terminal]`
+  button under the last answer in the thread view, or with `M-x
   toko-agent-open-terminal`. On a question card, toko uses the
   session of its answer.
 - toko runs `claude --resume SESSION` or `pi --session-id SESSION`,
@@ -1953,6 +1954,7 @@ A thread has one buffer: open it again and you get the same buffer.
 | `r` | Reply (header line), the reply line at the end | Write a reply to the last answer, then send it. |
 | `1` to `5` | a button of the line of choices | Send that choice of the last answer as the reply (see [Choices](#choices)). |
 | `f` | Fork | Write a new question that forks the thread at the message at point, then send it. |
+| `t` | Terminal | Continue the conversation of the message at point in a terminal (see [Open in terminal](#open-in-terminal)). |
 | `e` | Export | Export the thread to a Markdown or Org file. `C-u e` puts the text in a new buffer. |
 | `o` | Edit | Open the card at point in the card editor of its board. |
 | `g` | Refresh | Read the thread again. |

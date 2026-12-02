@@ -185,7 +185,15 @@ Without a session file, the close gives a message and adds no card."
           (let ((thread (toko-thread card)))
             (unwind-protect
                 (with-current-buffer thread
-                  (should (string-search "[Open in terminal]" (buffer-string))))
+                  (should (string-search "[Open in terminal]" (buffer-string)))
+                  ;; The header line action and the key t open the last message.
+                  (should (assoc "Terminal" toko-thread--actions))
+                  (should (eq (keymap-lookup toko-thread-mode-map "t") #'toko-thread-terminal))
+                  (let (got)
+                    (cl-letf (((symbol-function 'toko-agent-open-terminal) (lambda (c) (setq got c))))
+                      (goto-char (point-max))
+                      (toko-thread-terminal))
+                    (should (equal got card))))
               (kill-buffer thread))))))))
 
 ;;; The exchanges of the terminal

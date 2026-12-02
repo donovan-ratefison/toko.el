@@ -352,6 +352,7 @@ text ends with a newline only after a code block."
   "p" #'toko-thread-previous
   "r" #'toko-thread-reply
   "f" #'toko-thread-fork
+  "t" #'toko-thread-terminal
   "e" #'toko-thread-export
   "g" #'toko-thread-refresh
   "o" #'toko-thread-edit-card
@@ -362,6 +363,7 @@ text ends with a newline only after a code block."
 (defconst toko-thread--actions
   '(("Reply" toko-thread-reply "Reply to the last answer (r)")
     ("Fork" toko-thread-fork "Fork the thread at the message at point (f)")
+    ("Terminal" toko-thread-terminal "Continue the conversation in a terminal (t)")
     ("Export" toko-thread-export "Export the thread to Markdown or Org (e)")
     ("Show on board" toko-thread-show-card "Show the message at point on its board (RET)")
     ("Edit" toko-thread-edit-card "Edit the message at point on its board (o)")
@@ -616,6 +618,14 @@ A click on a chip, or its key 1 to 5, sends it (`toko-thread-choose')."
     (insert "\n")
     (let ((prefix (toko-thread--space 21)))
       (add-text-properties start (point) (list 'line-prefix prefix 'wrap-prefix prefix)))))
+
+(defun toko-thread-terminal ()
+  "Continue the conversation of this thread in a terminal.
+Use the message at point, else the last message of the thread: see
+`toko-agent-open-terminal'."
+  (interactive)
+  (toko-agent-open-terminal (or (toko-thread--card-at)
+                                (car (last (toko-thread-path toko-thread--anchor))))))
 
 (defun toko-thread--insert-terminal (answer)
   "Insert the chip [Open in terminal] of the last ANSWER when it has a session.

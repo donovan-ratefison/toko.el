@@ -528,7 +528,8 @@ knows what you said in the terminal.
 **Try it.**
 
 1. Select an answer of claude or pi.
-2. Open More actions, then Open in terminal.
+2. Open More actions, then Open in terminal. In the thread view
+   (`v`), click Terminal in the header line, or press `t`.
 3. The first time, toko can ask: "Install the package eat (NonGNU
    ELPA)?". Answer `y` for the best terminal, or `n` to use the
    terminal of Emacs.
