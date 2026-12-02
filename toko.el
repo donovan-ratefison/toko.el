@@ -1294,6 +1294,8 @@ The library uses it to show the new state.")
   "H" #'toko-toggle-archived
   "U" #'toko-restore)
 
+(declare-function toko-agent--finish-glide "toko-agent" ())
+
 (define-derived-mode toko-board-mode rary-mode "Toko"
   "Major mode of a board of toko.
 The cards of the board come from the database, and each change goes
@@ -1320,6 +1322,8 @@ back to it.  Keys of rary boards work, and:
   (setq-local rary-image-assets-directory
               (file-name-as-directory (expand-file-name "assets" toko-directory)))
   (add-hook 'kill-buffer-hook #'toko--killed nil t)
+  ;; An undo during a glide reverts the whole glide.
+  (add-hook 'pre-command-hook #'toko-agent--finish-glide nil t)
   (add-hook 'rary-context-menu-functions #'toko--context-menu 95 t)
   (add-hook 'rary-context-menu-functions #'toko--menu-tidy 99 t)
   ;; The agent buttons and menu items show on the answer cards of earlier sessions too.

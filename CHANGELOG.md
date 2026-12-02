@@ -81,7 +81,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
-- Expand tidies a stack whose cards are not in order. When a card of the stack does not get its place back (two cards of the chain cover each other, or a node took its place), the cards glide to the layout of Tidy chain: the first card stays, the other cards go in a column at its right. A chain without overlap keeps its places. Expand and the tidy are one undo step. Delete of a stack and the expands that toko does for a send or an answer do not tidy.
+- Expand tidies a stack whose cards are not in order. When a card of the chain is not at its place in the layout of Tidy chain (more than 4 units away), the cards glide to that layout after the expand: the first card at its place, the other cards in a column at its right. A chain in that layout does not move. The tidy is a second undo step: the first undo puts the cards back to their places before the tidy (the stack stays expanded), the second undo collapses the stack. Delete of a stack and the expands that toko does for a send or an answer do not tidy.
 - The thread is a chat: the Markdown and the Org of the messages show
   formatted without their markup, in the font of the cards. Code blocks
   are monospace on a tint, with the colors of their language. Each
@@ -208,7 +208,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
-- An answer or a reply that came while its stack was collapsed went to a strange place after Expand: far at the right of the column, or 60 units to its left, because it kept its place near the stack node (Show: Last). Now a card that joins a collapsed stack gets its place in the expanded chain, under the card before it in the column of the answers, without overlap; the cards of the stack go home first. Expand tidies a stack when a card that joined it while it was collapsed is not at that place, so the stacks of an older version get their order back at the first expand. A chain that you put in order and that got no card while it was collapsed keeps its places. After Expand, the view moves to the cards when it does not show them. One undo collapses the stack again.
+- An answer or a reply that came while its stack was collapsed went to a strange place after Expand: far at the right of the column, or 60 units to its left, because it kept its place near the stack node (Show: Last). Now a card that joins a collapsed stack gets its place in the expanded chain, under the card before it in the column of the answers, without overlap; the cards of the stack go home first. After Expand, the view moves to the cards when it does not show them.
+- An old chain that was not in order kept its disorder after a new collapse and Expand: Expand tidied only when a card did not get its place back, or when a card joined the stack while it was collapsed. Now Expand tidies each chain that is not in the layout of Tidy chain, and one undo gives back the places before the tidy.
+- An undo during the glide of a tidy collapsed the stack while the cards still moved: the glide stopped with an error. Now a key during a glide puts the cards at their end places first, and the undo reverts the whole glide.
 - The panel Choose is wider (420 px): its three buttons went out of the panel.
 - The README gave `$XDG_DATA_HOME/toko/` as the folder of the data: it is `$XDG_DATA_HOME/toko.el/`.
 - The buttons of the tag list did nothing on a click: the echo area

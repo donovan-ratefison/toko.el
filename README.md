@@ -1606,7 +1606,8 @@ chain in the context menu of a card with an arrow to another card.
 The chain is the cards that arrows reach from the card (the same
 chain as Collapse chain). Its first card stays in place. The other
 cards glide to the column in chain order. The change is one undo step
-(`C-/`). A stack stays collapsed: Tidy chain does not move its cards.
+(`C-/`). A key during the glide puts the cards at their end places
+first: an undo then reverts the whole glide. A stack stays collapsed: Tidy chain does not move its cards.
 To put the whole board in order, see [Tidy the board](#tidy-the-board).
 
 ![Tidy chain: the question at the left, the answer at its right, the reply under the answer](docs/tidy-chain.png)
@@ -2072,7 +2073,7 @@ near the stack node where it came.
 
 | Action | Result |
 |---|---|
-| Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. When a card took that place after the collapse, the card goes to the nearest free place, and the board keeps that place. The cards do not cover each other. When a card of the stack does not get its place back (the cards covered each other, or a node took the place), the cards glide to the layout of Tidy chain: the first card stays, the other cards go in a column at its right. A card that joined the stack while it was collapsed and is not at its place in the column of the answers also starts the tidy: a stack of an older version gets its order back at the first expand. A chain without overlap and without such a card keeps its places. When the view does not show the cards, it moves to them. One undo step: undo collapses the stack again. |
+| Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. When a card took that place after the collapse, the card goes to the nearest free place, and the board keeps that place. The cards do not cover each other. Then, when a card of the chain is not at its place in the layout of Tidy chain (more than 4 units away), the cards glide to that layout: the first card at its place, the other cards in a column at its right, in chain order. A chain in that layout does not move. When the view does not show the cards, it moves to them. The tidy is a second undo step: the first undo (`C-/`) puts the cards back to their places before the tidy, and the stack stays expanded (keep this to keep your layout); the second undo collapses the stack again. Without a tidy, one undo collapses the stack. Redo expands the stack, then tidies it again. |
 | Second click on the selected stack, List button | The list of the cards in a panel next to the stack, in chain order: title, then number, "You" or the agent and time, and "Shown" on the shown card. |
 | Drag, `S-<arrow>` | The shown card moves with the stack. |
 | Context menu > Show | Last, First or None. |
