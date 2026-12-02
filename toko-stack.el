@@ -248,6 +248,24 @@ return non-nil."
         (apply #'rary-move-node node-id place)
         (not (equal place (list (elt home 0) (elt home 1))))))))
 
+(defun toko-stack--spot (from node)
+  "Return (X Y), the place of the card node NODE that follows the node FROM.
+This is the place of a new card in an expanded chain: an answer goes in
+the column of the answers (`toko-agent--answer-spot'), and a reply
+under FROM (`toko-agent-follow-up')."
+  (let ((f (rary-node from))
+        (n (rary-node node)))
+    (if (equal (plist-get (toko-thread-row (toko--node-card n)) :role) "answer")
+        (toko-agent--answer-spot from (rary-node-w n) (rary-node-h n) (list node))
+      (list (rary-node-x f)
+            (toko-agent--free-below (rary-node-x f) (+ (rary-node-y f) (rary-node-h f) toko-agent--row-gap)
+                                    (rary-node-w n) (rary-node-h n) (list node))))))
+
+(defun toko-stack--joined-p (card snap)
+  "Return non-nil when CARD joined the stack of SNAP while it was collapsed.
+Such a card is newer than the stack (`toko-stack--grow')."
+  (> (plist-get (toko-card card) :created) (plist-get snap :created)))
+
 (defun toko-stack--last-hidden (id)
   "Return the node of the last card in chain order that the stack ID hides.
 An archived card does not count."
@@ -393,9 +411,12 @@ An archived member shows only when the board shows the archived cards.
 When a node took the place of a card, the card goes to the nearest
 free place.  With TIDY non-nil, such a card means that the cards are
 not in order: they glide to the layout of `toko-tidy-chain', the first
-card in place and the other cards in a column at its right.
-Interactively, expand the selected stack, with TIDY.  The change is one
-undo step."
+card in place and the other cards in a column at its right.  A card
+that joined the stack while it was collapsed and is not at its place in
+the column of the answers (`toko-stack--spot') means that too.  With
+TIDY non-nil, the view also moves to the cards when it does not show
+them.  Interactively, expand the selected stack, with TIDY.  The change
+is one undo step."
   (interactive (list (toko-stack--selected) t))
   (toko-flush)
   (let* ((toko-stack--busy t)
@@ -434,6 +455,18 @@ undo step."
             (unless (and (= x x0) (= y y0))
               (setq moved t)
               (toko--changed 'update 'node (plist-get plist :id)))))
+        ;; A card that joined the stack while it was collapsed is not in
+        ;; order when it is not at the place of the column of the answers:
+        ;; an older version put it near the stack node.
+        (when tidy
+          (dolist (c (plist-get snap :members))
+            (when-let* (((toko-stack--joined-p c snap))
+                        (n (toko--card-node c))
+                        (parent (toko-thread-parent c))
+                        (from (toko--card-node parent)))
+              (pcase-let ((`(,x ,y) (toko-stack--spot (rary-node-id from) (rary-node-id n))))
+                (unless (and (= x (rary-node-x n)) (= y (rary-node-y n)))
+                  (setq moved t))))))
         (toko-stack--draw-edges))
       (unless (and tidy moved)
         (toko-stack--record #'toko-stack--make snap)))
@@ -441,19 +474,44 @@ undo step."
     ;; A card that did not get its place back is the sign of disorder.
     ;; The glide records the undo step of the expand: an undo puts the
     ;; cards back, then collapses the stack.
-    (when (and tidy moved)
+    (when tidy
       (let* ((ids (delq nil (mapcar (lambda (c) (when-let* ((n (toko--card-node c))) (rary-node-id n)))
                                     (plist-get snap :members))))
-             (root (rary-node (car ids)))
-             (home (cdr (assoc (car ids) homes))))
-        ;; The first card goes back to its place when only cards of the
-        ;; chain cover it: they leave it for the column.
-        (unless (and home (= (cadr home) (toko-agent--free-below (car home) (cadr home) (rary-node-w root)
-                                                                 (rary-node-h root) ids)))
-          (setq home nil))
-        (toko-agent--glide (toko-agent--chain-places ids home)
-                           (lambda () (toko-stack--record #'toko-stack--make snap)))))
+             (places (mapcar (lambda (id) (let ((n (rary-node id))) (list id (rary-node-x n) (rary-node-y n))))
+                             ids)))
+        (when moved
+          (let ((root (rary-node (car ids)))
+                (home (cdr (assoc (car ids) homes))))
+            ;; The first card goes back to its place when only cards of the
+            ;; chain cover it: they leave it for the column.
+            (unless (and home (= (cadr home) (toko-agent--free-below (car home) (cadr home) (rary-node-w root)
+                                                                     (rary-node-h root) ids)))
+              (setq home nil))
+            (let ((column (toko-agent--chain-places ids home)))
+              ;; `assoc' finds the new place of a card first.
+              (setq places (append column places))
+              (toko-agent--glide column (lambda () (toko-stack--record #'toko-stack--make snap))))))
+        (when (get-buffer-window (current-buffer))
+          (toko-stack--reveal (mapcar (lambda (id) (assoc id places)) ids)))))
     snap))
+
+(defun toko-stack--reveal (places)
+  "Show the nodes at PLACES, a list of (ID X Y), when the view does not.
+The view moves to them.  It keeps its zoom when the nodes fit in the
+window, else it zooms out."
+  (pcase-let* ((`(,vx ,vy ,zoom) (rary-view))
+               (s (* zoom rary--scale))
+               (`(,x0 ,y0 ,x1 ,y1)
+                (cl-loop for (id x y) in places
+                         for n = (rary-node id)
+                         minimize x into x0 minimize y into y0
+                         maximize (+ x (rary-node-w n)) into x1 maximize (+ y (rary-node-h n)) into y1
+                         finally return (list x0 y0 x1 y1))))
+    (unless (and (>= x0 vx) (>= y0 vy)
+                 (<= x1 (+ vx (/ (rary--width) s))) (<= y1 (+ vy (/ (rary--height) s))))
+      ;; Floats: rary divides the sizes of the box.
+      (apply #'rary-animate-view (rary-fit-target 48 zoom (vector (float x0) (float y0)
+                                                                  (float (- x1 x0)) (float (- y1 y0))))))))
 
 (defun toko-stack--show-all ()
   "Show the stacks of the current board, collapsed.
@@ -737,10 +795,12 @@ stays collapsed."
 (defun toko-stack--grow (from new)
   "Put the card NEW in the stack of FROM: at the end of its chain.
 This is for an answer or a reply to the shown card of a stack with
-Show: Last (NEW becomes the shown card, at the same place), and for an
-answer to a card that a stack of the board hides (a scheduled or a
-queued send, see `toko-stack-send-from'): then NEW also gets the edge
-from FROM.  This is in `toko-agent-answer-functions' and
+Show: Last (NEW becomes the shown card), and for an answer to a card
+that a stack of the board hides (a scheduled or a queued send, see
+`toko-stack-send-from'): then NEW also gets the edge from FROM.  NEW
+gets its place in the expanded chain (`toko-stack--spot'), not its
+place near the stack node: an expand shows it in the column of the
+answers.  This is in `toko-agent-answer-functions' and
 `toko-agent-follow-up-functions'."
   (when-let* ((toko--board)
               ((toko--card-node new))
@@ -752,10 +812,20 @@ from FROM.  This is in `toko-agent-answer-functions' and
                         id))))
     (let* ((rary-inhibit-undo t)
            (hidden (not (toko--card-node from)))
-           (snap (toko-stack-expand id)))
-      (when hidden
-        (rary-add-edge (rary-node-id (toko--card-node from)) (rary-node-id (toko--card-node new))
-                       :label (plist-get (toko-thread-row new) :agent)))
+           (n (toko--card-node new))
+           (node (rary-node-id n))
+           (place (list (rary-node-x n) (rary-node-y n)))
+           snap)
+      ;; NEW is at a place of the collapsed board, for example under the
+      ;; shown card.  It goes out of the way while the cards go home,
+      ;; then to its place in the expanded chain: an expand shows it there.
+      (let ((rary-inhibit-change-hooks t))
+        (rary-move-node node -1.0e6 -1.0e6))
+      (setq snap (toko-stack-expand id))
+      (let ((f (toko--card-node from)))
+        (when (and hidden f)
+          (rary-add-edge (rary-node-id f) node :label (plist-get (toko-thread-row new) :agent)))
+        (apply #'rary-move-node node (if f (toko-stack--spot (rary-node-id f) node) place)))
       (toko-stack--make (plist-put snap :members (append (plist-get snap :members) (list new)))))))
 
 (defun toko-stack-follow-up (card parent title &optional body format)

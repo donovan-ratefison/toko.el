@@ -650,6 +650,101 @@ tidy gives the question its place back and puts the answer at its right."
             (should (toko-stack-test--at (rary-node new) 320 0))
             (should-not (rary-node (nth 1 nodes)))))))))
 
+;;; Answers while the stack is collapsed
+
+(defun toko-stack-test--reply-and-send (card title)
+  "Reply TITLE to the answer CARD, send the reply to \"fake\" and wait.
+A stack can hide CARD or show it.  Return (REPLY ANSWER), two cards."
+  (let* ((reply (toko-stack-follow-up card card title "More."))
+         (live (toko-stack-send-from reply (lambda (node) (toko-send-to-agent (rary-node node) "fake")))))
+    (should (toko-test--wait (lambda () (null (rary-node live)))))
+    (list reply (car (toko-thread-children reply)))))
+
+(defun toko-stack-test--answered-stack (show)
+  "Open a board with a stack with SHOW of a question and its answer.
+While the stack is collapsed, the last answer gets a reply and the
+agent answers it, two times: the stack has 6 cards.  The board is the
+current buffer.  Return (ID QUESTION-NODE)."
+  (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+    (set-buffer buf)
+    (let* ((a1 (toko-test--send q))
+           (id (toko-stack-collapse q)))
+      (toko-stack-set-show id show)
+      (let ((a2 (cadr (toko-stack-test--reply-and-send a1 "Reply one"))))
+        (toko-stack-test--reply-and-send a2 "Reply two"))
+      (should (= (length (toko-stack-members id)) 6))
+      (list id q))))
+
+(defun toko-stack-test--node-ids (cards)
+  "Return the node IDs of CARDS on the current board."
+  (mapcar (lambda (c) (rary-node-id (toko--card-node c))) cards))
+
+(ert-deftest toko-stack-test-expand-answers-in-column ()
+  "Answers that come while the stack is collapsed show in the column after Expand.
+Each reply and answer goes under the card before it, at the right of
+the question, without overlap.  The cards are at these places before
+the tidy: it moves no card.  One undo collapses the stack again."
+  (dolist (show '(last first))
+    (toko-stack-test--with-db
+      (toko-test--with-fake-claude
+        (with-temp-buffer
+          (pcase-let ((`(,id ,q) (toko-stack-test--answered-stack show)))
+            (let* ((members (toko-stack-members id))
+                   (collapsed (toko-stack-test--nodes))
+                   (place (car (toko--select "SELECT x, y FROM placements WHERE node = ?" (list q))))
+                   (nodes (toko-stack-test--node-ids (plist-get (toko-stack-expand id t) :members)))
+                   (expanded (toko-stack-test--nodes)))
+              (rary-stop-animation 'toko-tidy t)
+              (should (equal (toko-stack-test--nodes) expanded))
+              (should (apply #'toko-stack-test--at (rary-node q) place))
+              (should (toko-stack-test--column-p nodes))
+              (should-not (toko-stack-test--overlaps))
+              (rary-undo)
+              (toko-stack-test--collapsed id members)
+              (should (equal (toko-stack-test--nodes) collapsed))
+              (kill-buffer))))))))
+
+(ert-deftest toko-stack-test-expand-repairs-joined-card ()
+  "Expand tidies a stack whose joined card has a bad place in the database.
+An older version saved a card that joined the collapsed stack near the
+stack node.  One undo collapses the stack with the old places."
+  (toko-stack-test--with-db
+    (toko-test--with-fake-claude
+      (with-temp-buffer
+        (pcase-let ((`(,id ,q) (toko-stack-test--answered-stack 'first)))
+          (toko--exec "UPDATE placements SET x = x - 60 WHERE card = ?"
+                      (list (nth 2 (toko-stack-members id))))
+          (let* ((members (toko-stack-members id))
+                 (before (toko-stack-test--placements))
+                 (place (car (toko--select "SELECT x, y FROM placements WHERE node = ?" (list q))))
+                 (nodes (toko-stack-test--node-ids (plist-get (toko-stack-expand id t) :members))))
+            (rary-stop-animation 'toko-tidy t)
+            (should (apply #'toko-stack-test--at (rary-node q) place))
+            (should (toko-stack-test--column-p nodes))
+            (should-not (toko-stack-test--overlaps))
+            (rary-undo)
+            (toko-stack-test--collapsed id members)
+            (toko-flush)
+            (should (equal (toko-stack-test--placements) before))
+            (kill-buffer)))))))
+
+(ert-deftest toko-stack-test-expand-keeps-user-places ()
+  "Expand keeps the places that the user gave to a chain of answers."
+  (toko-stack-test--with-db
+    (toko-test--with-fake-claude
+      (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+        (with-current-buffer buf
+          (toko-stack-test--reply-and-send (toko-test--send q) "Reply one")
+          ;; The user puts the cards in a row under the question.
+          (cl-loop for id in (cdr (toko-stack-chain q)) for x from 0 by 400
+                   do (rary-move-node id x 1000))
+          (toko-flush)
+          (let* ((placements (toko-stack-test--placements))
+                 (id (toko-stack-collapse q)))
+            (toko-stack-expand id t)
+            (rary-stop-animation 'toko-tidy t)
+            (should (equal (toko-stack-test--placements) placements))))))))
+
 (ert-deftest toko-stack-test-send-hidden-card ()
   "A due send of a hidden card runs; the stack stays; the answer joins it."
   (toko-stack-test--with-db

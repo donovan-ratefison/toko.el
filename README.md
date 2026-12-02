@@ -2034,13 +2034,16 @@ layout of the answers (see [Tidy a chain](#tidy-a-chain)).
 
 Each stack keeps its choice. A stack stays collapsed until you expand
 it: a restart, a send, an answer, a reply in the thread buffer, an
-import and `H` do not expand it.
+import and `H` do not expand it. An answer or a reply that joins a
+collapsed stack gets its place in the expanded chain: under the card
+before it, in the column of the answers. It does not keep the place
+near the stack node where it came.
 
 ### On the stack
 
 | Action | Result |
 |---|---|
-| Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. When a card took that place after the collapse, the card goes to the nearest free place, and the board keeps that place. The cards do not cover each other. When a card of the stack does not get its place back (the cards covered each other, or a node took the place), the cards glide to the layout of Tidy chain: the first card stays, the other cards go in a column at its right. A chain without overlap keeps its places. One undo step: undo collapses the stack again. |
+| Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. When a card took that place after the collapse, the card goes to the nearest free place, and the board keeps that place. The cards do not cover each other. When a card of the stack does not get its place back (the cards covered each other, or a node took the place), the cards glide to the layout of Tidy chain: the first card stays, the other cards go in a column at its right. A card that joined the stack while it was collapsed and is not at its place in the column of the answers also starts the tidy: a stack of an older version gets its order back at the first expand. A chain without overlap and without such a card keeps its places. When the view does not show the cards, it moves to them. One undo step: undo collapses the stack again. |
 | Second click on the selected stack, List button | The list of the cards in a panel next to the stack, in chain order: title, then number, "You" or the agent and time, and "Shown" on the shown card. |
 | Drag, `S-<arrow>` | The shown card moves with the stack. |
 | Context menu > Show | Last, First or None. |

@@ -208,6 +208,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- An answer or a reply that came while its stack was collapsed went to a strange place after Expand: far at the right of the column, or 60 units to its left, because it kept its place near the stack node (Show: Last). Now a card that joins a collapsed stack gets its place in the expanded chain, under the card before it in the column of the answers, without overlap; the cards of the stack go home first. Expand tidies a stack when a card that joined it while it was collapsed is not at that place, so the stacks of an older version get their order back at the first expand. A chain that you put in order and that got no card while it was collapsed keeps its places. After Expand, the view moves to the cards when it does not show them. One undo collapses the stack again.
 - The panel Choose is wider (420 px): its three buttons went out of the panel.
 - The README gave `$XDG_DATA_HOME/toko/` as the folder of the data: it is `$XDG_DATA_HOME/toko.el/`.
 - The buttons of the tag list did nothing on a click: the echo area
