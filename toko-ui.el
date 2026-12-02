@@ -695,6 +695,7 @@ selected there.  A bad value shows the panel again."
                            ("y" . "Tidy a chain: answers in a column")
                            (,(toko-ui--capture-key) . "Capture text from any buffer"))))))
         :buttons '((:key guide :label "Open the guide")
+                   (:key agent-guide :label "Agent guide")
                    (:key import :label "Import from Toko")
                    (:key close :label "Close" :hint "RET" :primary t))))
 
@@ -703,9 +704,20 @@ selected there.  A bad value shows the panel again."
   (unless (eq action 'change)
     (toko-set-setting "welcome-seen" t)
     (pcase action
-      ('guide (view-file-other-window (expand-file-name "README.md" toko-ui--root))
-              (goto-char (point-min)))
+      ('guide (toko-ui--open-guide "README.md"))
+      ('agent-guide (toko-agent-guide))
       ('import (call-interactively #'toko-import)))))
+
+(defun toko-ui--open-guide (file)
+  "Show FILE, a file of toko, read only, at its top, in the other window."
+  (view-file-other-window (expand-file-name file toko-ui--root))
+  (goto-char (point-min)))
+
+;;;###autoload
+(defun toko-agent-guide ()
+  "Show the guide of the agent features, docs/agents-guide.md, read only."
+  (interactive)
+  (toko-ui--open-guide "docs/agents-guide.md"))
 
 ;;;###autoload
 (defun toko-help ()

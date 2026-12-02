@@ -20,6 +20,7 @@
 (require 'toko-queue)
 (require 'toko-tags)
 (require 'toko-stack)
+(require 'toko-palette)
 (require 'toko-send-test (expand-file-name "toko-send-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-stack-test (expand-file-name "toko-stack-test" (file-name-directory (macroexp-file-name))))
 
@@ -293,6 +294,24 @@ The Send dialog shows all options (More options).
     (toko-card-create :title "Old")
     (with-current-buffer (toko)
       (should-not (rary-panel)))))
+
+(ert-deftest toko-ui-test-agent-guide ()
+  "Agent guide (welcome panel and palette) shows docs/agents-guide.md read only."
+  (should (assq 'toko-agent-guide toko-palette-commands))
+  (toko-test--with-db
+    (let ((rary-animate nil)
+          (file (expand-file-name "docs/agents-guide.md" toko-ui--root)))
+      (should (file-exists-p file))
+      (with-current-buffer (toko)
+        (should (equal (toko-ui-test--button 'agent-guide) "Agent guide"))
+        (rary-panel--press 'agent-guide))
+      (let ((buf (find-buffer-visiting file)))
+        (unwind-protect
+            (with-current-buffer buf
+              (should buffer-read-only)
+              (should view-mode)
+              (should (= (point) (point-min))))
+          (kill-buffer buf))))))
 
 (defun toko-ui-test--item-of-type (type)
   "Return the first item of TYPE of the panel that shows."

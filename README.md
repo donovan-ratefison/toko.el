@@ -28,6 +28,55 @@ the tag list with its search field: "urg" and `RET` open the panel of
 the tag urgent, and a click on a color and on the outline Double change
 the preview of the panel and the card at once.
 
+## Agents that work with your board
+
+An agent does more than answer a card. It can ask you to choose, show
+the files that it changed, and put a plan on the board. It can also
+search your old cards and use another machine.
+[Work with agents: a simple guide](docs/agents-guide.md) explains each
+feature in a few steps.
+
+### Choose with one click
+
+![Animation: an answer card asks to choose between three fixes, the panel Choose sends "Fast fix, small", and the agent answers the reply](docs/choices.gif)
+
+In the GIF: the card "The board opens slowly" goes to claude. The
+answer ends with the list **Choose:** and three choices. Choose in the
+action bar of the answer opens the panel Choose. A click on "Fast fix,
+small" adds a reply card and sends it to claude in the same
+conversation. Guide: [The agent asks, you click](docs/agents-guide.md#the-agent-asks-you-click).
+
+### See what the agent changed
+
+![Review changes: an agent fixes report.py, the answer card shows "2 files changed", and the diff buffer shows the fix in red and green](docs/review.gif)
+
+In the GIF: the card "Refunds count twice" goes to claude. The agent
+changes `report.py` and adds a test, and the footer of the answer ends
+with "2 files changed". Review changes in the More panel of the answer
+shows the changed lines in red and green. `q` closes the diff. Guide:
+[See what the agent changed](docs/agents-guide.md#see-what-the-agent-changed).
+
+### The board as a plan
+
+![A board with the prompt card "Add a CSV export": claude puts a plan of 3 step cards under it with the tags agent-pi and agent-claude, then the 3 cards are selected, E sends each one to the agent of its tag, and the 3 answers come back on the board](docs/plan.gif)
+
+In the GIF: the card "Add a CSV export" goes to claude. The agent adds
+3 step cards under it, each with an arrow `plan` and the tag
+`agent-pi` or `agent-claude`. The 3 cards are selected, and `E` (Send
+each) sends each card to the agent of its tag. Guide:
+[The board becomes a plan](docs/agents-guide.md#the-board-becomes-a-plan).
+
+### More in the guide
+
+- [The agent remembers your old cards](docs/agents-guide.md#the-agent-remembers-your-old-cards):
+  the skill toko-recall searches your past cards, read only.
+- [The agent uses a big machine](docs/agents-guide.md#the-agent-uses-a-big-machine):
+  the skill toko-machines runs the commands of the agent on another
+  machine with `hc`.
+- [An agent on another machine](docs/agents-guide.md#an-agent-on-another-machine):
+  with a folder `/ssh:tower:...`, the agent program runs on that
+  machine.
+
 ## What it does
 
 - **Your agents, on a board.** toko.el runs the agent program that you
@@ -69,6 +118,7 @@ Emacs 32 with the canvas image type: the install script builds one.
 
 ## Contents
 
+- [Agents that work with your board](#agents-that-work-with-your-board)
 - [Install](#install)
 - [First steps](#first-steps)
 - [Help and the first run](#help-and-the-first-run)
@@ -171,7 +221,10 @@ Then `M-x toko`.
 
 The first `M-x toko` on a new database (no card yet) shows the welcome
 panel once: what toko.el is, the first keys, and the buttons Open the
-guide (this file, read only), Import from Toko and Close. `?` on a
+guide (this file, read only), Agent guide
+([docs/agents-guide.md](docs/agents-guide.md), read only), Import from
+Toko and Close. The row "Open the agent guide" of the command palette
+(`M-x toko-agent-guide`) also shows the agent guide. `?` on a
 board, the help button (a question mark) at the top right of the
 board, or `M-x toko-help` shows it again. The keys are in two columns,
 Cards and Boards and search, so the panel is low and wide. The key list
@@ -1007,6 +1060,8 @@ cards again.
 
 ### Send each
 
+New to this? Read [the guide](docs/agents-guide.md#the-board-becomes-a-plan).
+
 Send each sends each selected card to the agent of its tag. The tag of
 an agent is `agent-` and the agent name as a tag: lower case, with `-`
 in place of a space and of the other characters that a tag cannot
@@ -1068,6 +1123,8 @@ A `plain` agent reads the card on its standard input. Its standard
 output is the answer, and it has no conversation.
 
 ### Agents on another machine
+
+New to this? Read [the guide](docs/agents-guide.md#an-agent-on-another-machine).
 
 A `:directory` on another machine (a TRAMP name) runs the agent on that
 machine. toko sends the same prompt and reads the same output.
@@ -1281,6 +1338,8 @@ agent has moved to another session.
 
 ### Choices
 
+New to this? Read [the guide](docs/agents-guide.md#the-agent-asks-you-click).
+
 An agent can ask you to choose before it continues. It ends its
 answer with a fenced code block with the language `toko-choices`, one
 choice on each line after `- `:
@@ -1320,6 +1379,8 @@ full choice when the title is shorter. toko sends the reply at once to
 the agent of the answer, in the same conversation.
 
 ### Review changes
+
+New to this? Read [the guide](docs/agents-guide.md#see-what-the-agent-changed).
 
 toko shows the files that an agent changed in one send. Before the
 send starts, toko takes a snapshot of the folder of the agent; when the
@@ -1576,6 +1637,8 @@ example `rm ~/.claude/skills/toko-recall`.
 
 ### toko-recall
 
+New to this? Read [the guide](docs/agents-guide.md#the-agent-remembers-your-old-cards).
+
 The agent searches your past cards (prompts, answers and notes) in the
 database of toko.el. It uses the skill when you ask about earlier work,
 for example "What did we decide about the rary pin?" or "Did we
@@ -1597,6 +1660,8 @@ The script opens the database read only: it never changes your cards.
 It needs the `sqlite3` program.
 
 ### toko-machines
+
+New to this? Read [the guide](docs/agents-guide.md#the-agent-uses-a-big-machine).
 
 The agent stays on your computer and runs commands on another machine
 through `hc` (Herdr 2). It keeps its context and your files on your
@@ -1623,6 +1688,8 @@ The skill has no script: it needs only `hc` on your `PATH`.
 
 ### toko-board
 
+New to this? Read [the guide](docs/agents-guide.md#the-board-becomes-a-plan).
+
 The agent adds cards to your board: a plan with one card for each
 step, notes, or a card with the tag `bug` for a bug that it finds
 outside its task. It uses the skill when you ask, for example, "Make a
@@ -1630,8 +1697,8 @@ plan on the board to add the export", "Split this task into steps for
 pi and claude" or "Put these notes on the board".
 
 - Each card goes under the card that you sent, with an arrow
-  labelled `plan`. The cards of one send make a row, from left to
-  right.
+  labelled `plan`. The cards of one send make a column, from top
+  to bottom, so the answer of each step comes at its right.
 - A step has the tag of its agent (`agent-pi`, `agent-claude`). Check
   and change the cards, select them and press `E`: each card goes to
   the agent of its tag (see [Send each](#send-each)).
@@ -2018,7 +2085,7 @@ A second import of the same file makes no duplicates:
 ## Where the data lives
 
 - `toko-directory` (default `~/.local/share/toko.el/`, or
-  `$XDG_DATA_HOME/toko/`) has the database `toko.db` and the
+  `$XDG_DATA_HOME/toko.el/`) has the database `toko.db` and the
   directory `assets/` for the images that you insert or paste in cards.
 - The database has the tables `cards` (with an FTS5 index that triggers
   keep in sync), `history` (the last 50 old texts of each card),
@@ -2138,6 +2205,7 @@ From the checkout, after `scripts/install.sh`:
 | `make test` | Runs the ERT tests only. |
 | `make shots` | Plays the demo on a private X server (Xvfb) and writes screenshots and the video `agent-flow.mp4` in `out/`. `SHOTS_EL=scripts/docs-shots.el make shots` writes all the screenshots of this file in `out/`, cropped and ready for `docs/`, with the fake agent. |
 | `make gif` | Records the GIF of the README on a private X server and copies it to `docs/toko.gif`. The run uses a temporary home directory and the fake agent `scripts/fake-agent.sh` as claude and pi. It needs Xvfb, xdotool and ffmpeg. |
+| `make gif-NAME` | Records the GIF of one feature in `docs/NAME.gif`, for example `make gif-choices`, `make gif-review` or `make gif-plan`. The scene `scripts/gif-NAME.el` plays after `scripts/gif.el`, on the same private X server. `FAKE_AGENT_HOOK` gives the fake agent a custom answer (see `scripts/fake-agent.sh`). |
 
 `make` reads the paths of Emacs and rary in `config.mk` (written by
 `scripts/install.sh`, not in git). Without it, the defaults are

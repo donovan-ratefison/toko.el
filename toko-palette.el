@@ -57,7 +57,8 @@
     (toko-capture "Capture text")
     (toko-import "Import from Toko")
     (toko-set-board-directory "Agent directory of this board...")
-    (toko-help "Help"))
+    (toko-help "Help")
+    (toko-agent-guide "Open the agent guide"))
   "The actions of the palette: (COMMAND TITLE), in their order.
 The key of a command is its key in `toko-board-mode-map'.")
 
