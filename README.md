@@ -347,6 +347,7 @@ above it.
 | `V` | `toko-threads` | Show the list of the threads. |
 | `K` | `toko-stack-collapse` | Collapse the chain of the selected card into a stack, or expand the selected stack (see [Stacks](#stacks)). |
 | `y` | `toko-tidy-chain` | Put the chain of the selected card in the column layout of the answers (see [Tidy a chain](#tidy-a-chain)). |
+| `Y` | `toko-tidy-board` | Tidy the board, or the selected nodes: conversations, groups and cards in rows (see [Tidy the board](#tidy-the-board)). |
 | `B` | `toko-look` | Show the look panel of the board: the appearance of toko, the colors, background color and pattern of the board, and the format of new cards (see [Board look](#board-look)). |
 | `T` | `toko-toggle-appearance` | Switch all of toko between light and dark: the boards, the threads, the history, the editors and the frame (see [Light and dark](#light-and-dark)). |
 | `w` | `toko-copy-text` | Put the text of the selected card (title, empty line, body) in the kill ring and on the clipboard. |
@@ -426,13 +427,41 @@ The context menu of the background:
 | New card here, Paste here | A new card, or the copied cards, at the pointer. |
 | Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live. |
 | Library..., Command palette..., Tags... | The panels (`/`, `C-k`, `#`). |
-| Board look... | The look panel (`B`). |
+| Board look..., Tidy board | The look panel (`B`), and Tidy board (`Y`, see [Tidy the board](#tidy-the-board)). |
 | View | Fit view, Select all, Lay out, Minimap (`m`, checked when it shows), Show (or Hide) archived cards (`H`), Legend..., Appearance (Auto, Light or Dark, for all of toko), Background. |
 | Agents | Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
 | More | Archive done cards, Undo, Redo. |
 
 An item that another package adds to these menus goes to More. The
 menus of a stack, of a live node and of an edge do not change.
+
+### Tidy the board
+
+Tidy board puts the board in order: `Y`, Tidy board in the context
+menu of the background, or "Tidy the board" in the command palette.
+With two or more selected nodes, only these nodes move. Else all the
+nodes move.
+
+1. Each conversation is a block. Its first card (no arrow from
+   another card comes to it) is at the left. The answers and the
+   replies make a column at its right, as with Tidy chain (see
+   [Tidy a chain](#tidy-a-chain)).
+2. The plan cards of an agent (the arrows with the label "plan") make
+   a column under their card. The answer of each plan card is at its
+   right.
+3. A group is one block: its cards keep their places in the group. A
+   collapsed stack is one block, and a card alone is one block. A card
+   of a group stays when its group is not in the selection.
+4. The blocks go in rows, in their reading order (top, then left),
+   120 units apart. A row is as wide as the window at zoom 1, or as the
+   nodes before the tidy when they are wider. The top left corner of
+   the nodes stays, and the blocks are on a grid of 20 units.
+5. In a block, the arrow from a card to its column starts at the right
+   side of the card, and the arrow to a plan card at the bottom. Tidy
+   board does not change the kind or the color of an arrow.
+
+The nodes glide to their places, then the view shows them all. The
+change is one undo step (`C-/`).
 
 ## Command palette
 
@@ -1444,6 +1473,7 @@ The chain is the cards that arrows reach from the card (the same
 chain as Collapse chain). Its first card stays in place. The other
 cards glide to the column in chain order. The change is one undo step
 (`C-/`). A stack stays collapsed: Tidy chain does not move its cards.
+To put the whole board in order, see [Tidy the board](#tidy-the-board).
 
 ![Tidy chain: the question at the left, the answer at its right, the reply under the answer](docs/tidy-chain.png)
 
@@ -1628,6 +1658,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
 | `toko-runs` | `R`, mode line, context menu of the background | List the running and the queued sends. |
 | `toko-tidy-chain` | `y`, context menu of a card of a chain | Put the chain of the selected card in the column layout of the answers, as one undo step. |
+| `toko-tidy-board` | `Y`, context menu of the background, command palette | Put the board, or the selected nodes, in rows of blocks, as one undo step (see [Tidy the board](#tidy-the-board)). |
 
 ### For a send dialog (Lisp)
 

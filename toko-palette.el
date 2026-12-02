@@ -38,6 +38,7 @@
     (toko-find "Find a card...")
     (toko-boards-panel "Boards")
     (toko-look "Board look")
+    (toko-tidy-board "Tidy the board")
     (toko-toggle-appearance "Light or dark appearance")
     (toko-thread "View thread")
     (toko-threads "Threads of the agents")

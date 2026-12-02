@@ -1251,6 +1251,7 @@ The library uses it to show the new state.")
   "K" #'toko-stack-collapse
   "F" #'toko-set-format
   "y" #'toko-tidy-chain
+  "Y" #'toko-tidy-board
   "B" #'toko-look
   "T" #'toko-toggle-appearance
   "m" #'toko-toggle-minimap
@@ -1633,13 +1634,14 @@ Interactively, read them with completion of the existing tags."
 
 (defun toko--context-menu (menu hit _x _y)
   "Add the card items to the context MENU of HIT.
-On the background, add the tag list and the legend.
+On the background, add Tidy board, the tag list and the legend.
 This is in `rary-context-menu-functions' of a board of toko."
   (unless hit
     (require 'toko-tags)
     ;; `define-key' puts a new item first: the look leads the background menu.
     (define-key menu [toko-look-sep] '(menu-item "--"))
     (define-key menu [toko-look] '(menu-item "Board look..." toko-look :keys "B"))
+    (define-key-after menu [toko-tidy-board] '(menu-item "Tidy board" toko-tidy-board :keys "Y"))
     (define-key-after menu [toko-sep] '(menu-item "--"))
     (define-key-after menu [toko-tag-list] '(menu-item "Tags..." toko-tags :keys "#"))
     (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend))
@@ -1724,7 +1726,7 @@ reachable.  See `toko--menu-layout'.")
     "--"
     toko-library toko-palette toko-tag-list
     "--"
-    toko-look
+    toko-look toko-tidy-board
     ("View" fit-view select-all layout minimap toko-toggle-archived toko-legend appearance background)
     ("Agents" toko-runs toko-scheduled toko-clear-context)
     ("More" toko-archive-done undo redo))
@@ -2484,6 +2486,7 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-import "toko-import" "Import a JSON export of the Toko app." t)
 (autoload 'toko-stack-collapse "toko-stack" "Collapse the chain of the selected card into a stack." t)
 (autoload 'toko-tidy-chain "toko-agent" "Put the chain of the selected card in the column layout of the answers." t)
+(autoload 'toko-tidy-board "toko-agent" "Tidy the board: put its conversations, groups and cards in rows." t)
 (autoload 'toko-stack-expand "toko-stack" "Expand a stack: show its cards again." t)
 (autoload 'toko-stack-hiding "toko-stack" "Return the stack of the current board that hides a card.")
 (autoload 'toko-stack-hidden-board "toko-stack" "Return the board where a stack hides a card.")

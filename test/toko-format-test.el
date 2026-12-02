@@ -196,7 +196,7 @@ and the database keeps it."
                (menu (rary-context-menu nil 0 0)))
           (should (equal (toko-format-test--top menu)
                          '("New card here" "Paste here" "Add" "Library..." "Command palette..." "Tags..."
-                           "Board look..." "View" "Agents" "More")))
+                           "Board look..." "Tidy board" "View" "Agents" "More")))
           (should (lookup-key menu [toko-menu-agents toko-runs]))
           (should-not (cl-set-difference (toko-format-test--items raw)
                                          (toko-format-test--items menu))))))))
