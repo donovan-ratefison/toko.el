@@ -29,8 +29,8 @@ agent. Its color shows the state of the work: green when the answer
 came, amber when the answer waits for your choice, red when the agent
 failed. This guide says "card" and "agent" from here.
 
-To add a card: press `n`, then `RET` to open its editor. Write the
-text, then press `C-c C-c` to save it.
+To add a card: press `n`. Its editor opens. Write the text, then
+press `C-c C-c` to save it.
 
 To give a card to an agent: select the card, press `a`, then press
 `RET` in the Send dialog. The answer card comes next to your card.

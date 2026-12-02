@@ -355,7 +355,13 @@ The Send dialog shows all options (More options).
       (should (equal (car rary-panel--hint) "This board is empty"))
       (rary-panel--hint-sync)
       (should rary-panel--hint-on)
-      (execute-kbd-macro "n")
+      (let ((board (current-buffer)))
+        (execute-kbd-macro "n")
+        ;; `n' opens the editor of the new card, and the editor is the
+        ;; current buffer now.
+        (set-buffer board)
+        (with-current-buffer (rary-text--editor board (car (rary-selected-nodes)))
+          (rary-text-edit-abort)))
       (should (= (length (rary-nodes)) 1))
       (rary-panel--hint-sync)
       (should-not rary-panel--hint-on))))

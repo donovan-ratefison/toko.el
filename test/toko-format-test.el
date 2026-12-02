@@ -165,6 +165,58 @@ and the database keeps it."
       (toko-db)
       (should (eq toko-default-format 'markdown)))))
 
+(ert-deftest toko-format-test-new-card-editor ()
+  "`n' opens the editor of the new card.  A card of code opens no editor."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (rary-text-edit-display 'bottom-window)
+           (buf (toko-test--open "A")))
+      (switch-to-buffer buf)
+      (delete-other-windows)
+      (with-current-buffer buf
+        ;; Code: `rary-new-node' out of a command, a card of the database.
+        (rary-new-node 0 0)
+        (toko-place-card (toko-card-create :title "Code"))
+        (should-not toko--new-card)
+        (should-not (memq #'toko--edit-new-card post-command-hook))
+        (should (= (length (window-list)) 1))
+        (execute-kbd-macro "n")
+        ;; The editor has the focus: it is the current buffer now.
+        (let* ((id (with-current-buffer buf (car (rary-selected-nodes))))
+               (editor (rary-text--editor buf id)))
+          (should (equal (with-current-buffer buf (rary-node-title (rary-node id))) toko--new-title))
+          (should editor)
+          (should (eq (window-buffer (selected-window)) editor))
+          (should-not (memq #'toko--edit-new-card post-command-hook))
+          (with-current-buffer editor
+            (rary-text-edit-abort)))))))
+
+(ert-deftest toko-format-test-edit-place ()
+  "The database keeps the place of the editors that the user chose."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (rary-text-edit-display 'side-window)
+           (buf (toko-test--open "A")))
+      (switch-to-buffer buf)
+      (delete-other-windows)
+      (let ((editor (with-current-buffer buf
+                      (rary-text-edit (toko-place-card (toko-card-create :title "One"))))))
+        (with-current-buffer editor
+          (rary-text-edit-to-bottom)
+          (rary-text-edit-abort)))
+      (should (eq rary-text--edit-place 'bottom-window))
+      (should (equal (toko-setting "edit-place") "bottom-window"))
+      ;; A new open of the database gives the place back.
+      (setq rary-text--edit-place nil)
+      (toko-close)
+      (toko-db)
+      (should (eq rary-text--edit-place 'bottom-window))
+      ;; A value that is not a place gives the default of rary.
+      (toko-set-setting "edit-place" "nowhere")
+      (toko-close)
+      (toko-db)
+      (should-not rary-text--edit-place))))
+
 (ert-deftest toko-format-test-menus ()
   "The card and background menus have about 10 rows, in groups; all items stay."
   (toko-test--with-db
