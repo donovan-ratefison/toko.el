@@ -1629,6 +1629,10 @@ VALUE.  The other items show KEYS."
       (add 'toko-toggle-archived (if toko--show-archived "Hide archived cards" "Show archived cards")
            'toko-toggle-archived)
       (add 'toko-archive-done "Archive done cards" 'toko-archive-done)
+      (add 'toko-capture-buffer "Card from a buffer..." 'toko-capture-buffer)
+      (add 'toko-capture-file "Card from a file..." 'toko-capture-file)
+      (add 'toko-export-board "Export board..." 'toko-export-board)
+      (add 'toko-import "Import board..." 'toko-import)
       ;; The Appearance submenu of rary: light or dark is the state of all of toko.
       (add 'appearance "Appearance"
            (toko--radio-menu '((auto "Auto (Emacs theme)") (light "Light") (dark "Dark"))
@@ -1688,14 +1692,14 @@ reachable.  See `toko--menu-layout'.")
 (defconst toko--background-menu
   '(new-node paste
     ("Add" paste-text rary-text-add-org-heading rary-text-add-file rary-insert-image
-     rary-new-group rary-live)
+     rary-new-group rary-live toko-capture-buffer toko-capture-file)
     "--"
     toko-library toko-palette toko-tag-list
     "--"
     toko-look toko-tidy-board
     ("View" fit-view select-all layout minimap toko-toggle-archived toko-legend appearance background)
     ("Agents" toko-runs toko-scheduled toko-clear-context)
-    ("More" toko-archive-done undo redo))
+    ("More" toko-archive-done toko-export-board toko-import undo redo))
   "Layout of the context menu of the background of a board.
 See `toko--card-menu'.")
 
@@ -2692,7 +2696,11 @@ centers on the stack, and the editor of the card opens."
 (declare-function toko-ui-setup "toko-ui" ())
 (declare-function toko-ui-welcome "toko-ui" ())
 (declare-function toko-ui-update-title "toko-ui" ())
-(autoload 'toko-import "toko-import" "Import a JSON export of the Toko app." t)
+(autoload 'toko-import "toko-import" "Import a board export of toko.el or a JSON export of the Toko app." t)
+(autoload 'toko-export-board "toko-export" "Export a board to a JSON file." t)
+(autoload 'toko-capture-buffer "toko-capture" "Make a card from all the text of a buffer." t)
+(autoload 'toko-capture-file "toko-capture" "Make a card from each file." t)
+(autoload 'toko-capture-section "toko-capture" "Make a card from the region or the section at point." t)
 (autoload 'toko-stack-collapse "toko-stack" "Collapse the chain of the selected card into a stack." t)
 (autoload 'toko-tidy-chain "toko-tidy" "Put the chain of the selected card in the column layout of the answers." t)
 (autoload 'toko-tidy-board "toko-tidy" "Tidy the board: put its conversations, groups and cards in rows." t)
