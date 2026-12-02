@@ -29,9 +29,8 @@
 
 (defun toko-api--board (run &rest cards)
   "Return the open board buffer that has the card RUN and all CARDS.
-RUN is the card of the agent run, TOKO_CARD: an agent changes only its
-board.  A card is on a board when it has a node there, or a stack of
-the board hides it.  Signal a `user-error' when no open board has them."
+RUN is the card of the agent run, TOKO_CARD.  A card is on a board when
+it has a node there or a stack of the board hides it."
   (dolist (card (cons run cards))
     (unless (string-match-p toko-api--id-regexp card)
       (user-error "Not a card ID: %s" card)))
@@ -52,12 +51,8 @@ Each tag becomes a tag of toko (`toko-tag-normalize').  At most 5."
 
 (defun toko-api--plan-spot (from w)
   "Return (X Y), the place of a new plan card W wide of the node FROM.
-This is its place in the layout of the chain of FROM
-\(`toko-agent--chain-places'): the plan cards make a column under the
-first card of the chain, the newest one at the bottom, and the answer
-of each step goes at its right.  The card goes `toko-agent--row-gap'
-under that layout, on its grid.  Then it goes down until it overlaps
-no node."
+It goes `toko-agent--row-gap' under the layout of the chain of FROM
+\(`toko-agent--chain-places'), at its left, then down to a free place."
   (let* ((places (toko-agent--chain-places (or (toko-stack-chain from) (list from))))
          (x (nth 1 (car places)))
          (y (nth 2 (car places))))

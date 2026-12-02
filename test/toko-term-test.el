@@ -18,6 +18,7 @@
 (require 'ert)
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-thread)
+(require 'toko-term)
 (require 'toko-palette)
 ;; Loaded before the tests: a load in a test would replace their stubs.
 (require 'package)
