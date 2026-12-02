@@ -676,24 +676,26 @@ selected there.  A bad value shows the panel again."
         ;; Two columns of keys: the panel is wide and low.
         :columns '(360 420)
         :sections
-        `((:label "Cards"
-           :items ((:type keys
-                    :rows (("n" . "New card (or a double click)")
-                           ("RET" . "Edit the selected card")
-                           ("F" . "Card format: Org or Markdown")
-                           ("a" . "Send the card to an agent")
-                           ("v" . "Thread of an answer")
-                           ("DEL" . "Archive (H shows the archived cards)")
-                           ("?" . "This help")))))
-          (:label "Boards and search" :column 2
-           :items ((:type keys
-                    :rows (("b" . "Boards")
-                           ("/" . "Library: find a card")
-                           ("#" . "Tags: colors and styles")
-                           ("C-k" . "Command palette")
-                           ("K" . "Collapse a chain into a stack")
-                           ("y" . "Tidy a chain: answers in a column")
-                           (,(toko-ui--capture-key) . "Capture text from any buffer"))))))
+        (cl-flet ((rows (list) (mapcar (lambda (r) (cons (toko--key (car r)) (cdr r))) list)))
+          `((:label "Cards"
+             :items ((:type keys
+                      :rows ,(rows `((rary-new-node . "New card (or a double click)")
+                                     (rary-activate . "Edit the selected card")
+                                     (toko-set-format . "Format: Org or Markdown")
+                                     (toko-send-to-agent . "Send to agent")
+                                     (toko-thread . "View thread")
+                                     (toko-archive . ,(format "Archive (%s shows the archived cards)"
+                                                              (toko--key 'toko-toggle-archived)))
+                                     (toko-help . "This help"))))))
+            (:label "Boards and search" :column 2
+             :items ((:type keys
+                      :rows (,@(rows '((toko-boards-panel . "Boards")
+                                       (toko-library . "Library: find a card")
+                                       (toko-tags . "Tag list: color, style and order")
+                                       (toko-palette . "Command palette")
+                                       (toko-stack-collapse . "Collapse chain into a stack")
+                                       (toko-tidy-chain . "Tidy chain: answers in a column")))
+                             (,(toko-ui--capture-key) . "Capture text from any buffer")))))))
         :buttons '((:key guide :label "Open the guide")
                    (:key agent-guide :label "Agent guide")
                    (:key import :label "Import from Toko")

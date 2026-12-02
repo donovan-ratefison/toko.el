@@ -57,7 +57,7 @@ agent program runs: `toko-agents' has one agent and the table none."
     ;; The first enabled row is selected.
     (should (equal (alist-get 'pick (rary-panel-values)) '(action . rary-new-node)))
     ;; Words match without case, in any order.
-    (rary-panel--set 'query "TAGS color")
+    (rary-panel--set 'query "TAG li")
     (should (equal (toko-palette-test--values) '((action . toko-tags))))
     ;; A text that matches an action and cards: actions first.
     (rary-panel--set 'query "pars")
@@ -82,11 +82,11 @@ agent program runs: `toko-agents' has one agent and the table none."
   (toko-palette-test--with-board
     ;; An action: its key as the badge.
     (let ((row (toko-palette-test--row '(action . toko-tags))))
-      (should (equal (plist-get row :title) "Tags: colors and styles"))
+      (should (equal (plist-get row :title) "Tag list..."))
       (should-not (plist-get row :detail))
       (should (equal (plist-get row :badge) "#")))
     (should (equal (plist-get (toko-palette-test--row '(action . toko-remove-from-board)) :badge)
-                   "Shift Del"))
+                   "S-<delete>"))
     (should-not (plist-get (toko-palette-test--row '(action . toko-import)) :badge))
     ;; An agent: disabled without a selected card.
     (let ((row (toko-palette-test--row '(agent . "fake"))))
@@ -141,7 +141,7 @@ agent program runs: `toko-agents' has one agent and the table none."
         (should (equal (cadr sent) "fake")))
       ;; An action: its command runs, here the tag panel.
       (cl-letf (((symbol-function 'rary-panel-edit) #'ignore)) (toko-palette))
-      (rary-panel--set 'query "tags colors")
+      (rary-panel--set 'query "tag list")
       (cl-letf (((symbol-function 'rary-panel-edit) #'ignore)) (rary-panel--press 'run))
       (should (equal (plist-get (rary-panel) :title) "Tags"))
       (rary-hide-panel)
@@ -151,6 +151,37 @@ agent program runs: `toko-agents' has one agent and the table none."
         (rary-panel--set 'pick (cons 'board other)))
       (should (toko--board-buffer other))
       (should (eq (window-buffer (selected-window)) (toko--board-buffer other))))))
+
+(ert-deftest toko-palette-test-card-actions ()
+  "A card action has the same label and key in the menu, the More panel and the palette."
+  (toko-palette-test--with-board
+    (let* ((palette (toko-palette-test--rows))
+           (id (rary-node-id (car (rary-nodes))))
+           (menu (toko--context-menu (make-sparse-keymap) (list 'node id) 0 0))
+           (more (progn (rary-hide-panel) (toko-card-more id) (toko-palette-test--rows)))
+           (find (lambda (value rows) (cl-find value rows :key (lambda (r) (plist-get r :value))
+                                               :test #'equal)))
+           (checked 0))
+      (rary-hide-panel)
+      (pcase-dolist (`(,key ,label ,command ,_ ,keys) (toko--card-actions (rary-node id) t))
+        (let ((item (assq key (cdr menu)))
+              (row (funcall find (cons 'action command) palette)))
+          (should (equal (nth 2 item) label))
+          (should (equal (plist-get (nthcdr 4 item) :keys) keys))
+          (should (equal (plist-get row :title) label))
+          (should (equal (plist-get row :badge) keys))
+          (when-let* ((row (funcall find key more)))
+            (setq checked (1+ checked))
+            (should (equal (plist-get row :title) label))
+            (should (equal (plist-get row :badge) keys)))))
+      (should (>= checked 7))
+      ;; The keys come from the keymap.
+      (should (equal (plist-get (funcall find 'delete more) :badge) "S-<delete>"))
+      (should (equal (plist-get (nthcdr 4 (assq 'toko-send-now (cdr menu))) :keys) "C-u a"))
+      ;; The tip of a button of the action bar too.
+      (should (equal (plist-get (toko--button 'toko-copy-text) :tip) "Copy text (w)"))
+      (pcase-dolist (`(,command . ,key) '((toko-tidy-chain . "y") (toko-set-format . "F") (toko-yank . "C-y")))
+        (should (equal (plist-get (funcall find (cons 'action command) palette) :badge) key))))))
 
 (ert-deftest toko-palette-test-key-and-menu ()
   "C-k on a board and the context menu of the background open the palette."
@@ -162,17 +193,14 @@ agent program runs: `toko-agents' has one agent and the table none."
           (should (eq (lookup-key menu [toko-palette]) 'toko-palette)))))))
 
 (ert-deftest toko-palette-test-plain-text ()
-  "The excerpts and the key badges are plain text, without markup."
+  "The excerpts are plain text, without markup."
   (should (equal (toko-excerpt (list :snippet "...the =parse-line= function and **two boar"))
                  "...the parse-line function and two boar"))
   (should (equal (toko-excerpt (list :snippet "## Findings\n- [X] done\n- [ ] open\n1. one"))
                  "Findings done open one"))
   (should (equal (toko-excerpt (list :body "Run `make`, *bold* ~x~ [[https://a.b][link]] [md](http://x)"))
                  "Run make, bold x link md"))
-  (should (equal (toko-excerpt (list :body "a = b, foo_bar, /home/x, 3*4")) "a = b, foo_bar, /home/x, 3*4"))
-  (should (equal (toko-palette--key-label [S-delete]) "Shift Del"))
-  (should (equal (toko-palette--key-label "n") "n"))
-  (should (equal (toko-palette--key-label (kbd "C-k")) "Ctrl k")))
+  (should (equal (toko-excerpt (list :body "a = b, foo_bar, /home/x, 3*4")) "a = b, foo_bar, /home/x, 3*4")))
 
 (provide 'toko-palette-test)
 ;;; toko-palette-test.el ends here

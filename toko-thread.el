@@ -363,7 +363,7 @@ text ends with a newline only after a code block."
 (defconst toko-thread--actions
   '(("Reply" toko-thread-reply "Reply to the last answer (r)")
     ("Fork" toko-thread-fork "Fork the thread at the message at point (f)")
-    ("Terminal" toko-thread-terminal "Continue the conversation in a terminal (t)")
+    ("Open in terminal" toko-thread-terminal "Continue the conversation in a terminal (t)")
     ("Export" toko-thread-export "Export the thread to Markdown or Org (e)")
     ("Show on board" toko-thread-show-card "Show the message at point on its board (RET)")
     ("Edit" toko-thread-edit-card "Edit the message at point on its board (o)")
