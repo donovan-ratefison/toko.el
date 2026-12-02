@@ -753,6 +753,75 @@ OPTIONS are CONTEXT and CLEAR.  Return the card ID of the answer."
                 (should (string-match-p "Turn 2 of the conversation fake-session-1"
                                         (plist-get (toko-card a3) :body)))))))))))
 
+(defvar toko-ui--send)
+
+(ert-deftest toko-test-agent-reply-send ()
+  "A save and close of a new reply shows its Send dialog, with the agent of the answer.
+An empty reply, a cancel and a note show nothing.  The Send button of
+an editor saves, closes and shows the dialog once."
+  (toko-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (with-current-buffer buf
+          (let* ((toko-agents (append toko-agents `(("other" :kind plain :program ,toko-test--fake-agent))))
+                 ;; Batch has no child frame: the editors are side windows.
+                 (rary-text-edit-display 'bottom-window)
+                 (a1 (rary-node-id (toko--card-node (toko-test--send q))))
+                 dialogs)
+            (cl-flet ((reply (text)
+                        (let* ((id (toko-agent-reply a1))
+                               (editor (rary-text--editor buf id)))
+                          (with-current-buffer editor
+                            (should toko--send-on-close)
+                            (insert text))
+                          (list id editor))))
+              ;; The last agent is "other", but a reply goes to the agent of its answer.
+              (toko-set-setting "last-agent" "other")
+              (pcase-let ((`(,id ,editor) (reply "And the tests?")))
+                (with-current-buffer editor (rary-text-edit-ctrl-c-ctrl-c))
+                (should-not (buffer-live-p editor))
+                (should (equal (rary-node-text (rary-node id)) "And the tests?"))
+                (should (equal (rary-selected-nodes) (list id)))
+                (should (equal (plist-get toko-ui--send :node) id))
+                (should (equal (alist-get 'agent (rary-panel-values)) "fake"))
+                ;; The send continues the conversation of the answer.
+                (should (equal (plist-get (cl-find "fake" (plist-get (plist-get toko-ui--send :options) :agents)
+                                                   :key (lambda (a) (plist-get a :name)) :test #'equal)
+                                          :session)
+                               "fake-session-1"))
+                (rary-hide-panel))
+              (cl-letf (((symbol-function 'toko-send-dialog) (lambda (node) (push (rary-node-id node) dialogs)))
+                        ((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
+                ;; An empty reply and a cancel show nothing.
+                (pcase-let ((`(,_ ,editor) (reply "")))
+                  (with-current-buffer editor (rary-text-edit-ctrl-c-ctrl-c)))
+                (pcase-let ((`(,_ ,editor) (reply "Never mind")))
+                  (with-current-buffer editor (call-interactively #'rary-text-edit-abort))
+                  (should-not (buffer-live-p editor)))
+                (should-not dialogs)
+                ;; A note shows nothing after a save; its Send button shows the dialog.
+                (let* ((note (toko-place-card (toko-card-create :title "Note" :body "Text")))
+                       (editor (rary-text-edit note)))
+                  (with-current-buffer editor
+                    (should-not toko--send-on-close)
+                    (rary-text-edit-ctrl-c-ctrl-c))
+                  (should-not dialogs)
+                  (setq editor (rary-text-edit note))
+                  (with-current-buffer editor
+                    ;; The toko part of the header line: `format-mode-line' is empty in batch.
+                    (should (string-match-p " Send " (eval (nth 1 (car header-line-format)) t)))
+                    (should (eq (keymap-lookup toko-card-edit-mode-map "C-c C-x S") #'toko-edit-send))
+                    (insert "More ")
+                    (toko-edit-send))
+                  (should-not (buffer-live-p editor))
+                  (should (equal (rary-node-text (rary-node note)) "More Text"))
+                  (should (equal dialogs (list note))))
+                ;; The Send button of a new reply: one dialog, not two.
+                (setq dialogs nil)
+                (pcase-let ((`(,id ,editor) (reply "Once")))
+                  (with-current-buffer editor (toko-edit-send))
+                  (should (equal dialogs (list id))))))))))))
+
 (ert-deftest toko-test-agent-context-prompts ()
   "The prompts of \"This card\", \"Last exchange\" and \"Whole chain\"."
   (toko-test--with-db

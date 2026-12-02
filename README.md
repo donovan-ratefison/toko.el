@@ -278,7 +278,9 @@ resized keeps its height. This fit is not an undo step.
 
 - `n` (or a double click on the background) adds a new card.
 - `RET` opens the editor of the card. A save of the editor saves the
-  card and keeps the old text in the history.
+  card and keeps the old text in the history. Send in the header line
+  of the editor (`C-c C-x S`, `toko-edit-send`) saves the card, closes
+  the editor and shows the Send dialog of the card.
 - The same card can be on several boards. An edit shows on all boards.
 - A paste or a duplicate on the same board makes a copy of the card. A
   paste on another board puts the same card there.
@@ -978,6 +980,9 @@ model and Send. Its bottom left gives the context and its size, for
 example "This card · ~45 tokens". It starts with the last choices (see
 [Remembered choices](#remembered-choices)), so `a` then `RET` sends at
 once. `C-u a` sends at once with the same choices, without the dialog.
+In the editor of a card, Send in the header line (`C-c C-x S`) saves
+the card, closes the editor and shows the dialog. A save and close of
+a new reply shows the dialog too (see [Reply](#reply)).
 
 ![The short Send dialog: the agents, the models, the context in the footer, and the buttons More options, Cancel and Send](docs/send-short.png)
 
@@ -1332,7 +1337,8 @@ After each send, toko saves the agent, and for this agent the model,
 the context, the clear choice, the presets that are on and the extra
 arguments. The next Send dialog starts with them:
 
-- the agent of the last send (or the first agent that is installed);
+- the agent of the answer that the card follows (a reply), else the
+  agent of the last send (or the first agent that is installed);
 - the last model of this agent (or its default model);
 - the last context of this agent, but This card when the card has no
   thread parent;
@@ -1376,11 +1382,16 @@ the agent of `toko-agents` wins.
 
 ### Reply
 
-Reply on an answer card (its action bar, or its context menu) adds a
-new empty card under the answer, in the column of the answers, with an
-edge from the answer and the tag `reply`, and opens its editor. Write the follow-up, then `a` on the
-new card sends it in the conversation of the answer, also when the
-agent has moved to another session.
+Reply on an answer card (its action bar, its context menu, or Write a
+reply in the panel Choose) adds a new empty card under the answer, in
+the column of the answers, with an edge from the answer and the tag
+`reply`, and opens its editor. Write the follow-up, then `C-c C-c`
+(Save in the header line): the editor saves and closes, and the Send
+dialog opens with the agent of the answer. `RET` sends the reply in
+the conversation of the answer, also when the agent has moved to
+another session. `Esc` keeps the reply on the board, not sent: `a`
+sends it later. The dialog does not open when the reply stays empty,
+after Cancel (`C-c C-k`), or when the reply has an answer or a run.
 
 ![A reply continues the conversation of its answer](docs/agent-reply.png)
 

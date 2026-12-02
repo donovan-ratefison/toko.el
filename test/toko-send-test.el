@@ -257,8 +257,9 @@
                              (list :available t :cards 3 :chars (length chain)
                                    :tokens (round (length chain) 4.0)
                                    :preview "## Question\n\nRefactor the parser\n\nSplit it.\n")))
+              ;; The last agent is slow, but a reply goes to the agent of its answer.
               (should (equal (plist-get options :defaults)
-                             '(:agent "slow" :model nil :context card :clear nil :when nil))))
+                             '(:agent "fake" :model nil :context card :clear nil :when nil))))
             ;; A card without a thread: no exchange and no chain.
             (let* ((plain (toko-place-card (toko-card-create :title "Alone" :body "Text.")))
                    (contexts (plist-get (toko-agent-send-options (rary-node plain)) :contexts)))

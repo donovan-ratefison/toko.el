@@ -1871,11 +1871,55 @@ The editor gets the major mode of the new format; its text does not change."
       (org-mode))
     (set-buffer-modified-p modified)))
 
+(declare-function toko-agent-runs "toko-agent" ())
+
+(defvar-local toko--send-on-close nil
+  "Non-nil in the editor of a new reply card (see `toko-agent-reply').
+A save and close of the editor shows the Send dialog of the card.")
+(put 'toko--send-on-close 'permanent-local t)
+
+(defun toko--send-dialog-on (board id)
+  "Select the card node ID of BOARD and show its Send dialog."
+  (with-current-buffer board
+    (rary-select (list id))
+    (toko-send-dialog (rary-node id))))
+
+(defun toko-edit-send ()
+  "In the editor of a card, save the card, close the editor and show Send.
+The Send dialog of the card opens on its board."
+  (interactive)
+  (let ((id (rary-node-id (or (toko--editor-node) (user-error "Not the editor of a card"))))
+        (board rary-text--edit-board))
+    ;; The close must not show the dialog a second time.
+    (setq toko--send-on-close nil)
+    (rary-text-edit-finish)
+    (toko--send-dialog-on board id)))
+
+(defun toko--editor-closed (_base)
+  "Show the Send dialog of a new reply card after a save and close of its editor.
+This is in `rary-text-edit-closed-functions'.  The editor must have
+`toko--send-on-close'.  No dialog shows after a cancel (the editor text
+is not the card text), for an empty card (the title `toko--new-title'
+and no text), or for a card that has an answer or a run."
+  (when-let* ((toko--send-on-close)
+              (node (toko--editor-node))
+              (text (buffer-substring-no-properties (point-min) (point-max)))
+              ((equal text (or (rary-node-text node) "")))
+              ((not (and (string-blank-p text) (equal (rary-node-title node) toko--new-title))))
+              (card (toko--node-card node))
+              ((not (toko-thread-children card)))
+              ((not (cl-find card (toko-agent-runs) :key (lambda (r) (plist-get r :card)) :test #'equal))))
+    (toko--send-dialog-on rary-text--edit-board (rary-node-id node))))
+
+(add-hook 'rary-text-edit-closed-functions #'toko--editor-closed)
+
 (defvar-keymap toko-card-edit-mode-map
-  "C-c C-x F" #'toko-edit-toggle-format)
+  "C-c C-x F" #'toko-edit-toggle-format
+  ;; C-c C-s is `org-schedule' and a prefix of Markdown mode.
+  "C-c C-x S" #'toko-edit-send)
 
 (define-minor-mode toko-card-edit-mode
-  "Minor mode of the editor of a card of toko: the key of the format.
+  "Minor mode of the editor of a card of toko: the keys of the format and Send.
 \\{toko-card-edit-mode-map}"
   :lighter nil)
 
@@ -1883,8 +1927,9 @@ The editor gets the major mode of the new format; its text does not change."
 (put 'toko-card-edit-mode 'permanent-local t)
 
 (defun toko--editor-header ()
-  "Add the format of the card to the header line of its editor.
-The format is a button: a click gives the card its other format."
+  "Add the format of the card and a Send button to the header line of its editor.
+A click on the format gives the card its other format.  Send runs
+`toko-edit-send'."
   (when (toko--editor-node)
     (toko-card-edit-mode 1)
     ;; A major mode change empties the remaps: give them again.
@@ -1898,11 +1943,15 @@ The format is a button: a click gives the card its other format."
                                        (toko--format-name (rary-node-format node))
                                        #'toko-edit-toggle-format
                                        "The format of the card: click for the other one (C-c C-x F)")
+                                  "  "
+                                  (toko-capture--button
+                                   "Send" #'toko-edit-send
+                                   "Save the card, close the editor and show the Send dialog (C-c C-x S)")
                                   "  ")))
                 header-line-format))))
 
 (defun toko--editor-opened (_editor _id)
-  "Add the format of the card to the header line of the current editor.
+  "Add the format of the card and Send to the header line of the current editor.
 This is in `rary-text-edit-functions': it runs in a new editor and
 after each major mode change in it, which sets the header line of rary
 again."

@@ -121,6 +121,10 @@ You click one choice. toko writes the reply card and sends it for you.
 You can also use Choose in the context menu of the card, or the
 buttons under the last answer in the thread view (`v`).
 
+Write a reply (`r`) in the panel opens the editor of an empty reply
+card. Write your answer and press `C-c C-c`: the Send dialog opens
+with the agent of the answer. `RET` sends the reply.
+
 **What it does not do.**
 
 - toko tells only claude and pi how to write the list. Another agent
