@@ -697,8 +697,8 @@ Return their nodes."
                  (from (with-current-buffer buf (toko--node-card (rary-node q)))))
       (with-current-buffer buf
         (rary-add-edge q (car (toko-stack-test--cards '(("Answer" 500 37))))))
-      (let* ((plans (list (toko-api "card-add" from "Step 1" "Body one." "")
-                          (toko-api "card-add" from "Step 2" "" "")))
+      (let* ((plans (list (toko-api "card-add" from from "Step 1" "Body one." "")
+                          (toko-api "card-add" from from "Step 2" "" "")))
              (place (lambda () (mapcar (lambda (c) (let ((n (toko--card-node c)))
                                                      (list (rary-node-x n) (rary-node-y n))))
                                        plans))))
