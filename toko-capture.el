@@ -32,7 +32,6 @@
 (declare-function org-capture-put "org-capture" (&rest elements))
 (declare-function org-mode "org" ())
 (defvar org-todo-keywords-1)
-(defvar org-note-abort)
 (defvar org-capture-bookmark)
 
 (defgroup toko-capture nil
@@ -191,19 +190,16 @@ argument are as in `toko-capture'."
   "In the capture buffer: (BOARD AGENT) of `toko-capture'.")
 
 (defun toko-capture--click-map (command)
-  "Return a keymap that runs COMMAND on a click in the header line.
-It binds mouse-2 too: in a buffer that binds `follow-link' (a tabulated
-list), a mouse-1 click on text with a `mouse-face' becomes mouse-2.
-It binds the same clicks in the mode line."
+  "Return a keymap that runs COMMAND on a click in the header or mode line.
+It binds mouse-2 too: with `follow-link', a mouse-1 click becomes mouse-2."
   (let ((map (make-sparse-keymap))
         (run (lambda (event)
                (interactive "e")
                (select-window (posn-window (event-start event)))
                (call-interactively command))))
-    (keymap-set map "<header-line> <mouse-1>" run)
-    (keymap-set map "<header-line> <mouse-2>" run)
-    (keymap-set map "<mode-line> <mouse-1>" run)
-    (keymap-set map "<mode-line> <mouse-2>" run)
+    (dolist (key '("<header-line> <mouse-1>" "<header-line> <mouse-2>"
+                   "<mode-line> <mouse-1>" "<mode-line> <mouse-2>"))
+      (keymap-set map key run))
     map))
 
 (defun toko-capture--button (label command help)

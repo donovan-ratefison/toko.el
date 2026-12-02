@@ -44,21 +44,9 @@
 (declare-function toko-import "toko-import" (file))
 (declare-function toko-stack-members "toko-stack" (id))
 
-(defconst toko-ui--send-icon (expand-file-name "send.svg" toko--icons) "Icon of the Send dialog.")
-(defconst toko-ui--help-icon (expand-file-name "help.svg" toko--icons) "Icon of the help.")
-(defconst toko-ui--plus-icon (expand-file-name "plus.svg" toko--icons) "Icon of a New row.")
-(defconst toko-ui--board-icon (expand-file-name "icons/board.svg" (toko-rary-directory))
-  "Icon of a board.")
-
-(defun toko-ui--key (command fallback)
-  "Return the key of COMMAND as a string, else FALLBACK."
-  (if-let* ((key (where-is-internal command nil t)))
-      (key-description key)
-    fallback))
-
 (defun toko-ui--capture-key ()
-  "Return the key of `toko-capture', else \"M-x toko-capture\"."
-  (toko-ui--key #'toko-capture "M-x toko-capture"))
+  "Return the global key of `toko-capture', else \"M-x toko-capture\"."
+  (if-let* ((key (where-is-internal #'toko-capture nil t))) (key-description key) "M-x toko-capture"))
 
 ;;; The Send dialog
 
@@ -166,9 +154,8 @@ Signal a `user-error' when the custom model is not a valid name."
 
 (defun toko-ui--parse-time (text)
   "Return the float time of TEXT, an Org date with a time.
-For example \"+1h\", \"18:00\", \"fri 9:00\" or \"tomorrow 9:00\"
-\(\"tomorrow\" is \"+1d\").  Signal a `user-error' when TEXT is empty,
-when Org cannot read it, or when the time is past."
+For example \"+1h\", \"18:00\", \"fri 9:00\" or \"tomorrow 9:00\".  Signal a
+`user-error' when TEXT is empty, unknown to Org, or past."
   (require 'org)
   (let* ((now (decode-time))
          (read (lambda (s) (ignore-errors (float-time (encode-time (org-read-date-analyze s now now))))))
@@ -228,20 +215,14 @@ A name for `toko--icon'.  A preset with no icon here shows its label only.")
   (when-let* ((name (cdr (assoc label toko-ui--preset-icons))))
     (toko--icon name)))
 
+(defconst toko-ui--contexts
+  '((card . "This card") (exchange . "Last exchange") (chain . "Whole chain"))
+  "The contexts of a send and their labels.")
+
 (defun toko-ui--send-spec ()
   "Return the panel spec of the Send dialog of `toko-ui--send'.
-By default the dialog is short: the agent, the model and Send, with
-the context in the footer.  With `toko-ui--send-more' it also has the
-sections Options (the presets, the extra arguments, the time) and
-Context (the context, its preview and the command line).  The hidden
-items keep their values: see `toko-ui--send-values'.  The long dialog
-has two columns, the agent at the left, the options and the context at
-the right, and it fits in a 1080p frame with all its rows open: the
-fields Custom model and Send at have no label (the chip above them
-names them), the field Extra arguments has its name in its
-placeholder, the time of a later send shows in the footer, and the
-preview has 2 lines.  A red dot marks a dangerous preset, an icon the
-other presets of `toko-ui--preset-icons' and each context."
+The short dialog has the agent, the model and Send.  The long one
+\(`toko-ui--send-more') has two columns and fits in a 1080p frame."
   (let* ((opts (plist-get toko-ui--send :options))
          (values (plist-get toko-ui--send :values))
          (card (plist-get (plist-get opts :card) :id))
@@ -268,15 +249,14 @@ other presets of `toko-ui--preset-icons' and each context."
                 (format "Send %d cards" (length cards))
               (format "Send \"%s\"" (truncate-string-to-width
                                       (plist-get (plist-get opts :card) :title) 48 nil nil "...")))
-     :icon toko-ui--send-icon
+     :icon (toko--icon "send")
      :width 600
      ;; The long dialog: the agent at the left, the options and the context at the right.
      :columns (and more '(460 440))
      :footer (cond (time (concat "Sends " (toko-ui--date time)))
                    (more nil)
                    ((not cards)
-                    (format "%s · %s" (alist-get context '((card . "This card") (exchange . "Last exchange")
-                                                            (chain . "Whole chain")))
+                    (format "%s · %s" (alist-get context toko-ui--contexts)
                             (toko-ui--tokens (plist-get size :tokens))))
                    (each (format "One send per card · %s" (toko-ui--tokens (plist-get size :tokens))))
                    (t (format "%d cards in one prompt · %s" (length cards)
@@ -287,7 +267,7 @@ other presets of `toko-ui--preset-icons' and each context."
                  :rows ,(append (mapcar (lambda (a) (toko-ui--agent-row a clear card))
                                         (plist-get opts :agents))
                                 (list (list :value 'custom :title "Add an agent..."
-                                            :icon toko-ui--plus-icon))))
+                                            :icon (toko--icon "plus")))))
                 ;; The model of the agent, under it: one section label less.
                 (:type chips :key model :value ,model
                  :options ,(append '((:value default :label "Default model"))
@@ -347,8 +327,7 @@ other presets of `toko-ui--preset-icons' and each context."
        ;; One per card has no preview (each card has its own prompt).
        (:column 2
         :label ,(cond ((not cards)
-                       (format "Context · %d %s · %s"
-                               (plist-get c :cards) (if (= (plist-get c :cards) 1) "card" "cards")
+                       (format "Context · %s · %s" (toko--count (plist-get c :cards) "card")
                                (toko-ui--tokens (plist-get size :tokens))))
                       (each (format "Cards · %d sends · %s" (length cards)
                                     (toko-ui--tokens (plist-get size :tokens))))
@@ -360,9 +339,7 @@ other presets of `toko-ui--preset-icons' and each context."
                                     (:value each :label "One per card")))))
                 ,@(and (or (not cards) each)
                        `((:type chips :key context :value ,context
-                          :options ,(cl-loop for (key . label) in '((card . "This card")
-                                                                    (exchange . "Last exchange")
-                                                                    (chain . "Whole chain"))
+                          :options ,(cl-loop for (key . label) in toko-ui--contexts
                                              collect (list :value key :label label
                                                            :icon (toko--icon (format "context-%s" key))
                                                            :disabled (not (plist-get (alist-get key (plist-get opts :contexts))
@@ -391,9 +368,8 @@ other presets of `toko-ui--preset-icons' and each context."
 
 (defun toko-ui--histories (agent)
   "Keep the history of the field Extra arguments, then load the one of AGENT.
-The history goes to `toko-ui--extra-histories' under the agent of
-:history in `toko-ui--send'.  AGENT nil loads nothing.  The field
-Custom model gets the custom models of AGENT as its history."
+AGENT nil loads nothing.  The field Custom model gets the custom models
+of AGENT as its history."
   (when-let* ((old (plist-get toko-ui--send :history)))
     (setf (alist-get old toko-ui--extra-histories nil nil #'equal) toko-ui--extra-history))
   (setf (plist-get toko-ui--send :history) agent)
@@ -403,9 +379,8 @@ Custom model gets the custom models of AGENT as its history."
 
 (defun toko-ui--agent-choices (agent)
   "Set the choices of the dialog to the last choices of AGENT.
-The choices are the model, the options and the context.  A model that
-the agent does not have becomes Default.  A context that the card does
-not have becomes This card."
+A model that the agent does not have becomes Default, a context that
+the card does not have becomes This card."
   (toko-ui--histories agent)
   (let* ((last (toko-setting (concat "send:" agent)))
          (values (plist-get toko-ui--send :values))
@@ -475,9 +450,7 @@ A list has 2 or more nodes, in reading order.  A node that went is nil."
 
 (defun toko-ui--send-go (values)
   "Send the card or the cards of the dialog with VALUES.
-With several cards, Together is one send and One per card one send per
-card, in reading order, through the queue of the agent.  A bad field
-shows the dialog again with the focus on it."
+A bad field shows the dialog again with the focus on it."
   (let ((node (toko-ui--send-target))
         (agent (alist-get 'agent values))
         (field 'custom-model))
@@ -592,7 +565,7 @@ Signal a `user-error' when DIR does not exist."
          (models (alist-get 'models v ""))
          (dir (alist-get 'directory v "")))
     (list :title "Add an agent"
-          :icon toko-ui--plus-icon
+          :icon (toko--icon "plus")
           ;; The kind and the name at the left, the models and the directory at the right.
           :columns '(340 340)
           :sections
@@ -672,7 +645,7 @@ selected there.  A bad value shows the panel again."
   (list :title "Welcome to toko.el"
         :subtitle (concat "Cards of Org or Markdown text, with tags, on boards. "
                           "Send a card to an agent: its answer comes back as a linked card.")
-        :icon toko-ui--help-icon
+        :icon (toko--icon "help")
         ;; Two columns of keys: the panel is wide and low.
         :columns '(360 420)
         :sections
@@ -750,10 +723,6 @@ The cards of the list ARCHIVED do not count."
                                    (list (or (toko--node-card n) (rary-node-id n)))))))
            archived :test #'equal)))
 
-(defun toko-ui--count-text (n)
-  "Return \"1 card\" or \"N cards\"."
-  (format "%d %s" n (if (= n 1) "card" "cards")))
-
 (defvar-local toko-ui--all-archived nil
   "Non-nil when the empty hint of this board says that all cards are archived.")
 
@@ -764,12 +733,13 @@ and the empty hint show the archived cards too."
   (let* ((archived (toko-archived-cards))
          (n (length archived)))
     (rary-set-board-title (toko-board-name toko--board)
-                          (toko-ui--count-text (toko-ui--card-count archived))
-                          toko-ui--board-icon)
+                          (toko--count (toko-ui--card-count archived) "card")
+                          (toko--icon "board"))
     (rary-update-toolbar-button
      'toko-archived :state (if toko--show-archived 'on 'normal)
-     :tip (format "%s %s (H)" (if toko--show-archived "Hide" "Show")
-                  (if (zerop n) "archived cards" (format "%d archived %s" n (if (= n 1) "card" "cards")))))
+     :tip (toko--tip (format "%s %s" (if toko--show-archived "Hide" "Show")
+                             (if (zerop n) "archived cards" (toko--count n "archived card")))
+                     'toko-toggle-archived))
     (unless (eq toko-ui--all-archived (> n 0))
       (setq toko-ui--all-archived (> n 0))
       (toko-ui--empty-hint))))
@@ -780,11 +750,12 @@ When the board has archived cards, the hint says it, with the key H."
   (if toko-ui--all-archived
       (rary-set-empty-hint "All cards are archived"
                            "The archived cards keep their place on this board."
-                           (list '("H" . "Show archived cards") '("n" . "New card")))
+                           (list (cons (toko--key 'toko-toggle-archived) "Show archived cards")
+                                 (cons (toko--key 'rary-new-node) "New card")))
     (rary-set-empty-hint "This board is empty"
                          "Add a card, capture text from any buffer, or import your Toko library."
-                         (list '("n" . "New card") (cons (toko-ui--capture-key) "Capture")
-                               '("?" . "Help")))))
+                         (list (cons (toko--key 'rary-new-node) "New card") (cons (toko-ui--capture-key) "Capture")
+                               (cons (toko--key 'toko-help) "Help")))))
 
 (defun toko-ui--changed (op type _id)
   "Show the new card count after a node add or delete (OP and TYPE).
@@ -795,20 +766,13 @@ This is in `rary-change-functions' of a board."
 (defun toko-ui--look-theme (dark font)
   "Return the rary theme of the Toko look, DARK or light, with FONT."
   (let ((c (alist-get (if dark 'dark 'light) toko-look-colors)))
-    (vector (plist-get c :paper) (plist-get c :surface) (plist-get c :border)
-            (plist-get c :ink) (plist-get c :text) (plist-get c :edge)
-            (plist-get c :accent) font)))
+    (vconcat (mapcar (lambda (k) (plist-get c k)) '(:paper :surface :border :ink :text :edge :accent))
+             (list font))))
 
 (defun toko-ui--theme ()
   "Return the rary theme of a board: its `rary-theme-function'.
-It is the Toko look (`toko-look-colors'), light or dark as
-`toko-dark-p'.  The font comes from `rary-theme'.  A board with
-`toko--emacs-colors' gets `rary-theme' when the Emacs theme has the
-light or dark state of toko, else the Toko look.  `rary-theme' gets a
-blue accent: rary takes the accent (the selection, the primary button
-of a panel) from the face `region', and some themes, for example
-modus-operandi, give it a gray.  Then a primary button looks disabled,
-so a gray accent becomes the blue of the Toko app."
+It is the Toko look, light or dark as `toko-dark-p'.  With
+`toko--emacs-colors', it is `rary-theme' when that has the same state."
   (let ((base (rary-theme))
         (dark (toko-dark-p)))
     (if (not (and toko--emacs-colors (eq (not dark) (not (rary-dark-p base)))))
@@ -816,6 +780,8 @@ so a gray accent becomes the blue of the Toko app."
       (cl-flet ((rgb (c) (mapcar (lambda (sh) (/ (logand (ash c (- sh)) 255) 255.0)) '(16 8 0))))
         (let* ((theme (copy-sequence base))
                (sel (rgb (aref theme 6))))
+          ;; rary takes the accent from the face `region': a gray one
+          ;; (modus-operandi) makes a primary button look disabled.
           (when (< (- (apply #'max sel) (apply #'min sel)) 0.12)
             (aset theme 6 (if (color-dark-p (rgb (aref theme 0))) #x60a5fa #x2563eb)))
           theme)))))
@@ -837,22 +803,16 @@ so a gray accent becomes the blue of the Toko app."
   "In a board buffer, the text of the search field of the boards panel.")
 
 (defun toko-ui--boards-spec ()
-  "Return the panel spec of the boards.
-The rows are the boards whose name contains `toko-ui--boards-search',
-without case.  The selected row is the board of this buffer, or the
-first match while the search has a text."
+  "Return the panel spec of the boards whose name has `toko-ui--boards-search'.
+The selected row is the board of this buffer, or the first match."
   (let* ((search (downcase toko-ui--boards-search))
-         (rows (cl-loop for (id name count)
-                        in (toko--select "SELECT b.id, b.name, count(c.id) FROM boards b
-                                            LEFT JOIN placements p ON p.board = b.id
-                                            LEFT JOIN cards c ON c.id = p.card AND c.archived = 0
-                                          GROUP BY b.id ORDER BY b.opened DESC, b.id")
+         (rows (cl-loop for (id name count) in (toko--board-counts)
                         when (string-search search (downcase name))
-                        collect (list :value id :title name :icon toko-ui--board-icon
-                                      :detail (toko-ui--count-text count)
+                        collect (list :value id :title name :icon (toko--icon "board")
+                                      :detail (toko--count count "card")
                                       :badge (and (eql id toko--board) "Open")))))
     (list :title "Boards"
-          :icon toko-ui--board-icon
+          :icon (toko--icon "board")
           :width 440
           :focus 'search
           :sections
@@ -863,7 +823,7 @@ first match while the search has a text."
                                     (rows (plist-get (car rows) :value))
                                     (t 'custom))
                       :rows ,(append rows (list (list :value 'custom :title "New board..."
-                                                      :icon toko-ui--plus-icon)))))))
+                                                      :icon (toko--icon "plus"))))))))
           :buttons '((:key look :label "Look...")
                      (:key rename :label "Rename...")
                      (:key open :label "Open" :hint "RET" :primary t)))))
@@ -904,7 +864,7 @@ show the panel of a board name."
   "Return the panel spec of the name NAME of BOARD.
 BOARD nil is a new board."
   (list :title (if board "Rename board" "New board")
-        :icon (if board toko-ui--board-icon toko-ui--plus-icon)
+        :icon (if board (toko--icon "board") (toko--icon "plus"))
         :width 400
         :sections `((:items ((:type field :key name :label "Name" :value ,name :submit t
                               :error ,(toko-ui--name-error name board)))))
@@ -913,11 +873,8 @@ BOARD nil is a new board."
 
 (defun toko-ui--name-panel (board &optional name again)
   "Show the panel of the name of BOARD, or of a new board when BOARD is nil.
-NAME is the text of the field, by default the name of BOARD.  The edit
-of the name starts at once, except with AGAIN non-nil: the panel shows
-again after a refused name.  Create makes the board and shows it;
-Rename renames BOARD.  A name that is empty or that another board has
-does nothing.  Cancel shows the boards panel again."
+NAME is the text of the field.  Its edit starts at once, except with
+AGAIN non-nil (after a refused name).  Cancel shows the boards panel."
   (let ((name (or name (if board (toko-board-name board) ""))))
     (rary-show-panel
      (toko-ui--name-spec board name)
@@ -938,9 +895,6 @@ does nothing.  Cancel shows the boards panel again."
       (rary-panel-edit 'name))))
 
 ;;; Board look
-
-(defconst toko-ui--palette-icon (expand-file-name "palette.svg" toko--icons)
-  "Icon of the board look.")
 
 (defvar-local toko-ui--look nil
   "In a board buffer, the look of the board when the look panel opened.
@@ -977,12 +931,8 @@ LOOK are the keys :theme, :background and :pattern of the tile (see
 
 (defun toko-ui--look-spec (&optional values)
   "Return the panel spec of the board look, with the look of the board.
-VALUES are the values of the panel that shows, or nil: then the color
-choice and the field Custom color come from the board.  Each choice is
-a tile that shows its look: a small card on a piece of board in that
-appearance, background color or pattern.  The first column has a
-preview of a new card on the board, in the format of new cards, and
-the format choice with the markup of that format."
+VALUES are the values of the panel that shows, or nil.  Each choice is
+a tile that shows its look."
   (let* ((color (plist-get (rary-background) :color))
          (tint (car (cl-find-if (lambda (e) (memql color (cdr e))) rary-background-colors)))
          (choice (or (alist-get 'color values) (cond ((null color) 'default) (tint) (t 'custom))))
@@ -990,7 +940,7 @@ the format choice with the markup of that format."
          (theme (lambda (emacs) (let ((toko--emacs-colors emacs)) (toko-ui--theme))))
          (font (aref (rary-theme) 7)))
     (list :title "Board look"
-          :icon toko-ui--palette-icon
+          :icon (toko--icon "palette")
           :columns '(280 600)
           :sections
           `((:label "Preview" :column 1
@@ -1004,12 +954,11 @@ the format choice with the markup of that format."
                       :text ,(alist-get toko-default-format toko-ui--format-samples))))
             (:label "Appearance of Toko" :column 2
              :items ((:type chips :key appearance :value ,toko-appearance
-                      :options ((:value auto :label "Auto"
-                                 :node ,(toko-ui--look-tile :theme (toko-ui--look-theme (toko-look-dark-p) font)))
-                                (:value light :label "Light"
-                                 :node ,(toko-ui--look-tile :theme (toko-ui--look-theme nil font)))
-                                (:value dark :label "Dark"
-                                 :node ,(toko-ui--look-tile :theme (toko-ui--look-theme t font)))))))
+                      :options ,(cl-loop for (value label dark) in `((auto "Auto" ,(toko-look-dark-p))
+                                                                     (light "Light" nil) (dark "Dark" t))
+                                         collect (list :value value :label label
+                                                       :node (toko-ui--look-tile
+                                                              :theme (toko-ui--look-theme dark font)))))))
             (:label "Colors" :column 2
              :items ((:type chips :key colors :value ,(if toko--emacs-colors 'emacs 'toko)
                       :options ((:value toko :label "Toko" :node ,(toko-ui--look-tile :theme (funcall theme nil)))

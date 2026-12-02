@@ -112,6 +112,10 @@ agent program runs: `toko-agents' has one agent and the table none."
     (let ((row (toko-palette-test--row '(agent . "fake"))))
       (should-not (plist-get row :disabled))
       (should (equal (plist-get row :badge) "1 card")))
+    ;; An archived card does not count, as in the title of the board.
+    (toko-card-update placed :archived t)
+    (rary-panel--set 'query "main")
+    (should (equal (plist-get (toko-palette-test--row (cons 'board toko--board)) :badge) "0 cards · Open"))
     (rary-hide-panel)))
 
 (ert-deftest toko-palette-test-run ()
