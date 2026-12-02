@@ -200,8 +200,8 @@ Then `M-x toko`.
    or scroll bars, the title "toko.el" and 85 percent of the screen.
    The first run shows the welcome panel. `make demo` opens a demo
    database in a temporary directory in place of your data.
-2. `n` (or a double click on the background) adds a card. `RET` opens
-   its editor. `C-c C-c` saves the card.
+2. `n` (or a double click on the background) adds a card and opens its
+   editor. `C-c C-c` saves the card.
 3. In any buffer, select a region and press `C-c n` (`make run` binds
    it, see [Capture](#capture)): the region becomes a card on the board
    Inbox.
@@ -276,9 +276,16 @@ to the new font once, at its first open. A card that had the height of
 its text gets the height of its text in the new font. A card that you
 resized keeps its height. This fit is not an undo step.
 
-- `n` (or a double click on the background) adds a new card.
+- `n` (or a double click on the background) adds a new card and opens
+  its editor at once, at the last place that you chose: floating,
+  at the right side or at the bottom. A floating editor opens next to
+  the card when there is room, so that the card stays in view. Cards
+  that toko adds (answers, import, capture, plan) open no editor.
 - `RET` opens the editor of the card. A save of the editor saves the
   card and keeps the old text in the history.
+- `C-c C-d` in an editor (or its Move button) moves it to its next
+  place. toko keeps this place in the database, and the editors of the
+  next sessions open there.
 - The same card can be on several boards. An edit shows on all boards.
 - A paste or a duplicate on the same board makes a copy of the card. A
   paste on another board puts the same card there.

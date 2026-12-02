@@ -235,6 +235,12 @@ Add a new step at the end; never change an old one.")
               toko--db-file file)
         (when-let* ((format (toko-setting "default-format")))
           (setq toko-default-format (intern format)))
+        ;; The place of the editors that the user chose last, else the
+        ;; default of rary.
+        (let ((place (toko-setting "edit-place")))
+          (setq rary-text--edit-place
+                (and (member place '("child-frame" "side-window" "bottom-window" "window"))
+                     (intern place))))
         (let ((appearance (intern (or (toko-setting "appearance") "auto"))))
           (if (eq appearance toko-appearance)
               (toko--look-faces)
@@ -994,13 +1000,34 @@ BOARD is the board of the buffer.  Its stacks show collapsed."
       (`(,x ,y ,zoom) (rary-set-view x y zoom))))
   (toko-stack--show-all))
 
+(defvar toko--new-card nil
+  "(BOARD . ID) of the card that the current command added, or nil.")
+
 (defun toko--new-node (x y)
   "Add a new card node centered on world X, Y and return its ID.
-This is `rary-new-node-function' on a board of toko."
+This is `rary-new-node-function' on a board of toko.  In a command of
+the user (`n', a double click on the board), the editor of the card
+opens after the command."
   (let* ((id (rary-add-node :title toko--new-title :format toko-default-format))
          (n (rary-node id)))
     (rary-move-node id (- x (/ (rary-node-w n) 2.0)) (- y (/ (rary-node-h n) 2.0)))
+    ;; After the command: `rary-new-node' selects the node, and some
+    ;; commands move it after this function.
+    (when this-command
+      (setq toko--new-card (cons (current-buffer) id))
+      (add-hook 'post-command-hook #'toko--edit-new-card))
     id))
+
+(defun toko--edit-new-card ()
+  "Open the editor of the card that the last command added.
+This is in `post-command-hook' for one command."
+  (remove-hook 'post-command-hook #'toko--edit-new-card)
+  (pcase-let ((`(,board . ,id) toko--new-card))
+    (setq toko--new-card nil)
+    (when (buffer-live-p board)
+      (with-current-buffer board
+        (when (rary-node id)
+          (rary-text-edit id))))))
 
 (defun toko--changed (_op type id)
   "Mark the node or the edge ID dirty.  This is in `rary-change-functions'.
@@ -1902,6 +1929,15 @@ again."
   (toko--editor-header))
 
 (add-hook 'rary-text-edit-functions #'toko--editor-opened)
+
+(defun toko--edit-place-changed (place)
+  "Save PLACE, the place of the editors that the user chose.
+This is in `rary-text-edit-place-functions'.  The next session of toko
+opens the editors there."
+  (when toko--db
+    (toko-set-setting "edit-place" (symbol-name place))))
+
+(add-hook 'rary-text-edit-place-functions #'toko--edit-place-changed)
 
 ;;; Action bar
 

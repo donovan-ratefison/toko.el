@@ -29,6 +29,12 @@ Kill the board buffers and delete the directory at the end."
           (toko--db-file nil)
           (toko-default-format toko-default-format)
           (toko-appearance toko-appearance)
+          ;; The database sets the place of the editors.
+          (rary-text--edit-place nil)
+          ;; Out of a command: `ert-simulate-keys' of an earlier test
+          ;; leaves `exit-minibuffer', and a new card of a command
+          ;; opens its editor.
+          (this-command nil)
           ;; No Emacs server for the runs of the tests: see toko-api-test.el.
           (toko-agent-board-access nil))
      (unwind-protect

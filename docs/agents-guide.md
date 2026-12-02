@@ -27,8 +27,8 @@ In toko, a note is a **card**, and a helper is an **agent** (claude,
 pi or another program). The string is an arrow with the name of the
 agent. This guide says "card" and "agent" from here.
 
-To add a card: press `n`, then `RET` to open its editor. Write the
-text, then press `C-c C-c` to save it.
+To add a card: press `n`. Its editor opens. Write the text, then
+press `C-c C-c` to save it.
 
 To give a card to an agent: select the card, press `a`, then press
 `RET` in the Send dialog. The answer card comes next to your card.
