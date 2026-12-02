@@ -466,13 +466,13 @@ menu of the background, or "Tidy the board" in the command palette.
 With two or more selected nodes, only these nodes move. Else all the
 nodes move.
 
-1. Each conversation is a block. Its first card (no arrow from
+1. Each conversation is a block, in the layout of Tidy chain (see
+   [Tidy a chain](#tidy-a-chain)). Its first card (no arrow from
    another card comes to it) is at the left. The answers and the
-   replies make a column at its right, as with Tidy chain (see
-   [Tidy a chain](#tidy-a-chain)).
+   replies make a column at its right.
 2. The plan cards of an agent (the arrows with the label "plan") make
    a column under their card. The answer of each plan card is at its
-   right.
+   right. A dashed arrow does not put a card in a block.
 3. A group is one block: its cards keep their places in the group. A
    collapsed stack is one block, and a card alone is one block. A card
    of a group stays when its group is not in the selection.
@@ -1606,7 +1606,18 @@ Tidy chain puts a whole chain in this layout: `y` on a card, or Tidy
 chain in the context menu of a card with an arrow to another card.
 The chain is the cards that arrows reach from the card (the same
 chain as Collapse chain). Its first card stays in place. The other
-cards glide to the column in chain order. The change is one undo step
+cards glide to their places:
+
+- The cards that arrows reach from a card make a column at its right,
+  the oldest card first.
+- The plan cards (the arrows with the label "plan") make a column
+  under the first card, the oldest first. The answers of each plan
+  card make a column at its right.
+- The places are on a grid of 20 units from the first card.
+- A group frame is not in the way: a chain in a group stays in it.
+
+Tidy board, Expand on a stack and the place of a new plan card use the
+same layout. The change is one undo step
 (`C-/`). A key during the glide puts the cards at their end places
 first: an undo then reverts the whole glide. A stack stays collapsed: Tidy chain does not move its cards.
 To put the whole board in order, see [Tidy the board](#tidy-the-board).
@@ -2067,21 +2078,19 @@ layout of the answers (see [Tidy a chain](#tidy-a-chain)).
 Each stack keeps its choice. A stack stays collapsed until you expand
 it: a restart, a send, an answer, a reply in the thread buffer, an
 import and `H` do not expand it. An answer or a reply that joins a
-collapsed stack gets its place in the expanded chain: under the card
-before it, in the column of the answers. It does not keep the place
-near the stack node where it came.
+collapsed stack gets its place in the layout at the next expand.
 
 ### On the stack
 
 | Action | Result |
 |---|---|
-| Double click, `RET`, Expand | Expand: each card goes back to its place, with its edges. When a card took that place after the collapse, the card goes to the nearest free place, and the board keeps that place. The cards do not cover each other. Then, when a card of the chain is not at its place in the layout of Tidy chain (more than 4 units away), the cards glide to that layout: the first card at its place, the other cards in a column at its right, in chain order. A chain in that layout does not move. When the view does not show the cards, it moves to them. The tidy is a second undo step: the first undo (`C-/`) puts the cards back to their places before the tidy, and the stack stays expanded (keep this to keep your layout); the second undo collapses the stack again. Without a tidy, one undo collapses the stack. Redo expands the stack, then tidies it again. |
+| Double click, `RET`, Expand | Expand: the cards show again with their edges, in the layout of Tidy chain (see [Tidy a chain](#tidy-a-chain)). The first card stays at its place with Show: First, else it goes to the place of the stack. A node in the way pushes a card down. A chain in the layout after Tidy chain or Tidy board does not move. When the view does not show the cards, it moves to them. Expand is one undo step: undo (`C-/`) collapses the stack again. |
 | Second click on the selected stack, List button | The list of the cards in a panel next to the stack, in chain order: title, then number, "You" or the agent and time, and "Shown" on the shown card. |
 | Drag, `S-<arrow>` | The shown card moves with the stack. |
 | Context menu > Show | Last, First or None. |
 | Context menu > Open thread | The thread of the last card (see [Threads](#threads)). |
 | Context menu > Archive all (N cards)..., `DEL` | The menu item asks first. Archives all cards of the stack and removes the stack, as `DEL` on cards does (see [Archive](#archive)). One undo step brings all back. |
-| Context menu > Delete, Delete button | Removes the stack and shows the cards again. No card is deleted. |
+| Context menu > Delete, Delete button | Removes the stack and shows the cards again, in the layout of Expand. No card is deleted. |
 
 In the list, a click on a row (or the arrow keys, then `RET` or Open)
 opens the card in an editor: the stack stays collapsed. `C-c C-c` (or
@@ -2315,9 +2324,9 @@ A second import of the same file makes no duplicates:
   Show choice (`last`, `first` or `none`) and its place. The table
   `stack_members` has its cards and their positions in the chain. A
   hidden card keeps its placement, with `{"stack": ID}` in the
-  placement data. The shown card of Show: Last keeps its own place as
-  `stack-home` in its placement data, for the expand. A trigger takes a
-  card out of its stack when it leaves the board.
+  placement data. A `stack-home` key of an old version goes away when
+  toko saves the placement. A trigger takes a card out of its stack
+  when it leaves the board.
 - The table `changes` has one row per answer whose send changed files:
   the top folder of the git work tree, the git trees before and after
   the send, and the number of the changed files.

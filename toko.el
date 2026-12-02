@@ -924,9 +924,10 @@ faded and has the badge \"Archived\" in place of the mark of its tags."
                        unless (memq k '(:presence :mark :icon :label :halo)) nconc (list k v))))))
 
 (defun toko--data-json (data)
-  "Return the node or edge DATA as JSON without the keys of toko, or nil."
+  "Return the node or edge DATA as JSON without the keys of toko, or nil.
+The key :stack-home of an old version goes away too."
   (let ((plist (cl-loop for (k v) on data by #'cddr
-                        unless (or (memq k '(:card :tags :archived :stack-src :stack-dst)) (null v))
+                        unless (or (memq k '(:card :tags :archived :stack-src :stack-dst :stack-home)) (null v))
                         nconc (list k v))))
     (and plist (condition-case nil (json-serialize plist) (error nil)))))
 
@@ -1652,7 +1653,7 @@ Interactively, read them with completion of the existing tags."
 (declare-function toko-stack--unarchive "toko-stack" (cards))
 (declare-function toko-stack--record "toko-stack" (fn &rest args))
 (declare-function toko-stack--id "toko-stack" (node-id))
-(declare-function toko-stack-expand "toko-stack" (id &optional tidy))
+(declare-function toko-stack-expand "toko-stack" (id &optional reveal))
 (declare-function toko-stack--draw-edges "toko-stack" ())
 (declare-function toko-stack-edge-ends "toko-stack" (edge))
 (declare-function rary-show-toast "rary-panel" (text &rest props))

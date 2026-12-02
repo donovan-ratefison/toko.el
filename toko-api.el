@@ -47,24 +47,16 @@ Each tag becomes a tag of toko (`toko-tag-normalize').  At most 5."
 
 (defun toko-api--plan-spot (from w)
   "Return (X Y), the place of a new plan card W wide of the node FROM.
-The plan cards of FROM make a column at the left of FROM: the answer of
-each step goes at its right (`toko-agent--answer-spot').  The first one
-goes `toko-agent--row-gap' under the lowest card of the chain of FROM
-\(`toko-stack-chain').  A next one goes `toko-agent--row-gap' under the
-lowest plan card of FROM.  Then the card goes down until it overlaps no
-node."
-  (let* ((node (rary-node from))
-         (below (lambda (n) (+ (rary-node-y n) (rary-node-h n) toko-agent--row-gap)))
-         (plans (cl-loop for e in (rary-node-edges from)
-                         when (and (equal (rary-edge-from e) from) (equal (rary-edge-label e) "plan")
-                                   (rary-node (rary-edge-to e)))
-                         collect (rary-node (rary-edge-to e))))
-         (x (rary-node-x node))
-         (y (if plans
-                (apply #'max (mapcar below plans))
-              (cl-loop for id in (or (toko-stack-chain from) (list from))
-                       maximize (funcall below (rary-node id))))))
-    (list x (toko-agent--free-below x y w 120))))
+This is its place in the layout of the chain of FROM
+\(`toko-agent--chain-places'): the plan cards make a column under the
+first card of the chain, the newest one at the bottom, and the answer
+of each step goes at its right.  The card goes `toko-agent--row-gap'
+under that layout, on its grid.  Then it goes down until it overlaps
+no node."
+  (let* ((places (toko-agent--chain-places (or (toko-stack-chain from) (list from))))
+         (x (nth 1 (car places)))
+         (y (nth 2 (car places))))
+    (list x (toko-agent--free-row x y (+ (nth 3 (toko-agent--box places)) toko-agent--row-gap) w 120))))
 
 (defun toko-api--card-add (from title body tags)
   "Add a card TITLE, BODY, TAGS under the card FROM, with an edge from FROM.
