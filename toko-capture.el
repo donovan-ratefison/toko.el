@@ -13,7 +13,14 @@
 ;; `toko-capture' makes a card from any buffer.  With an active region,
 ;; the region becomes a card at once.  Without a region, a capture
 ;; buffer opens at the bottom of the frame: its first line is the title.
-;; The card goes to the board `toko-capture-board' (with a prefix
+;; `toko-capture-section' makes a card from the region, or else from the
+;; section at point: the Org subtree, the outline heading, the function
+;; or the paragraph.  `toko-capture-buffer' makes a card from a whole
+;; buffer.  `toko-capture-file' makes a card from each file, also from
+;; the marked files of Dired.
+;;
+;; The card goes to the board `toko-capture-board', or to the current
+;; board when you start the command from a board (with a prefix
 ;; argument, to a board that you choose).  The board does not show and
 ;; the window configuration does not change.
 ;;
@@ -31,6 +38,12 @@
 (declare-function org-capture-get "org-capture" (prop &optional local))
 (declare-function org-capture-put "org-capture" (&rest elements))
 (declare-function org-mode "org" ())
+(declare-function org-back-to-heading "org" (&optional invisible-ok))
+(declare-function org-end-of-subtree "org" (&optional invisible-ok to-heading element))
+(declare-function outline-back-to-heading "outline" (&optional invisible-ok))
+(declare-function outline-end-of-subtree "outline" ())
+(declare-function dired-get-marked-files "dired"
+                  (&optional localp arg filter distinguish-one-marked error))
 (defvar org-todo-keywords-1)
 (defvar org-capture-bookmark)
 
@@ -55,8 +68,8 @@ The capture makes the board when it does not exist."
 
 (defun toko-capture--title (line)
   "Return the title of the first LINE of a capture.
-Remove the Org or Markdown heading mark and the Org TODO keyword.
-Cut the title at 80 characters."
+Remove the Org or Markdown heading mark, the Org TODO keyword and the
+Org tags.  Cut the title at 80 characters."
   (let ((title (string-trim line))
         (case-fold-search nil))
     (when (string-match "\\`\\(\\*+\\|#+\\)[ \t]+" title)
@@ -66,7 +79,9 @@ Cut the title at 80 characters."
                                                                     '("TODO" "DONE")))
                                              "\\(?:[ \t]+\\|\\'\\)")
                                      title))
-          (setq title (substring title (match-end 0))))))
+          (setq title (substring title (match-end 0))))
+        (when (and org (string-match "[ \t]+:\\(?:[[:alnum:]_@#%]+:\\)+\\'" title))
+          (setq title (substring title 0 (match-beginning 0))))))
     (string-trim-right (substring title 0 (min 80 (length title))))))
 
 (defun toko-capture--trim (text)
@@ -88,21 +103,24 @@ TITLE comes from the first non-empty line, BODY is the lines after it."
         ((derived-mode-p 'markdown-mode 'gfm-mode) 'markdown)
         (t toko-default-format)))
 
-(defun toko-capture--region (beg end)
+(defun toko-capture--region (beg end &optional title)
   "Return (TITLE BODY FORMAT) of a card from the text between BEG and END.
 A region of code gives the title NAME:LINE and a code block.  A region
-of a file ends with a link to the file, after `toko-capture-source-link'."
+of a file ends with a link to the file, after `toko-capture-source-link'.
+TITLE non-nil is the title, and all the text goes to the body."
   (let* ((text (buffer-substring-no-properties beg end))
          (line (line-number-at-pos beg t))
          (where (format "%s:%d" (buffer-name) line))
          (code (derived-mode-p 'prog-mode))
          (format (if code toko-default-format (toko-capture--format)))
          (split (if code
-                    (cons where
+                    (cons (or title where)
                           (format (if (eq format 'org) "#+begin_src %s\n%s\n#+end_src" "```%s\n%s\n```")
                                   (string-remove-suffix "-ts" (string-remove-suffix "-mode" (symbol-name major-mode)))
                                   (toko-capture--trim text)))
-                  (or (toko-capture--split text) (user-error "Nothing to capture"))))
+                  (if title
+                      (cons title (toko-capture--trim text))
+                    (or (toko-capture--split text) (user-error "Nothing to capture")))))
          (file (and toko-capture-source-link buffer-file-name
                     (expand-file-name buffer-file-name)))
          (link (and file (concat "Source: "
@@ -113,6 +131,42 @@ of a file ends with a link to the file, after `toko-capture-source-link'."
           (string-join (delq nil (list (and (not (string-empty-p (cdr split))) (cdr split)) link))
                        "\n\n")
           format)))
+
+(defun toko-capture--section ()
+  "Return (BEG . END) of the section at point, or nil.
+In Org, it is the subtree.  In code, it is the function at point.  Else
+in Markdown and outline buffers it is the heading and its subheadings.
+Without a section, or before the first heading, it is the paragraph."
+  (save-excursion
+    (or (cond ((derived-mode-p 'org-mode)
+               (and (ignore-errors (org-back-to-heading t) t)
+                    (cons (point) (progn (org-end-of-subtree t t) (point)))))
+              ((derived-mode-p 'prog-mode) (bounds-of-thing-at-point 'defun))
+              ((and (or (derived-mode-p 'outline-mode 'markdown-mode)
+                        (bound-and-true-p outline-minor-mode))
+                    (ignore-errors (outline-back-to-heading t) t))
+               (cons (point) (progn (outline-end-of-subtree) (point)))))
+        (bounds-of-thing-at-point 'paragraph))))
+
+(defun toko-capture--whole ()
+  "Return (TITLE BODY FORMAT) of a card from all the current buffer.
+In Org, the title is the value of #+title, and this line is not in the
+body.  In code, the title is the buffer name.  Else the title is the
+first non-empty line."
+  (save-restriction
+    (widen)
+    (let* ((case-fold-search t)
+           (org-title (and (derived-mode-p 'org-mode)
+                           (save-excursion
+                             (goto-char (point-min))
+                             (re-search-forward "^#\\+title:[ \t]*\\(.*\\S-\\)" nil t))
+                           (toko-capture--title (match-string-no-properties 1))))
+           (card (toko-capture--region (point-min) (point-max)
+                                       (or org-title (and (derived-mode-p 'prog-mode) (buffer-name))))))
+      (when org-title
+        (setf (nth 1 card) (toko-capture--trim (replace-regexp-in-string
+                                                "^#\\+title:.*\n?" "" (nth 1 card)))))
+      card)))
 
 ;;; The card on its board
 
@@ -155,15 +209,22 @@ With AGENT non-nil, send the card to AGENT first."
 
 ;;; Commands
 
+(defun toko-capture--board-arg ()
+  "Return the BOARD argument of a capture command.
+With a prefix argument, read the board.  Else return the board of the
+current buffer, or nil out of a board."
+  (if current-prefix-arg (toko--read-board "Board: " t) toko--board))
+
 ;;;###autoload
 (defun toko-capture (&optional board agent)
   "Make a card from the region, or open a capture buffer.
 With an active region, the region becomes a card at once.  Else the
 buffer *toko capture* opens: its first line is the title, the rest is
 the body.  The card goes to BOARD (an ID), by default the board
-`toko-capture-board'.  With a prefix argument, read the board.
-AGENT non-nil sends the card to this agent of `toko-agents'."
-  (interactive (list (and current-prefix-arg (toko--read-board "Board: " t))))
+`toko-capture-board'.  Interactively, BOARD is the current board, and
+with a prefix argument, read the board.  AGENT non-nil sends the card
+to this agent of `toko-agents'."
+  (interactive (list (toko-capture--board-arg)))
   (if (use-region-p)
       (let ((card (toko-capture--region (region-beginning) (region-end))))
         (deactivate-mark)
@@ -175,9 +236,79 @@ AGENT non-nil sends the card to this agent of `toko-agents'."
   "Make a card from the region or a capture buffer, then send it to an agent.
 Read the agent when `toko-agents' has several.  BOARD and the prefix
 argument are as in `toko-capture'."
-  (interactive (list (and current-prefix-arg (toko--read-board "Board: " t))))
+  (interactive (list (toko-capture--board-arg)))
   (require 'toko-agent)
   (toko-capture board (toko-agent--read)))
+
+;;;###autoload
+(defun toko-capture-section (&optional board agent)
+  "Make a card from the region, or else from the section at point.
+The section is the Org subtree, the function in code, the outline
+heading with its subheadings, or else the paragraph.  BOARD, AGENT and
+the prefix argument are as in `toko-capture'."
+  (interactive (list (toko-capture--board-arg)))
+  (if (use-region-p)
+      (toko-capture board agent)
+    (let ((bounds (toko-capture--section)))
+      (unless (and bounds (string-match-p "\\S-" (buffer-substring-no-properties
+                                                  (car bounds) (cdr bounds))))
+        (user-error "Nothing to capture"))
+      (toko-capture--done (append (toko-capture--region (car bounds) (cdr bounds)) (list board))
+                          agent))))
+
+;;;###autoload
+(defun toko-capture-buffer (buffer &optional board agent)
+  "Make a card from all the text of BUFFER.
+The title is the #+title of an Org buffer, the buffer name for code, or
+else the first non-empty line.  Interactively, read the buffer: the
+default is the current buffer, or the other buffer on a board.  BOARD,
+AGENT and the prefix argument are as in `toko-capture'."
+  (interactive (list (read-buffer "Capture buffer: "
+                                  (if toko--board (other-buffer) (current-buffer)) t)
+                     (toko-capture--board-arg)))
+  (toko-capture--done (append (with-current-buffer buffer (toko-capture--whole)) (list board))
+                      agent))
+
+;;;###autoload
+(defun toko-capture-file (files &optional board agent)
+  "Make a card from each file of FILES, as `toko-capture-buffer' does.
+A file that no buffer visits opens, then closes after the capture.
+Ask first for a file of more than 200000 bytes.
+Interactively, in Dired, FILES are the marked files or the file at
+point, else read a file.  BOARD, AGENT and the prefix argument are as
+in `toko-capture'."
+  (interactive (list (if (derived-mode-p 'dired-mode)
+                         (cl-remove-if #'file-directory-p (dired-get-marked-files))
+                       (list (read-file-name "Capture file: " nil buffer-file-name t)))
+                     (toko-capture--board-arg)))
+  (let* ((files (cl-remove-if-not
+                 (lambda (file)
+                   (let ((name (file-name-nondirectory file))
+                         (size (file-attribute-size (file-attributes file))))
+                     (unless (file-regular-p file)
+                       (user-error "Not a file: %s" file))
+                     (when (string-match-p (image-file-name-regexp) file)
+                       (user-error "Not a text file: %s" name))
+                     (or (<= size 200000)
+                         (yes-or-no-p (format "%s has %s.  Make a card? "
+                                              name (file-size-human-readable size))))))
+                 files))
+         (cards (mapcar (lambda (file)
+                          (let ((visited (find-buffer-visiting file))
+                                buf)
+                            (unwind-protect
+                                (with-current-buffer (setq buf (or visited (find-file-noselect file)))
+                                  (when (save-excursion (goto-char (point-min)) (search-forward "\0" nil t))
+                                    (user-error "Not a text file: %s" (file-name-nondirectory file)))
+                                  (toko-capture--whole))
+                              (unless (or visited (not buf))
+                                (kill-buffer buf)))))
+                        files)))
+    (dolist (card cards)
+      (toko-capture--done (append card (list board)) agent))
+    (when (cdr cards)
+      (message "%d cards are on board %s" (length cards)
+               (toko-board-name (or board (toko-capture--board-id)))))))
 
 ;;; Capture buffer
 

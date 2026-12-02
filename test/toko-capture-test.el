@@ -12,6 +12,7 @@
 (require 'ert)
 (require 'org)
 (require 'org-capture)
+(require 'dired)
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-capture)
 
@@ -243,6 +244,152 @@ Source: [[file:%s::2][code.el:2]]"
         (org-capture-kill)
         (should-not (buffer-live-p base)))
       (should (= (caar (toko--select "SELECT count(*) FROM cards")) 1)))))
+
+(ert-deftest toko-capture-test-section-org ()
+  "An Org section is the subtree: no tags in the title, no sibling heading."
+  (toko-test--with-db
+    (toko-capture-test--with-file "plan.org"
+        "* TODO Plan :work:urgent:\nSome text\n** Step\nDo it\n* Other\nNo\n" #'org-mode
+      (forward-line 1)
+      (toko-capture-section)
+      (let ((card (toko-capture-test--card)))
+        (should (equal (plist-get card :title) "Plan"))
+        (should (string-match-p "Step" (plist-get card :body)))
+        (should-not (string-match-p "Other" (plist-get card :body)))
+        (should (eq (plist-get card :format) 'org))
+        (should (equal (toko-capture-test--board-of card) "Inbox"))))
+    ;; Tags go out of an Org title only.
+    (should (equal (toko-capture--title "* Plan :a:b:") "Plan"))
+    (should (equal (toko-capture--title "Plan :a:b:") "Plan :a:b:"))))
+
+(ert-deftest toko-capture-test-section-outline ()
+  "An outline section stops at the next heading of the same level."
+  (toko-test--with-db
+    (toko-capture-test--with-file "notes.md" "# A\nintro\n## A1\ntext\n# B\nother\n" #'outline-mode
+      (setq-local outline-regexp "#+")
+      (forward-line 1)
+      (toko-capture-section)
+      (let ((card (toko-capture-test--card)))
+        (should (equal (plist-get card :title) "A"))
+        (should (string-match-p "\\`intro\n## A1\ntext\n\nSource: " (plist-get card :body)))
+        (should-not (string-match-p "other" (plist-get card :body)))))))
+
+(ert-deftest toko-capture-test-section-defun ()
+  "In code, the section is the function at point, in a code block."
+  (toko-test--with-db
+    (let ((toko-default-format 'org))
+      (toko-capture-test--with-file "code.el" "(defvar x 1)\n\n(defun f ()\n  1)\n" #'emacs-lisp-mode
+        (forward-line 3)
+        (toko-capture-section)
+        (let ((card (toko-capture-test--card)))
+          (should (equal (plist-get card :title) "code.el:3"))
+          (should (string-prefix-p "#+begin_src emacs-lisp\n(defun f ()\n  1)\n#+end_src\n\nSource: "
+                                   (plist-get card :body))))))))
+
+(ert-deftest toko-capture-test-section-paragraph ()
+  "In text, the section is the paragraph.  An empty line has nothing to capture."
+  (toko-test--with-db
+    (toko-capture-test--with-file "notes.txt" "First\nline\n\nSecond\nmore\n\n\n" #'text-mode
+      (forward-line 4)
+      (toko-capture-section)
+      (let ((card (toko-capture-test--card)))
+        (should (equal (plist-get card :title) "Second"))
+        (should (string-prefix-p "more\n\nSource: " (plist-get card :body))))
+      (goto-char (point-max))
+      (should-error (toko-capture-section) :type 'user-error))))
+
+(ert-deftest toko-capture-test-buffer-org-title ()
+  "An Org buffer: the title is #+title, and this line is not in the body."
+  (toko-test--with-db
+    (toko-capture-test--with-file "notes.org" "#+title: Notes\n\n* One\ntext\n" #'org-mode
+      (toko-capture-buffer (current-buffer))
+      (let ((card (toko-capture-test--card)))
+        (should (equal (plist-get card :title) "Notes"))
+        (should (equal (plist-get card :body)
+                       (format "* One\ntext\n\nSource: [[file:%s::1][notes.org:1]]"
+                               (expand-file-name "notes.org" toko-directory))))))
+    ;; Code: the title is the buffer name.
+    (with-temp-buffer
+      (insert "x = 1\n")
+      (python-mode)
+      (rename-buffer "calc.py")
+      (should (equal (car (toko-capture--whole)) "calc.py")))))
+
+(defun toko-capture-test--markdown-mode ()
+  "Act as `markdown-mode', which is not installed in batch."
+  (text-mode)
+  (setq major-mode 'markdown-mode))
+
+(ert-deftest toko-capture-test-file ()
+  "A file that no buffer visits: a card, and no buffer stays on the file."
+  (toko-test--with-db
+    (let ((file (expand-file-name "readme.md" toko-directory))
+          (auto-mode-alist (cons '("\\.md\\'" . toko-capture-test--markdown-mode) auto-mode-alist))
+          (toko-default-format 'org))
+      (write-region "# Readme\nHello\n" nil file)
+      (toko-capture-file (list file))
+      (let ((card (toko-capture-test--card)))
+        (should (equal (plist-get card :title) "Readme"))
+        (should (string-prefix-p "Hello\n\nSource: [readme.md:1]" (plist-get card :body)))
+        (should (eq (plist-get card :format) 'markdown)))
+      (should-not (find-buffer-visiting file))
+      ;; A file that a buffer visits: the buffer stays.
+      (let ((buf (find-file-noselect file)))
+        (unwind-protect
+            (progn (toko-capture-file (list file))
+                   (should (buffer-live-p buf)))
+          (kill-buffer buf)))
+      ;; An image: no card.  A large file: ask first.
+      (let ((png (expand-file-name "a.png" toko-directory))
+            (big (expand-file-name "big.txt" toko-directory)))
+        (write-region "x" nil png)
+        (should-error (toko-capture-file (list png)) :type 'user-error)
+        ;; Another binary file: no card, and no buffer stays.
+        (let ((bin (expand-file-name "data.bin" toko-directory)))
+          (let ((coding-system-for-write 'binary))
+            (write-region "PK\3\4\0\0" nil bin))
+          (should-error (toko-capture-file (list bin)) :type 'user-error)
+          (should-not (find-buffer-visiting bin)))
+        (write-region (make-string 200001 ?a) nil big)
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
+          (toko-capture-file (list big))))
+      (should (= (caar (toko--select "SELECT count(*) FROM cards")) 2)))))
+
+(ert-deftest toko-capture-test-dired ()
+  "In Dired, each marked file becomes a card."
+  (toko-test--with-db
+    (let ((buf (dired-noselect toko-directory)))
+      (unwind-protect
+          (with-current-buffer buf
+            (dolist (name '("a.txt" "b.txt"))
+              (write-region (concat name "\n") nil (expand-file-name name toko-directory)))
+            (revert-buffer)
+            (dolist (name '("a.txt" "b.txt"))
+              (dired-goto-file (expand-file-name name toko-directory))
+              (dired-mark 1))
+            (call-interactively #'toko-capture-file))
+        (kill-buffer buf)))
+    (should (equal (mapcar #'car (toko--select "SELECT title FROM cards ORDER BY title"))
+                   '("a.txt" "b.txt")))))
+
+(ert-deftest toko-capture-test-from-board ()
+  "From a board, the card goes to this board, and the default buffer is another one."
+  (toko-test--with-db
+    (let ((source (generate-new-buffer "source"))
+          default)
+      (unwind-protect
+          (progn
+            (with-current-buffer source (insert "From source\nbody"))
+            (with-current-buffer (toko-board-buffer (toko-board-create "Work"))
+              (cl-letf (((symbol-function 'read-buffer)
+                         (lambda (_prompt def &rest _) (setq default def) (buffer-name source))))
+                (call-interactively #'toko-capture-buffer)
+                (should (bufferp default))
+                (should-not (eq default (current-buffer)))))
+            (let ((card (toko-capture-test--card)))
+              (should (equal (plist-get card :title) "From source"))
+              (should (equal (toko-capture-test--board-of card) "Work"))))
+        (kill-buffer source)))))
 
 (provide 'toko-capture-test)
 ;;; toko-capture-test.el ends here
