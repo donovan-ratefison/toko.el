@@ -1026,6 +1026,20 @@ Return (BUFFER CARDS ID): CARDS in chain order, ID the stack."
         (rary-add-edge (nth 1 nodes) (nth 2 nodes))
         (list buf cards (toko-stack-collapse (car nodes)))))))
 
+(ert-deftest toko-stack-test-load-one-card ()
+  "A stack that has one card left when its board opens goes; its card shows."
+  (toko-stack-test--with-db
+    (pcase-let* ((`(,buf ,cards ,id) (toko-stack-test--three "Three"))
+                 (board (buffer-local-value 'toko--board buf)))
+      (kill-buffer buf)
+      (toko-card-update (nth 0 cards) :archived t)
+      (toko-card-update (nth 1 cards) :archived t)
+      (with-current-buffer (toko-board-buffer board)
+        (should-not (toko-stack-test--face))
+        (should-not (toko-stack--row id))
+        (should (toko--card-node (nth 2 cards)))
+        (should-not (toko--select "SELECT * FROM placements WHERE data LIKE '%stack%'"))))))
+
 (defun toko-stack-test--archived-member (id card)
   "Check that the archived CARD stays a hidden member of the stack ID."
   (should (plist-get (toko-card card) :archived))

@@ -158,9 +158,7 @@ with the smallest time comes first.  A cycle takes the oldest ID."
                                     (cl-some (lambda (p) (and (equal (cdr p) id) (member (car p) left)))
                                              pairs))
                                   left))
-             (next (car (sort (copy-sequence (or ready left))
-                              (lambda (a b) (< (alist-get a times 0 nil #'equal)
-                                               (alist-get b times 0 nil #'equal)))))))
+             (next (car (sort (or ready left) :key (lambda (id) (alist-get id times 0 nil #'equal))))))
         (push next out)
         (setq left (delete next left))))
     (nreverse out)))
@@ -382,18 +380,17 @@ with REVEAL."
 
 (defun toko-stack--show-all ()
   "Show the stacks of the current board, collapsed.  `toko--load' calls it.
-A stack with less than 2 cards goes away.  A stack whose cards changed
-while the board was closed shows its new state."
+A stack whose cards changed while the board was closed shows its new
+state (`toko-stack--sync-board'): a stack with less than 2 cards goes."
   (let ((rary-inhibit-change-hooks t)
         (rary-inhibit-undo t)
         (toko-stack--busy t))
     (pcase-dolist (`(,id ,node ,x ,y)
                    (toko--select "SELECT id, node, x, y FROM stacks WHERE board = ? ORDER BY created"
                                  (list toko--board)))
-      (let ((members (toko-stack-members id)))
-        (if (cdr members)
-            (toko-stack--add-face id node x y members)
-          (toko-stack-expand id))))
+      (when-let* ((members (toko-stack-members id))
+                  ((cdr members)))
+        (toko-stack--add-face id node x y members)))
     (toko-stack--draw-edges))
   (toko-stack--sync-board))
 
