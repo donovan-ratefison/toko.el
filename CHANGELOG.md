@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 ### Added
 
 - The thread view has Terminal in its header line and the key `t`: they open the conversation of the message at point in a terminal (`toko-thread-terminal`).
@@ -449,4 +451,6 @@ The first release: Toko in Emacs, on rary boards.
   import into an open board shows its stacks, and Edit in the library
   opens a hidden card.
 
+[Unreleased]: https://github.com/donovan-ratefison/toko.el/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.2.0
 [0.1.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.1.0

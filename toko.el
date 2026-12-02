@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Donovan
 ;; Author: Donovan
-;; Version: 0.1.0
+;; Version: 0.2.0
 ;; Package-Requires: ((emacs "32.0") (rary "0.1.0"))
 ;; Keywords: outlines, tools
 ;; URL: https://github.com/donovan-ratefison/toko.el
