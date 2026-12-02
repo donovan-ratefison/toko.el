@@ -1262,7 +1262,7 @@ The library uses it to show the new state.")
   "H" #'toko-toggle-archived
   "U" #'toko-restore)
 
-(declare-function toko-agent--finish-glide "toko-agent" ())
+(declare-function toko-agent--finish-glide "toko-tidy" ())
 
 (define-derived-mode toko-board-mode rary-mode "Toko"
   "Major mode of a board of toko.
