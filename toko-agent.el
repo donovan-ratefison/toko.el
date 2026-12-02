@@ -2109,6 +2109,14 @@ the moves first, then the changes of THEN."
                (rary-move-node id x1 y1)))
            nil))))))
 
+(defun toko-agent--finish-glide ()
+  "Put a running glide of `toko-agent--glide' at its end.
+Then an undo reverts the whole glide, and no command sees the nodes
+half way.  This is in `pre-command-hook' of the boards.  A mouse
+movement does not finish the glide."
+  (unless (mouse-movement-p last-input-event)
+    (rary-stop-animation 'toko-tidy t)))
+
 (defun toko-agent--chain-places (ids &optional home)
   "Return the places (ID X Y) of the chain IDS (node IDs) in the column layout.
 The first node stays in place and has no place in the list.  With

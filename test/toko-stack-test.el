@@ -562,7 +562,8 @@ top, in their order."
 
 (ert-deftest toko-stack-test-expand-tidy-overlap ()
   "Expand puts a chain whose cards overlap in the column layout.
-One undo collapses the stack as before, a redo expands and tidies again.
+One undo puts the cards back to their places after the expand, a second
+undo collapses the stack as before.  Two redos expand and tidy again.
 The card that went to a free place keeps that place in the stack, as
 with an expand that does not tidy."
   (toko-stack-test--with-db
@@ -589,9 +590,13 @@ with an expand that does not tidy."
                            (car (toko--select "SELECT x, y FROM placements WHERE node = ?" (list n))))))
           (let ((tidy (toko-stack-test--placements)))
             (rary-undo)
+            (should-not (toko-stack-test--face))
+            (should-not (toko-stack-test--column-p nodes))
+            (rary-undo)
             (should (toko-stack-test--face))
             (should-not (rary-node (car nodes)))
             (should (equal (toko-stack-test--nodes) before))
+            (rary-redo)
             (rary-redo)
             (should-not (toko-stack-test--face))
             (toko-flush)
@@ -616,17 +621,87 @@ tidy gives the question its place back and puts the answer at its right."
         (should (toko-stack-test--column-p nodes))
         (should-not (toko-stack-test--overlaps))))))
 
-(ert-deftest toko-stack-test-expand-tidy-keeps-order ()
-  "Expand keeps the places of a chain without overlap, also with TIDY."
+(defun toko-stack-test--diagonal ()
+  "Add a chain of 3 cards in a diagonal, without overlap, to the current board.
+The stack of the chain comes after the cards.  Return the node IDs in
+chain order."
+  (let ((nodes (cl-loop for title in '("Question" "Answer" "Reply")
+                        for (x y) in '((0 0) (600 500) (1200 1000))
+                        collect (let ((id (toko-place-card (toko-card-create :title title :body "Text."))))
+                                  (rary-move-node id x y)
+                                  id))))
+    (rary-add-edge (nth 0 nodes) (nth 1 nodes))
+    (rary-add-edge (nth 1 nodes) (nth 2 nodes))
+    (toko-flush)
+    nodes))
+
+(ert-deftest toko-stack-test-expand-tidy-diagonal ()
+  "Expand tidies a chain without overlap that is not in the column layout.
+The stack is newer than its cards.  One undo puts the cards back to
+their places before the tidy, the stack stays expanded.  A second undo
+collapses the stack.  Two redos expand and tidy again."
   (toko-stack-test--with-db
-    (pcase-let ((`(,buf ,nodes ,_) (toko-stack-test--board)))
-      (with-current-buffer buf
-        (let* ((placements (toko-stack-test--placements))
-               (id (toko-stack-collapse (car nodes))))
-          (toko-stack-expand id t)
+    (with-current-buffer (toko-test--open "Diagonal")
+      (let* ((nodes (toko-stack-test--diagonal))
+             (cards (mapcar #'toko-stack-test--card nodes))
+             (placements (toko-stack-test--placements))
+             (id (toko-stack-collapse (car nodes)))
+             (collapsed (toko-stack-test--nodes)))
+        (toko-stack-expand id t)
+        (rary-stop-animation 'toko-tidy t)
+        (should (toko-stack-test--at (rary-node (car nodes)) 0 0))
+        (should (toko-stack-test--column-p nodes))
+        (should-not (toko-stack-test--overlaps))
+        (toko-flush)
+        (let ((tidy (toko-stack-test--placements)))
+          (rary-undo)
+          (should-not (toko-stack-test--face))
+          (toko-flush)
           (should (equal (toko-stack-test--placements) placements))
           (rary-undo)
-          (should (toko-stack-test--face)))))))
+          (toko-stack-test--collapsed id cards)
+          (should (equal (toko-stack-test--nodes) collapsed))
+          (rary-redo)
+          (should-not (toko-stack-test--face))
+          (toko-flush)
+          (should (equal (toko-stack-test--placements) placements))
+          (rary-redo)
+          (toko-flush)
+          (should (equal (toko-stack-test--placements) tidy)))))))
+
+(ert-deftest toko-stack-test-expand-tidy-wrong-order ()
+  "Expand tidies a column whose cards are not in chain order."
+  (toko-stack-test--with-db
+    (with-current-buffer (toko-test--open "Order")
+      (let ((nodes (toko-stack-test--diagonal)))
+        (toko-tidy-chain (car nodes))
+        (rary-stop-animation 'toko-tidy t)
+        ;; The answer goes under the reply.
+        (rary-move-node (nth 1 nodes) (rary-node-x (rary-node (nth 1 nodes))) 2000)
+        (toko-flush)
+        (toko-stack-expand (toko-stack-collapse (car nodes)) t)
+        (rary-stop-animation 'toko-tidy t)
+        (should (toko-stack-test--column-p nodes))
+        (should (< (rary-node-y (rary-node (nth 1 nodes))) (rary-node-y (rary-node (nth 2 nodes)))))))))
+
+(ert-deftest toko-stack-test-expand-tidy-keeps-order ()
+  "Expand moves no card of a chain in the column layout.
+There is no undo step for a tidy: one undo collapses the stack."
+  (toko-stack-test--with-db
+    (with-current-buffer (toko-test--open "Tidy")
+      (let ((nodes (toko-stack-test--diagonal)))
+        (toko-tidy-chain (car nodes))
+        (rary-stop-animation 'toko-tidy t)
+        (toko-flush)
+        (let* ((cards (mapcar #'toko-stack-test--card nodes))
+               (placements (toko-stack-test--placements))
+               (id (toko-stack-collapse (car nodes))))
+          (toko-stack-expand id t)
+          (rary-stop-animation 'toko-tidy t)
+          (toko-flush)
+          (should (equal (toko-stack-test--placements) placements))
+          (rary-undo)
+          (toko-stack-test--collapsed id cards))))))
 
 (ert-deftest toko-stack-test-expand-tidy-free-place ()
   "Expand tidies the chain when a card went to a free place: a node took its place."
@@ -644,7 +719,9 @@ tidy gives the question its place back and puts the answer at its right."
             (should (toko-stack-test--at (rary-node (car nodes)) 0 0))
             (should (toko-stack-test--column-p chain))
             (should-not (toko-stack-test--overlaps))
-            ;; One undo: the stack as before, the new card in place.
+            ;; Two undos: the stack as before, the new card in place.
+            (rary-undo)
+            (should-not (toko-stack-test--face))
             (rary-undo)
             (should (toko-stack-test--at (toko-stack-test--face) 0 0))
             (should (toko-stack-test--at (rary-node new) 320 0))
@@ -707,7 +784,7 @@ the tidy: it moves no card.  One undo collapses the stack again."
 (ert-deftest toko-stack-test-expand-repairs-joined-card ()
   "Expand tidies a stack whose joined card has a bad place in the database.
 An older version saved a card that joined the collapsed stack near the
-stack node.  One undo collapses the stack with the old places."
+stack node.  Two undos collapse the stack with the old places."
   (toko-stack-test--with-db
     (toko-test--with-fake-claude
       (with-temp-buffer
@@ -723,13 +800,15 @@ stack node.  One undo collapses the stack with the old places."
             (should (toko-stack-test--column-p nodes))
             (should-not (toko-stack-test--overlaps))
             (rary-undo)
+            (rary-undo)
             (toko-stack-test--collapsed id members)
             (toko-flush)
             (should (equal (toko-stack-test--placements) before))
             (kill-buffer)))))))
 
-(ert-deftest toko-stack-test-expand-keeps-user-places ()
-  "Expand keeps the places that the user gave to a chain of answers."
+(ert-deftest toko-stack-test-expand-undo-keeps-user-places ()
+  "One undo after Expand gives back the places that the user gave to a chain.
+Expand tidies the chain; the undo keeps the stack expanded."
   (toko-stack-test--with-db
     (toko-test--with-fake-claude
       (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
@@ -743,6 +822,10 @@ stack node.  One undo collapses the stack with the old places."
                  (id (toko-stack-collapse q)))
             (toko-stack-expand id t)
             (rary-stop-animation 'toko-tidy t)
+            (should (toko-stack-test--column-p (toko-stack-chain q)))
+            (rary-undo)
+            (should-not (toko-stack-test--face))
+            (toko-flush)
             (should (equal (toko-stack-test--placements) placements))))))))
 
 (ert-deftest toko-stack-test-send-hidden-card ()
