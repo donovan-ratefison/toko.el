@@ -2096,13 +2096,16 @@ the moves first, then the changes of THEN."
                (rary-move-node id x1 y1)))
            nil))))))
 
-(defun toko-agent--chain-places (ids)
+(defun toko-agent--chain-places (ids &optional home)
   "Return the places (ID X Y) of the chain IDS (node IDs) in the column layout.
-The first node stays in place and has no place in the list.  See
-`toko-tidy-chain'."
-  (let ((root (rary-node (car ids))))
-    (toko-agent--column (cdr ids) (+ (rary-node-x root) (rary-node-w root) toko-agent--column-gap)
-                        (rary-node-y root) ids)))
+The first node stays in place and has no place in the list.  With
+HOME, a list (X Y), the first node goes there and its place is in the
+list.  See `toko-tidy-chain'."
+  (let* ((root (rary-node (car ids)))
+         (x (if home (car home) (rary-node-x root)))
+         (y (if home (cadr home) (rary-node-y root))))
+    (append (and home (list (list (car ids) x y)))
+            (toko-agent--column (cdr ids) (+ x (rary-node-w root) toko-agent--column-gap) y ids))))
 
 (defun toko-tidy-chain (node-id)
   "Put the chain of the card NODE-ID in the column layout of the answers.

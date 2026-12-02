@@ -597,6 +597,25 @@ with an expand that does not tidy."
             (toko-flush)
             (should (equal (toko-stack-test--placements) tidy))))))))
 
+(ert-deftest toko-stack-test-expand-tidy-home ()
+  "Expand puts the first card back in its place when the shown card covers it.
+The shown card goes home first and takes the place of the question: the
+tidy gives the question its place back and puts the answer at its right."
+  (toko-stack-test--with-db
+    (with-current-buffer (toko-test--open "Home")
+      (let ((nodes (cl-loop for title in '("Question" "Answer")
+                            for (x y) in '((0 0) (40 30))
+                            collect (let ((id (toko-place-card (toko-card-create :title title :body "Text."))))
+                                      (rary-move-node id x y)
+                                      id))))
+        (rary-add-edge (nth 0 nodes) (nth 1 nodes))
+        (toko-flush)
+        (toko-stack-expand (toko-stack-collapse (car nodes)) t)
+        (rary-stop-animation 'toko-tidy t)
+        (should (toko-stack-test--at (rary-node (car nodes)) 0 0))
+        (should (toko-stack-test--column-p nodes))
+        (should-not (toko-stack-test--overlaps))))))
+
 (ert-deftest toko-stack-test-expand-tidy-keeps-order ()
   "Expand keeps the places of a chain without overlap, also with TIDY."
   (toko-stack-test--with-db

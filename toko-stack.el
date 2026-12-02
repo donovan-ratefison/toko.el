@@ -404,7 +404,7 @@ undo step."
          (hidden (mapcar (lambda (plist)
                            (plist-put plist :data (toko-stack--without (plist-get plist :data) :stack)))
                          (toko--placement-nodes toko--board (toko-dark-p) id)))
-         moved)
+         moved homes)
     (rary-undo-group
       (let ((rary-inhibit-undo t))
         (toko--transaction
@@ -419,9 +419,12 @@ undo step."
         ;; its place, or to the nearest free place when a node took it.
         (dolist (c (plist-get snap :members))
           (when-let* ((n (toko--card-node c)))
+            (when-let* ((home (plist-get (rary-node-data n) :stack-home)))
+              (push (list (rary-node-id n) (elt home 0) (elt home 1)) homes))
             (when (toko-stack--go-home (rary-node-id n))
               (setq moved t))))
         (dolist (plist hidden)
+          (push (list (plist-get plist :id) (plist-get plist :x) (plist-get plist :y)) homes)
           (pcase-let* ((x0 (plist-get plist :x))
                        (y0 (plist-get plist :y))
                        (`(,x ,y) (toko-stack--free-place x0 y0 (plist-get plist :w)
@@ -439,10 +442,17 @@ undo step."
     ;; The glide records the undo step of the expand: an undo puts the
     ;; cards back, then collapses the stack.
     (when (and tidy moved)
-      (toko-agent--glide (toko-agent--chain-places
-                          (delq nil (mapcar (lambda (c) (when-let* ((n (toko--card-node c))) (rary-node-id n)))
-                                            (plist-get snap :members))))
-                         (lambda () (toko-stack--record #'toko-stack--make snap))))
+      (let* ((ids (delq nil (mapcar (lambda (c) (when-let* ((n (toko--card-node c))) (rary-node-id n)))
+                                    (plist-get snap :members))))
+             (root (rary-node (car ids)))
+             (home (cdr (assoc (car ids) homes))))
+        ;; The first card goes back to its place when only cards of the
+        ;; chain cover it: they leave it for the column.
+        (unless (and home (= (cadr home) (toko-agent--free-below (car home) (cadr home) (rary-node-w root)
+                                                                 (rary-node-h root) ids)))
+          (setq home nil))
+        (toko-agent--glide (toko-agent--chain-places ids home)
+                           (lambda () (toko-stack--record #'toko-stack--make snap)))))
     snap))
 
 (defun toko-stack--show-all ()
