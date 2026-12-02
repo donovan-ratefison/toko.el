@@ -188,7 +188,9 @@ To undo one block of changes, put the cursor in it and press
 - No Review changes for a folder without git, or for an agent on
   another machine.
 - The changes are all the changes in the folder during the send:
-  also the changes of another agent, or your own.
+  also the changes of another agent, or your own. When another send
+  ran in the same project at the same time, the changes buffer says it
+  on its first line.
 
 Details: [Review changes](../README.md#review-changes).
 
