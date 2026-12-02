@@ -56,6 +56,8 @@
 (declare-function toko-stack-hiding "toko-stack" (card))
 (declare-function toko-stack-chain "toko-stack" (node-id))
 (declare-function toko-stack-follow-up "toko-stack" (card parent title &optional body format))
+(declare-function toko-stack--grow "toko-stack" (from new))
+(declare-function toko-capture--split "toko-capture" (text))
 (declare-function server-start "server" (&optional leave-dead inhibit-prompt))
 (defvar server-process)
 (defvar server-name)
@@ -968,6 +970,17 @@ file)."
                   (file-local-name file))
             command)))
 
+(defun toko-agent--environment (dir card agent)
+  "Return the `process-environment' of a run of AGENT on CARD in DIR.
+A local run also gets TOKO_DB (the database file) and
+`toko-agent--board-environment'.  A run on another machine (a remote
+DIR) gets nothing more."
+  (if (file-remote-p dir)
+      process-environment
+    (append (list (concat "TOKO_DB=" (expand-file-name "toko.db" toko-directory)))
+            (toko-agent--board-environment card agent)
+            process-environment)))
+
 (defun toko-agent--board-environment (card agent)
   "Return the variables of a run of AGENT on CARD for the skill toko-board.
 A list of \"NAME=VALUE\": TOKO_CARD (CARD), TOKO_AGENT (AGENT),
@@ -1368,12 +1381,7 @@ again.  Return the ID of the live node."
                    ;; and the skill toko-board adds cards to the board.
                    ;; An agent on another machine (a remote DIR) cannot do it.
                    (let ((default-directory dir)
-                         (process-environment
-                          (if (file-remote-p dir)
-                              process-environment
-                            (append (list (concat "TOKO_DB=" (expand-file-name "toko.db" toko-directory)))
-                                    (toko-agent--board-environment card agent)
-                                    process-environment))))
+                         (process-environment (toko-agent--environment dir card agent)))
                      ;; With a remote DIR, TRAMP runs the program on that machine.
                      (make-process :name (format "toko-%s" agent) :buffer out :stderr err
                                    :command (if (file-remote-p dir)
@@ -1759,6 +1767,23 @@ duration in STATS, the duration is the time since the start of RUN."
                                              when value append (list key value)))
                     card)))
 
+(defun toko-agent--answer-node (card x y &optional ignore)
+  "Add the node of the answer CARD at X, Y, or lower.  Return its node ID.
+The node fits its text, at most `toko-agent-answer-max-height', and
+goes down until it overlaps no node but the node IGNORE (an ID)."
+  (let* ((row (toko-card card))
+         (id (rary-add-node :x x :y y :w 360 :title (plist-get row :title)
+                            :text (plist-get row :body) :format toko-agent-answer-format
+                            :style (toko-tag-style-resolve '("answer") (toko-dark-p))
+                            :footer (toko-agent-card-footer card)
+                            :data (list :card card :tags ":answer:"))))
+    (rary-node-fit-height id)
+    (when (> (rary-node-h (rary-node id)) toko-agent-answer-max-height)
+      (rary-update-node id :h toko-agent-answer-max-height))
+    (let ((n (rary-node id)))
+      (rary-move-node id x (toko-agent--free-below x y (rary-node-w n) (rary-node-h n) (list ignore id))))
+    id))
+
 (defun toko-agent--answer (live run parsed &optional stats)
   "Make the answer card of RUN in place of the LIVE node.  Return its node ID.
 PARSED is the value of `toko-agent-parse' for the output of the run,
@@ -1794,20 +1819,8 @@ message says it."
     (when (plist-get parsed :session)
       (toko-agent-set-session agent (plist-get parsed :session)))
     (remhash live (toko-agent--runs))
-    (setq id (rary-add-node :x (rary-node-x lnode) :y (rary-node-y lnode) :w 360
-                            :title (format "Answer: %s" (plist-get qcard :title))
-                            :text text :format toko-agent-answer-format
-                            :style (toko-tag-style-resolve '("answer") (toko-dark-p))
-                            :footer (toko-agent-card-footer card)
-                            :data (list :card card :tags ":answer:")))
-    (rary-node-fit-height id)
-    (when (> (rary-node-h (rary-node id)) toko-agent-answer-max-height)
-      (rary-update-node id :h toko-agent-answer-max-height))
     ;; The place of the live node, lower when the answer is taller.
-    (let ((n (rary-node id)))
-      (rary-move-node id (rary-node-x n)
-                      (toko-agent--free-below (rary-node-x n) (rary-node-y n) (rary-node-w n) (rary-node-h n)
-                                              (list live id))))
+    (setq id (toko-agent--answer-node card (rary-node-x lnode) (rary-node-y lnode) live))
     (rary-delete-node live)
     (let ((edges (and (rary-node question) (list (rary-add-edge question id :label agent)))))
       ;; A send of several cards: an edge from each other card.  A card
@@ -2356,6 +2369,8 @@ details.  This is in `rary-node-actions-functions'."
 ;; the interactive mode of claude or pi, in a terminal buffer: the same
 ;; session, so the next send of toko continues what you did there.
 ;; While that terminal runs, a send that continues its session stops.
+;; When the terminal closes, the exchanges of the terminal become cards
+;; of the thread: `toko-agent--terminal-import'.
 
 (declare-function eat-mode "ext:eat" ())
 (declare-function eat-exec "ext:eat" (buffer name command startfile switches))
@@ -2388,13 +2403,14 @@ CARD in its thread."
   (when-let* ((card (toko--node-card node)))
     (plist-get (toko-thread-row card) :session)))
 
-(defun toko-agent-terminal-command (def session)
+(defun toko-agent-terminal-command (def session &optional model)
   "Return the command (PROGRAM ARGS...) of the interactive run of DEF on SESSION.
 DEF is a plist of `toko-agent--def'.  claude: PROGRAM --resume SESSION
-ARGS...; pi: PROGRAM --session-id SESSION ARGS....  ARGS are the :args
-of DEF without the options of the print mode: -p, --print, --verbose,
---include-partial-messages, and --output-format and --mode with their
-value.  A `plain' agent has no session: a `user-error'."
+[--model MODEL] ARGS...; pi: PROGRAM --session-id SESSION [--model
+MODEL] ARGS....  ARGS are the :args of DEF without the options of the
+print mode: -p, --print, --verbose, --include-partial-messages, and
+--output-format and --mode with their value.  An invalid MODEL is a
+`user-error'.  A `plain' agent has no session: a `user-error'."
   (let ((kind (plist-get def :kind))
         (args (plist-get def :args))
         out)
@@ -2407,6 +2423,7 @@ value.  A `plain' agent has no session: a `user-error'."
               ((string-match-p "\\`--\\(?:output-format\\|mode\\)=" arg))
               (t (push arg out)))))
     (append (list (plist-get def :program) (if (eq kind 'claude) "--resume" "--session-id") session)
+            (and (toko-agent--check-model model) (list "--model" model))
             (nreverse out))))
 
 (defun toko-agent--terminal (session)
@@ -2464,11 +2481,131 @@ on the machine of a remote directory.  Return the process."
                (term-set-escape-char ?\C-x))))
     (get-buffer-process buffer)))
 
+(defun toko-agent--session-file (kind session)
+  "Return the session file of SESSION of a local agent of KIND, or nil.
+claude: $CLAUDE_CONFIG_DIR/projects/FOLDER/SESSION.jsonl (default
+~/.claude).  pi: $PI_CODING_AGENT_DIR/sessions/FOLDER/TIME_SESSION.jsonl
+\(default ~/.pi/agent).  FOLDER is the directory of the run with \"-\"
+in place of some signs; a session ID is unique, so any FOLDER matches."
+  (car (file-expand-wildcards
+        (if (eq kind 'claude)
+            (expand-file-name (format "projects/*/%s.jsonl" session)
+                              (or (getenv "CLAUDE_CONFIG_DIR") "~/.claude"))
+          (expand-file-name (format "sessions/*/*_%s.jsonl" session)
+                            (or (getenv "PI_CODING_AGENT_DIR") "~/.pi/agent"))))))
+
+(defconst toko-agent--command-regexp
+  "\\`\\(?:<[a-z-]+>\\|\\[Request interrupted\\|/[[:alnum:]_:-]+\\(?:[ \t].*\\)?\\'\\)"
+  "A user message of a session file that the user did not write as a prompt.
+A tag of claude (a command such as /clear, its output, a
+notification), an interrupt of claude, or a command of one line such
+as /exit.")
+
+(defun toko-agent--exchanges (kind objects)
+  "Return the exchanges in OBJECTS, the entries of a session file of KIND.
+The value is a list of (PROMPT . ANSWER), the oldest first.  PROMPT is
+a message that the user wrote.  ANSWER is the text of the agent after
+its last tool use in that turn.  An entry of claude is {\"type\":
+\"user\" or \"assistant\", \"message\": {\"content\": ...}}; a meta,
+sidechain or summary entry, or a tool result, is not a message.  An
+entry of pi is {\"type\": \"message\", \"message\": {\"role\": ...}}.
+A command (`toko-agent--command-regexp') ends the turn and is not a
+prompt.  A turn without answer text is not an exchange."
+  (let (out prompt texts)
+    (cl-flet ((done ()
+                (when (and prompt texts)
+                  (push (cons prompt (string-join (reverse texts) "\n\n")) out))
+                (setq prompt nil texts nil)))
+      (dolist (o objects)
+        (let* ((msg (alist-get 'message o))
+               (role (and (consp msg)
+                          (if (eq kind 'claude)
+                              (and (not (memq t (list (alist-get 'isMeta o) (alist-get 'isSidechain o)
+                                                      (alist-get 'isCompactSummary o))))
+                                   (not (alist-get 'toolUseResult o))
+                                   (alist-get 'type o))
+                            (and (equal (alist-get 'type o) "message") (alist-get 'role msg)))))
+               (content (alist-get 'content msg))
+               (parts (cl-remove-if-not #'consp (if (stringp content)
+                                                     (list (list (cons 'type "text") (cons 'text content)))
+                                                   (and (listp content) content))))
+               (text (string-trim
+                      (mapconcat (lambda (p) (let ((x (alist-get 'text p)))
+                                               (if (and (equal (alist-get 'type p) "text") (stringp x)) x "")))
+                                 parts "\n\n"))))
+          (pcase role
+            ("user" (unless (string-empty-p text)
+                      (done)
+                      (unless (string-match-p toko-agent--command-regexp text)
+                        (setq prompt text))))
+            ("assistant" (cond ((cl-some (lambda (p) (member (alist-get 'type p) '("tool_use" "toolCall")))
+                                         parts)
+                                (setq texts nil))
+                               ((not (string-empty-p text)) (push text texts)))))))
+      (done))
+    (nreverse out)))
+
+(defun toko-agent--terminal-import (state)
+  "Add the new exchanges of the session of a closed terminal to the board.
+STATE is the plist of `toko-agent-open-terminal': :agent, :kind,
+:session, :remote, :file (the session file, or nil) and :size (the
+bytes of the file at the open).  Each exchange of the new lines of the
+file (`toko-agent--exchanges') becomes a reply card with the tags reply
+and terminal (`toko-capture--split' of the prompt), then an answer card
+of the agent and the session.  They
+follow the newest answer of the session in its thread, on its board, in
+the column of the answers.  Return the message for the user."
+  (let* ((agent (plist-get state :agent))
+         (session (plist-get state :session))
+         (file (plist-get state :file))
+         (exchanges (and file (condition-case nil
+                                  (with-temp-buffer
+                                    (let ((coding-system-for-read 'utf-8))
+                                      (insert-file-contents file nil (plist-get state :size)))
+                                    (toko-agent--exchanges (plist-get state :kind)
+                                                           (toko-agent--json-lines (buffer-string))))
+                                (file-error (setq file nil)))))
+         (from (caar (toko--select "SELECT card FROM threads WHERE session = ? AND role = 'answer'
+                                      ORDER BY created DESC, rowid DESC LIMIT 1" (list session))))
+         (board (and from (car (toko-card-boards from)))))
+    (cond ((plist-get state :remote) "The exchanges of a remote terminal stay in the terminal")
+          ((not file) "toko cannot read the session file: the exchanges of the terminal stay in the terminal")
+          ((not exchanges) "The conversation continues from the board: the next send resumes it")
+          ((not board) "The conversation is on no board: the exchanges of the terminal stay in the terminal")
+          (t
+           (with-current-buffer (toko-board-buffer board)
+             (let ((rary-inhibit-undo t))
+               (pcase-dolist (`(,prompt . ,text) exchanges)
+                 (let* ((split (toko-capture--split prompt))
+                        (title (car split))
+                        (reply (toko-stack-follow-up from from title (cdr split)))
+                        (card (toko-card-create :title (format "Answer: %s" title) :body text
+                                                :format toko-agent-answer-format :tags '("answer"))))
+                   (toko-card-update reply :tags '("reply" "terminal"))
+                   (toko--show-card reply)
+                   (toko-thread-add card reply "answer" agent session)
+                   (toko-stack-send-from reply (lambda (node)
+                                                 (let ((id (apply #'toko-agent--answer-node card
+                                                                  (toko-agent--answer-spot node 360 120))))
+                                                   (rary-add-edge node id :label agent)
+                                                   (toko-agent--color-edges id))))
+                   (toko-stack--grow reply card)
+                   (setq from card))))
+             (toko-agent-set-session agent session)
+             (toko-flush)
+             (run-hooks 'toko-cards-changed-hook))
+           (format "%d exchange%s of the terminal added to the board"
+                   (length exchanges) (if (cdr exchanges) "s" ""))))))
+
 (defun toko-agent--terminal-closed (proc _event)
-  "Say that the board continues the conversation when the terminal PROC ends."
+  "Add the exchanges of the terminal PROC to the board when it ends.
+See `toko-agent--terminal-import'."
   (unless (or (process-live-p proc) (process-get proc 'toko-closed))
     (process-put proc 'toko-closed t)
-    (message "The conversation continues from the board: the next send resumes it")))
+    (message "%s" (condition-case err
+                      (toko-agent--terminal-import (process-get proc 'toko-terminal))
+                    (error (format "toko could not add the exchanges of the terminal: %s"
+                                   (error-message-string err)))))))
 
 ;;;###autoload
 (defun toko-agent-open-terminal (card)
@@ -2476,11 +2613,14 @@ on the machine of a remote directory.  Return the process."
 The agent runs in its interactive mode.  CARD is an answer of claude or
 pi, or a card of a thread with an answer: see
 `toko-agent--session-row'.  The command is
-`toko-agent-terminal-command', in the directory of the agent, in the
-buffer *toko term: AGENT TITLE*.  The terminal is
-`toko-agent-terminal'.  When a terminal of toko runs on this session,
-show it.  While it runs, a send that continues the session stops.
-Interactively, use the selected card.  Return the buffer."
+`toko-agent-terminal-command' with the model of the answer, in the
+directory of the agent, in the buffer *toko term: AGENT TITLE*.  A
+local agent gets the variables of a send (`toko-agent--environment').
+The terminal is `toko-agent-terminal'.  When a terminal of toko runs
+on this session, show it.  While it runs, a send that continues the
+session stops.  When it ends, its exchanges become cards of the thread
+\(`toko-agent--terminal-import').  Interactively, use the selected
+card.  Return the buffer."
   (interactive (list (toko--node-card (toko--selected-card))))
   (let* ((row (or (toko-agent--session-row card)
                   (user-error "This card has no conversation of claude or pi")))
@@ -2489,7 +2629,10 @@ Interactively, use the selected card.  Return the buffer."
     (if-let* ((proc (toko-agent--terminal session)))
         (pop-to-buffer (process-buffer proc))
       (let* ((def (toko-agent--def agent))
-             (command (toko-agent-terminal-command def session))
+             (model (plist-get (toko-agent-answer-stats (plist-get row :card)) :model))
+             (command (toko-agent-terminal-command
+                       def session (and (stringp model) (string-match-p toko-agent--model-regexp model)
+                                        model)))
              (dir (toko-agent--check def nil t))
              (title (plist-get (toko-card card) :title))
              (name (format "*toko term: %s %s*" agent
@@ -2510,8 +2653,17 @@ Interactively, use the selected card.  Return the buffer."
               (setq default-directory dir))
             ;; The terminal takes the size of its window.
             (pop-to-buffer buffer)
-            (let ((proc (toko-agent--terminal-start kind buffer command)))
+            (let* ((file (and (not (file-remote-p dir))
+                              (toko-agent--session-file (plist-get def :kind) session)))
+                   (proc (let ((process-environment
+                                (toko-agent--environment dir (plist-get row :card) agent)))
+                           (toko-agent--terminal-start kind buffer command))))
               (process-put proc 'toko-session session)
+              ;; Where the session file is now: see `toko-agent--terminal-import'.
+              (process-put proc 'toko-terminal
+                           (list :agent agent :kind (plist-get def :kind) :session session
+                                 :remote (file-remote-p dir) :file file
+                                 :size (and file (file-attribute-size (file-attributes file)))))
               (add-function :after (process-sentinel proc) #'toko-agent--terminal-closed))
             buffer))))))
 

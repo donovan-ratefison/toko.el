@@ -1537,15 +1537,37 @@ by step, or for a long task that you want to watch.
   (`-p`, `--output-format`, `--verbose`, `--include-partial-messages`,
   `--mode`), in the directory of the agent. It is the same session:
   the next send from the board continues what you did in the terminal.
+- When the statistics of the answer have a model, the terminal gets
+  `--model MODEL` (claude and pi), as a send.
+- A local agent gets the variables of a send: `TOKO_DB`, `TOKO_CARD`
+  (the answer), `TOKO_AGENT`, `TOKO_AGENTS` and the socket of the Emacs
+  server. So the skills toko-recall and toko-board work in the
+  terminal.
 - The buffer is `*toko term: AGENT TITLE*`. When a terminal of toko
   runs on this session, toko shows it and does not start a second one.
 - While the terminal runs, a send that continues its session stops
   with the message "The conversation is open in a terminal (BUFFER).
   Close it first.": the card is not sent. This is true for Send, a
   reply, a choice and the queue. Two programs on one session at the
-  same time can break it. Quit the agent (or kill the buffer): toko
-  says "The conversation continues from the board: the next send
-  resumes it".
+  same time can break it.
+- Quit the agent (or kill the buffer): the exchanges of the terminal
+  come back to the board. At the open, toko notes the size of the
+  session file: `~/.claude/projects/FOLDER/SESSION.jsonl` (or
+  `$CLAUDE_CONFIG_DIR/projects/...`) for claude,
+  `~/.pi/agent/sessions/FOLDER/TIME_SESSION.jsonl` (or
+  `$PI_CODING_AGENT_DIR/sessions/...`) for pi. At the close, it reads
+  the new lines. Each message that you wrote becomes a reply card with
+  the tags `reply` and `terminal`. The last text of the agent in that
+  turn (after its last tool use) becomes its answer card: same agent,
+  same session, an arrow with the color of its state. The cards follow
+  the newest answer of the session in its thread, in the column of the
+  answers. Tool uses, tool results, commands (`/clear`, `/exit`),
+  system messages and summaries do not become cards. A turn without
+  text of the agent is not added. toko says "N exchanges of the
+  terminal added to the board", or "The conversation continues from
+  the board: the next send resumes it" when there is no new exchange.
+- When toko cannot read the session file, it says so and adds no card.
+  The exchanges of an agent on another machine stay in the terminal.
 - A `plain` agent has no session: the command is not available.
 - The terminal is `toko-agent-terminal`: `auto` (the default) uses eat,
   else vterm, else the terminal of Emacs (`term`). We recommend eat: it
@@ -1556,8 +1578,9 @@ by step, or for a long task that you want to watch.
 - An agent on another machine (TRAMP) opens on that machine with eat
   or vterm. `term` runs only on this computer: toko says "Open in
   terminal works only for a local agent".
-- The turns that you write in the terminal do not become cards. The
-  thread view shows the cards of the board only.
+- A `/clear` of claude in the terminal starts a new session: the
+  exchanges after it are in another file and do not come back. The
+  next send from the board continues the session of the answer.
 
 ### Tidy a chain
 
