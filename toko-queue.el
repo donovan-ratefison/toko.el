@@ -79,10 +79,8 @@ order of their times."
 
 (defun toko-queue--held ()
   "Return the saved sends of the last session with a dangerous preset.
-Each one is (TABLE ID ARGS LABEL): TABLE is \"queued\" or \"scheduled\",
-ARGS and LABEL are the arguments and the label of the preset (see
-`toko-agent--danger').  The sends of this session (a queued send in
-memory, a scheduled send with a timer) are not in the list: the user
+Each one is (TABLE ID ARGS LABEL): ARGS and LABEL are the ones of the
+preset.  The sends of this session are not in the list: the user
 accepted them."
   (let ((file (toko-queue--file))
         (waiting (toko-queue--waiting)))
@@ -177,40 +175,28 @@ of the scheduled send."
 
 (defun toko-queue--start (card board agent model context clear extra cards)
   "Start a saved send of CARD on BOARD to AGENT, through the queue of AGENT.
-MODEL, CONTEXT, CLEAR, EXTRA and CARDS are the values of a row of the
-table scheduled or queued.  The send opens its board buffer without a
-window.  A card that a stack hides sends from the stack (see
-`toko-stack-send-from').  The user accepted the send before: it does
-not ask again.  Return the ID of the live node, or nil when the send
-does not start: then it shows as a failed run on its board
-\(`toko-agent--start-failed'), or a message says it when its card is
-not on its board."
-  (let ((options (list :model model :context (intern context) :clear (eql clear 1)
-                       :extra (toko-agent--unjson extra) :cards (toko-agent--unjson cards))))
+The other arguments are the values of a row of the table scheduled or
+queued.  The send does not ask again.  Return the ID of the live node,
+or nil when the send does not start: then it shows as a failed run, or
+a message says it."
+  (let ((run (list :agent agent :card card :model model :context (intern context) :clear (eql clear 1)
+                   :extra (toko-agent--unjson extra) :cards (toko-agent--unjson cards))))
     (condition-case err
         (with-current-buffer (toko-board-buffer board)
-          (toko-stack-send-from
-           (or (toko-agent--unjson cards) card)
-           (lambda (nodes)
-             (apply #'toko-agent--start (car (ensure-list nodes)) agent :asked t options))))
+          (toko-agent--resend run :asked t))
       (error
        (if-let* ((buf (toko--board-buffer board))
                  (node (with-current-buffer buf (toko--card-node card))))
            (with-current-buffer buf
-             (toko-agent--start-failed (cl-list* :agent agent :question (rary-node-id node) :card card
-                                                 :time (float-time) options)
+             (toko-agent--start-failed (cl-list* :question (rary-node-id node) :time (float-time) run)
                                        (error-message-string err)))
          (message "toko: the send to %s did not start: %s" agent (error-message-string err)))
        nil))))
 
 (defun toko-queue--due (file id)
-  "Start the scheduled send ID of the database FILE.
-Do nothing when FILE is not the database of `toko-directory'.  The
-sends with the same time or an earlier one start too, in the order of
-their times and IDs: timers with the same time do not run in their
-order.  Each send goes through the queue of its agent (see
-`toko-queue--start').  A send leaves the table scheduled after its
-start, or after it fails to start."
+  "Start the scheduled send ID of the database FILE, and the earlier ones.
+Timers with the same time do not run in their order.  A send leaves the
+table scheduled after its start, or after it fails to start."
   (remhash (cons file id) toko-queue--timers)
   (when (equal file (toko-queue--file))
     (pcase-dolist (`(,row ,card ,board ,agent ,model ,context ,clear ,extra ,cards)
@@ -390,11 +376,6 @@ running, 2 queued\".  A click on it shows `toko-runs'."
   "Return the state of RUN of `toko-agent-runs': \"running\" or \"queued N\"."
   (if (plist-get run :queued) (format "queued %d" (plist-get run :queued)) "running"))
 
-(defun toko-queue--duration (seconds)
-  "Return SECONDS as \"M:SS\"."
-  (let ((s (truncate seconds)))
-    (format "%d:%02d" (/ s 60) (% s 60))))
-
 (defvar-keymap toko-runs-mode-map
   :parent tabulated-list-mode-map
   "RET" #'toko-runs-show
@@ -426,7 +407,7 @@ The time is the time since the start, or since the queue time."
                   (list (cons (plist-get r :board) (plist-get r :live))
                         (vector (plist-get r :agent) (toko-queue--title (plist-get r :card))
                                 (toko-queue--state r)
-                                (toko-queue--duration (- (float-time) (plist-get r :time)))
+                                (format-seconds "%m:%02s" (- (float-time) (plist-get r :time)))
                                 (combine-and-quote-strings (plist-get r :extra)))))
                 (toko-agent-runs)))
   (tabulated-list-print t))

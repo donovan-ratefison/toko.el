@@ -31,9 +31,7 @@
 
 (defun toko-agent--free-below (x y w h &optional ignore)
   "Return the first Y2 from Y down where the box X, Y2, W, H is free.
-Free means 24 units or more from all nodes but the frames and the
-nodes of the list IGNORE (IDs): a card in a group stays in it.  The box
-goes down only: it stays in its column."
+Free is 24 units from all nodes but the frames and the nodes IGNORE."
   (let ((boxes (cl-loop for n in (rary-nodes)
                         unless (or (member (rary-node-id n) ignore) (eq (rary-node-kind n) 'frame))
                         collect (list (- (rary-node-x n) 24) (- (rary-node-y n) 24)
@@ -48,13 +46,9 @@ goes down only: it stays in its column."
 
 (defun toko-agent--answer-spot (question w h &optional ignore)
   "Return (X Y), the place of a new answer box W x H of the node QUESTION.
-The answers of a chain make a column.  The first answer goes at the
-right of its question, at the same top, `toko-agent--column-gap'
-away.  When the question follows a card of the board in its thread
-\(a reply follows an answer), the answer goes in the column of that
-card, `toko-agent--row-gap' under it and under the question when the
-question is in the column too.  Then the box goes down until it
-overlaps no node but the nodes of the list IGNORE."
+The first answer goes `toko-agent--column-gap' at the right of its
+question.  The answer of a reply goes `toko-agent--row-gap' under the
+card it follows, in its column.  Then the box goes down to a free place."
   (let* ((q (rary-node question))
          (bottom (lambda (n) (+ (rary-node-y n) (rary-node-h n))))
          (prev (when-let* ((card (toko--node-card q))
@@ -81,10 +75,8 @@ ORIGIN is 0 by default."
     (+ o (* toko-agent--grid (ceiling (- v o) toko-agent--grid)))))
 
 (defun toko-agent--free-row (x origin y w h &optional ignore)
-  "Return the first Y2 from Y down where the box X, Y2, W, H is free.
-Y2 is on the grid from ORIGIN (`toko-agent--snap').  Free is as with
-`toko-agent--free-below', with the nodes of the list IGNORE.  With
-IGNORE t, no node is in the way."
+  "Return the first free Y2 from Y down, on the grid from ORIGIN.
+See `toko-agent--free-below'.  With IGNORE t, no node is in the way."
   (let ((top (toko-agent--snap y origin)) next)
     (while (and (not (eq ignore t))
                 (/= top (setq next (toko-agent--snap (toko-agent--free-below x top w h ignore) origin))))
@@ -101,9 +93,8 @@ IGNORE t, no node is in the way."
 
 (defun toko-agent--show-places (places &optional zoom hidden)
   "Move the view to the nodes at PLACES, a list of (ID X Y).
-ZOOM is the largest zoom, by default the zoom of the view.  With HIDDEN
-non-nil, the view moves only when it does not show all the nodes.  The
-view of a board without a window does not move."
+ZOOM is the largest zoom.  HIDDEN non-nil: move only when a node is out
+of the view.  The view of a board without a window does not move."
   (when (get-buffer-window (current-buffer))
     (pcase-let* ((`(,x0 ,y0 ,x1 ,y1) (toko-agent--box places))
                  (`(,vx ,vy ,z) (rary-view))
@@ -117,9 +108,8 @@ view of a board without a window does not move."
 
 (defun toko-agent--glide (places &optional then)
   "Move the nodes to PLACES, a list of (ID X Y): they glide there.
-THEN is nil or a function that runs at the end, before the last moves.
-The moves and the changes of THEN are one undo step: an undo reverts
-the moves first, then the changes of THEN."
+THEN is nil or a function that runs at the end.  The moves and THEN
+are one undo step."
   (let ((moves (cl-loop for (id x y) in places
                         for n = (rary-node id)
                         unless (and (= x (rary-node-x n)) (= y (rary-node-y n)))
@@ -148,19 +138,15 @@ the moves first, then the changes of THEN."
            nil))))))
 
 (defun toko-agent--finish-glide ()
-  "Put a running glide of `toko-agent--glide' at its end.
-Then an undo reverts the whole glide, and no command sees the nodes
-half way.  This is in `pre-command-hook' of the boards.  A mouse
-movement does not finish the glide."
+  "Put a running glide at its end: an undo reverts the whole glide.
+This is in `pre-command-hook' of the boards."
   (unless (mouse-movement-p last-input-event)
     (rary-stop-animation 'toko-tidy t)))
 
 (defun toko-agent--chain-places (ids &optional x y)
   "Return the places (ID X Y) of the chain IDS (node IDs) in the layout.
-The layout is the one of `toko-agent--tidy-block' with the nodes of IDS
-only.  The first node goes to X, Y, by default its place.  A node of
-IDS that no edge from the first node reaches starts a block under the
-others.  A node that is not in IDS pushes a node of IDS down."
+The first node goes to X, Y, by default its place.  A node of IDS that
+no edge reaches starts a block under the others."
   (let* ((root (rary-node (car ids)))
          (x (or x (rary-node-x root)))
          (y0 (or y (rary-node-y root)))
@@ -207,20 +193,13 @@ The top place comes first, then the left one."
 
 (defun toko-agent--tidy-block (root free &optional ignore x y)
   "Return (PLACES . SIDES): the layout of the conversation of the node ROOT.
-This is the one layout of a conversation: Tidy chain, Tidy board, the
-expand of a stack and the place of a new plan card use it.  FREE is a
-hash table of the IDs of the nodes that can join the block; a node that
-joins leaves it.  PLACES is a list of (ID X Y), ROOT first, at X, Y
-\(default 0, 0).  The nodes that arrows and flow edges reach from a card
-make a column at its right, at its top, `toko-agent--column-gap' away
-and `toko-agent--row-gap' apart, the oldest card first.  The plan cards
-\(the edges with the label plan) make a column under their card, the
-oldest first, each one with its own column at its right.  Each offset
-from ROOT is on the grid of `toko-agent--grid'.  A node goes lower when
-a node that is not in the list IGNORE is in its way; with IGNORE t, no
-node is in the way.  SIDES is a list of (EDGE . SIDE), the new
-:from-side of the edges of the block: \"right\" from a card to its
-column, \"bottom\" to a plan card, and nil in a column."
+FREE is a hash table of the nodes that can join the block; a node that
+joins leaves it.  PLACES is a list of (ID X Y), ROOT first at X, Y
+\(default 0, 0).  The nodes that edges reach from a card make a column
+at its right, the oldest first; the plan cards make a column under it.
+The offsets are on the grid.  A node goes lower when a node not in
+IGNORE is in its way; with IGNORE t, no node is in the way.  SIDES is a
+list of (EDGE . SIDE), the new :from-side of the edges of the block."
   (let (places sides)
     (cl-labels
         ((older (edges)

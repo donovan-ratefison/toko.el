@@ -68,9 +68,9 @@ CARD in its thread."
 
 (defun toko-agent-terminal-command (def session &optional model)
   "Return the command (PROGRAM ARGS...) of the interactive run of DEF on SESSION.
-DEF is a plist of `toko-agent--def'.  claude: PROGRAM --resume SESSION
-[--model MODEL] ARGS...; pi: PROGRAM --session-id SESSION [--model
-MODEL] ARGS....  ARGS are the :args of DEF without the options of the
+DEF is a plist of `toko-agent--def'.  The command is PROGRAM, the
+:resume arguments of `toko-agent--kinds', [--model MODEL] and ARGS.
+ARGS are the :args of DEF without the options of the
 print mode: -p, --print, --verbose, --include-partial-messages, and
 --output-format and --mode with their value.  An invalid MODEL is a
 `user-error'.  A `plain' agent has no session: a `user-error'."
@@ -85,7 +85,7 @@ print mode: -p, --print, --verbose, --include-partial-messages, and
               ((member arg '("--output-format" "--mode")) (pop args))
               ((string-match-p "\\`--\\(?:output-format\\|mode\\)=" arg))
               (t (push arg out)))))
-    (append (list (plist-get def :program) (if (eq kind 'claude) "--resume" "--session-id") session)
+    (append (cons (plist-get def :program) (toko-agent--kind kind :resume session))
             (and (toko-agent--check-model model) (list "--model" model))
             (nreverse out))))
 
@@ -146,16 +146,10 @@ on the machine of a remote directory.  Return the process."
 
 (defun toko-agent--session-file (kind session)
   "Return the session file of SESSION of a local agent of KIND, or nil.
-claude: $CLAUDE_CONFIG_DIR/projects/FOLDER/SESSION.jsonl (default
-~/.claude).  pi: $PI_CODING_AGENT_DIR/sessions/FOLDER/TIME_SESSION.jsonl
-\(default ~/.pi/agent).  FOLDER is the directory of the run with \"-\"
-in place of some signs; a session ID is unique, so any FOLDER matches."
-  (car (file-expand-wildcards
-        (if (eq kind 'claude)
-            (expand-file-name (format "projects/*/%s.jsonl" session)
-                              (or (getenv "CLAUDE_CONFIG_DIR") "~/.claude"))
-          (expand-file-name (format "sessions/*/*_%s.jsonl" session)
-                            (or (getenv "PI_CODING_AGENT_DIR") "~/.pi/agent"))))))
+See :sessions in `toko-agent--kinds'.  The folder of the file comes from
+the directory of the run; a session ID is unique, so any folder matches."
+  (pcase-let ((`(,var ,default ,glob) (toko-agent--kind kind :sessions session)))
+    (car (file-expand-wildcards (expand-file-name glob (or (getenv var) default))))))
 
 (defconst toko-agent--command-regexp
   "\\`\\(?:<[a-z-]+>\\|\\[Request interrupted\\|/[[:alnum:]_:-]+\\(?:[ \t].*\\)?\\'\\)"
@@ -166,13 +160,9 @@ as /exit.")
 
 (defun toko-agent--exchanges (kind objects)
   "Return the exchanges in OBJECTS, the entries of a session file of KIND.
-The value is a list of (PROMPT . ANSWER), the oldest first.  PROMPT is
-a message that the user wrote.  ANSWER is the text of the agent after
-its last tool use in that turn.  An entry of claude is {\"type\":
-\"user\" or \"assistant\", \"message\": {\"content\": ...}}; a meta,
-sidechain or summary entry, or a tool result, is not a message.  An
-entry of pi is {\"type\": \"message\", \"message\": {\"role\": ...}}.
-A command (`toko-agent--command-regexp') ends the turn and is not a
+The value is a list of (PROMPT . ANSWER), the oldest first.  ANSWER is
+the text of the agent after its last tool use in the turn.  A meta entry,
+a tool result or a command (`toko-agent--command-regexp') is not a
 prompt.  A turn without answer text is not an exchange."
   (let (out prompt texts)
     (cl-flet ((done ()
@@ -210,14 +200,9 @@ prompt.  A turn without answer text is not an exchange."
 
 (defun toko-agent--terminal-import (state)
   "Add the new exchanges of the session of a closed terminal to the board.
-STATE is the plist of `toko-agent-open-terminal': :agent, :kind,
-:session, :remote, :file (the session file, or nil) and :size (the
-bytes of the file at the open).  Each exchange of the new lines of the
-file (`toko-agent--exchanges') becomes a reply card with the tags reply
-and terminal (`toko-capture--split' of the prompt), then an answer card
-of the agent and the session.  They
-follow the newest answer of the session in its thread, on its board, in
-the column of the answers.  Return the message for the user."
+STATE is the plist of `toko-agent-open-terminal'.  Each exchange becomes
+a reply card with the tag terminal and an answer card, after the newest
+answer of the session.  Return the message for the user."
   (let* ((agent (plist-get state :agent))
          (session (plist-get state :session))
          (file (plist-get state :file))
