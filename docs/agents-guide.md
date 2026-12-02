@@ -247,6 +247,10 @@ agent of its tag.
 
 - The agent does not send the step cards. You send them with `E`.
 - It works only for an agent that runs on your computer.
+- The agent adds cards and arrows only on the board of the card that
+  you sent.
+- It is not a sandbox. The agent runs as your user and gets the socket
+  of your Emacs, so any command of the agent can run Lisp in Emacs.
 
 Details: [toko-board](../README.md#toko-board) and
 [Send each](../README.md#send-each).
@@ -529,7 +533,7 @@ knows what you said in the terminal.
 
 1. Select an answer of claude or pi.
 2. Open More actions, then Open in terminal. In the thread view
-   (`v`), click Terminal in the header line, or press `t`.
+   (`v`), click Open in terminal in the header line, or press `t`.
 3. The first time, toko can ask: "Install the package eat (NonGNU
    ELPA)?". Answer `y` for the best terminal, or `n` to use the
    terminal of Emacs.

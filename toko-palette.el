@@ -26,44 +26,34 @@
 (declare-function toko-agent-selected-cards "toko-agent" ())
 
 (defconst toko-palette-commands
-  '((rary-new-node "New card")
-    (toko-send-to-agent "Send to agent...")
-    (toko-send-now "Send with the last choices")
-    (toko-send-later "Send later...")
-    (toko-send-each "Send each card to the agent of its tag...")
-    (toko-set-tags "Tags of the card...")
-    (toko-tags "Tags: colors and styles")
+  `((rary-new-node "New card")
+    ,@(cl-loop for (_ label command _ . props) in toko--actions
+               unless (memq 'palette (plist-get props :not))
+               collect (list command label (plist-get props :key)))
+    (toko-paste-image "Paste image into the card")
+    (toko-yank "Paste")
+    (toko-tags "Tag list...")
     (toko-legend "Tag legend")
     (toko-library "Library")
     (toko-find "Find a card...")
     (toko-boards-panel "Boards")
     (toko-look "Board look")
-    (toko-tidy-board "Tidy the board")
+    (toko-tidy-board "Tidy board")
     (toko-toggle-appearance "Light or dark appearance")
-    (toko-thread "View thread")
     (toko-threads "Threads of the agents")
     (toko-runs "Running sends")
     (toko-scheduled "Scheduled sends")
-    (toko-history "History of the card")
-    (toko-review-changes "Review changes of the selected answer")
-    (toko-agent-open-terminal "Open the conversation in a terminal")
-    (toko-stack-collapse "Collapse the chain into a stack")
-    (toko-copy-text "Copy text")
-    (toko-copy-image "Copy image")
-    (toko-paste-image "Paste image into the card")
-    (toko-archive "Archive")
-    (toko-restore "Restore")
     (toko-toggle-archived "Show or hide the archived cards")
     (toko-toggle-minimap "Show or hide the minimap")
-    (toko-archive-done "Archive the done cards")
-    (toko-remove-from-board "Remove from the board")
+    (toko-archive-done "Archive done cards")
     (toko-capture "Capture text")
     (toko-import "Import from Toko")
     (toko-set-board-directory "Agent directory of this board...")
     (toko-help "Help")
     (toko-agent-guide "Open the agent guide"))
-  "The actions of the palette: (COMMAND TITLE), in their order.
-The key of a command is its key in `toko-board-mode-map'.")
+  "The actions of the palette: (COMMAND TITLE KEYS), in their order.
+The card actions come from `toko--actions'.  The badge is the key of
+KEYS, else of COMMAND, in `toko-board-mode-map' (see `toko--key').")
 
 (defconst toko-palette-card-limit 8 "The number of cards that the palette shows at most.")
 
@@ -75,20 +65,10 @@ The key of a command is its key in `toko-board-mode-map'.")
 
 (defun toko-palette--match (query text)
   "Return non-nil when each word of QUERY starts a word of TEXT, without case.
-For example \"tag col\" matches \"Tags: colors and styles\"."
+For example \"tag li\" matches \"Tag list...\"."
   (let ((words (split-string (downcase text) "[^[:alnum:]]+" t)))
     (cl-every (lambda (q) (cl-some (lambda (w) (string-prefix-p q w)) words))
               (split-string (downcase query) "[^[:alnum:]]+" t))))
-
-(defun toko-palette--key-label (keys)
-  "Return the key sequence KEYS as a badge text: \"Shift Del\" for S-<delete>.
-A simple key such as \"n\" or \"#\" stays as it is."
-  (let ((case-fold-search nil)
-        (s (key-description keys)))
-    (dolist (re '(("\\_<C-" . "Ctrl ") ("\\_<M-" . "Alt ") ("\\_<S-" . "Shift ") ("\\_<s-" . "Super ")
-                  ("<delete>" . "Del") ("<backspace>" . "Backspace") ("<return>" . "Return")))
-      (setq s (replace-regexp-in-string (car re) (cdr re) s t)))
-    (replace-regexp-in-string "<\\([^>]+\\)>" (lambda (m) (capitalize (match-string 1 m))) s t)))
 
 (defun toko-palette--rows (query)
   "Return the rows of the palette for the text QUERY.
@@ -97,11 +77,10 @@ value is (KIND . X): (action . COMMAND), (agent . NAME),
 \(board . ID) or (card . ID)."
   (let ((selected (length (toko-agent-selected-cards))))
     (append
-     (cl-loop for (command title) in toko-palette-commands
+     (cl-loop for (command title keys) in toko-palette-commands
               when (toko-palette--match query title)
               collect (list :value (cons 'action command) :title title
-                            :badge (when-let* ((keys (where-is-internal command toko-board-mode-map t)))
-                                     (toko-palette--key-label keys))))
+                            :badge (toko--key (or keys command))))
      (cl-loop for (name) in (toko-agent-list)
               for title = (concat "Send to " name)
               when (toko-palette--match query title)

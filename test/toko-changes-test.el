@@ -154,11 +154,11 @@ BODY runs in the board buffer with `q' the question node and `dir' the repo."
                                              [toko-review-changes])
                                  t)
                             (and (assq key (toko--card-actions node)) t)))))
-          (should (equal (funcall has 'changes) '(nil nil)))
+          (should (equal (funcall has 'toko-review-changes) '(nil nil)))
           (should-error (toko-review-changes card) :type 'user-error)
           (toko--exec "INSERT INTO changes (card, dir, before, after, files) VALUES (?, ?, 'b', 'a', 1)"
                       (list card toko-directory))
-          (should (equal (funcall has 'changes) '(t t)))
+          (should (equal (funcall has 'toko-review-changes) '(t t)))
           ;; The snapshots are not in git: a user error.
           (should-error (toko-review-changes card) :type 'user-error)
           (should (assq 'toko-review-changes toko-palette-commands)))))))

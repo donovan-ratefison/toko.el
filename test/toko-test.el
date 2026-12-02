@@ -111,7 +111,7 @@ Kill the board buffers and delete the directory at the end."
       (should (equal (car (car (toko-card-history id))) "v58"))
       (toko-card-update id :archived t :tags '("c"))
       (should (plist-get (toko-card id) :archived))
-      (should (equal (toko-all-tags) '("c"))))))
+      (should (equal (plist-get (toko-card id) :tags) ":c:")))))
 
 (ert-deftest toko-test-search ()
   "Full text search with prefixes, tags, snippets and archived cards."

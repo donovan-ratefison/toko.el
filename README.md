@@ -121,6 +121,7 @@ Emacs 32 with the canvas image type: the install script builds one.
 
 ## Contents
 
+- [What it does](#what-it-does)
 - [Agents that work with your board](#agents-that-work-with-your-board)
 - [Install](#install)
 - [First steps](#first-steps)
@@ -232,8 +233,9 @@ Toko and Close. The row "Open the agent guide" of the command palette
 (`M-x toko-agent-guide`) also shows the agent guide. `?` on a
 board, the help button (a question mark) at the top right of the
 board, or `M-x toko-help` shows it again. The keys are in two columns,
-Cards and Boards and search, so the panel is low and wide. The key list
-shows the key of `toko-capture` when you bound one (`make run` binds
+Cards and Boards and search, so the panel is low and wide. Each key
+comes from the keymap of the board. The key list shows the key of
+`toko-capture` when you bound one (`make run` binds
 `C-c n`), else `M-x toko-capture`.
 
 ![The welcome panel: a short text, the keys of the cards at the left and the keys of the boards and the search at the right](docs/welcome.png)
@@ -417,18 +419,25 @@ and the context menu have it).
 | An archived card (shown with `H`) | Edit, Send, Copy text, Restore, Format, More |
 
 More shows a panel next to the card with all the actions of the card
-and their keys: Edit, Send to agent..., Send later..., Copy text, Copy
-image (dim when the card has no image), Duplicate, Color..., Tags...,
-Format: Markdown (Format: Org on a Markdown card), History, View thread (on a card of a thread), Reply (on an answer),
-Collapse chain (on a card with an arrow), Archive (Restore on an
-archived card) and Remove from board... (it asks first). A click on a row runs it. The arrow keys move in the list
+and their keys: Edit, Send to agent..., Send later..., Send each...
+(on a card with an agent tag, or with two or more selected cards),
+Copy text, Copy image (dim when the card has no image), Duplicate,
+Color..., Tags..., Format: Markdown (Format: Org on a Markdown card),
+History, View thread (on a card of a thread), Reply (on an answer),
+Open in terminal (on an answer with a conversation), Review changes
+(on an answer that changed files), Collapse chain (on a card with an
+arrow), Archive (Restore on an archived card) and Remove from board...
+(it asks first). A click on a row runs it. The arrow keys move in the list
 and `RET` runs the selected row. `Esc` closes the panel.
 
 An image node has Copy image after View in its action bar.
 
 The context menus have the layout of the Toko app: the frequent
 actions at the top, in groups, and the other actions in submenus. Each
-item keeps its key hint. The context menu of a card:
+item keeps its key hint. The context menu of a card, More and the
+command palette read one table of the card actions: an action has the
+same label, the same key and the same condition in the three places.
+A key shows as Emacs writes it, from the keymap of the board. The context menu of a card:
 
 | Row | Items |
 |---|---|
@@ -439,7 +448,7 @@ item keeps its key hint. The context menu of a card:
 | Color | The colors of the card. |
 | Format | Org and Markdown, the current one marked (`F`). See [Card format](#card-format). |
 | Paste image into the card | Only when the clipboard has an image: the image goes at the end of the card text (see [Paste an image](#paste-an-image)). |
-| Copy | Copy text (`w`), Copy image (`W`, when the card has an image), Copy card, Cut card, Duplicate. |
+| Copy | Copy text (`w`), Copy image (`W`, dim when the card has no image), Copy card, Cut card, Duplicate. |
 | Arrange | Group, Link to a new node, Fit height to text, Zoom to node, Bring to front, and on a card with an arrow Collapse chain (`K`) and Tidy chain (`y`). |
 | Archive | Archive the card (`DEL`), or Restore an archived card (`U`). |
 | More | Rename..., Edit in side window, Edit at the bottom, History (`h`), Insert image into the card..., Remove from board... (`S-<delete>`), and each other item. |
@@ -450,7 +459,7 @@ The context menu of the background:
 |---|---|
 | New card here, Paste here | A new card, or the copied cards, at the pointer. With an image on the clipboard, Paste here gives a new card with the image. |
 | Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live. |
-| Library..., Command palette..., Tags... | The panels (`/`, `C-k`, `#`). |
+| Library..., Command palette..., Tag list... | The panels (`/`, `C-k`, `#`). |
 | Board look..., Tidy board | The look panel (`B`), and Tidy board (`Y`, see [Tidy the board](#tidy-the-board)). |
 | View | Fit view, Select all, Lay out, Minimap (`m`, checked when it shows), Show (or Hide) archived cards (`H`), Legend..., Appearance (Auto, Light or Dark, for all of toko), Background. |
 | Agents | Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
@@ -462,7 +471,7 @@ menus of a stack, of a live node and of an edge do not change.
 ### Tidy the board
 
 Tidy board puts the board in order: `Y`, Tidy board in the context
-menu of the background, or "Tidy the board" in the command palette.
+menu of the background, or Tidy board in the command palette.
 With two or more selected nodes, only these nodes move. Else all the
 nodes move.
 
@@ -495,9 +504,10 @@ groups, in this order. A row is one line (its title and a badge), so
 12 rows show at a time; only a card has a second line.
 
 1. Actions: the commands of the board, for example New card, Send to
-   agent..., Tags: colors and styles, Library, Board look, Archive.
-   The badge is the key of the command on the board, in words for a
-   modified key ("Shift Del" for `S-<delete>`).
+   agent..., Tag list..., Library, Board look, Archive. The card
+   actions (Tidy chain and Format too) have the labels of the context
+   menu of a card. The badge is the key of the command on the board,
+   as Emacs writes it (`S-<delete>`).
 2. Agents: "Send to claude" sends the selected cards to that agent at
    once, with its default model. The badge gives the number of selected
    cards. Without a selected card, the row is off and its badge says
@@ -514,7 +524,7 @@ groups, in this order. A row is one line (its title and a badge), so
 ![The command palette with a search: actions with their keys, a board with its card count and cards with an excerpt](docs/palette.png)
 
 Each word that you type must start a word of the row (for example "tag
-col" finds "Tags: colors and styles"). The case does not matter. With
+li" finds "Tag list..."). The case does not matter. With
 an empty field, the palette shows the actions, the agents and the
 boards.
 
@@ -825,7 +835,7 @@ its icon come from one tag. A faded card has no halo. A style has one
 color on the board: the color of the tag of the silhouette, else of the
 outline, else of the mark, else of the first tag that fills a slot.
 
-The tag list (`#` on a board, `M-x toko-tags`, Tags... in the context
+The tag list (`#` on a board, `M-x toko-tags`, Tag list... in the context
 menu of the board background, or Tag list... in the legend) is a panel
 on the board. It has one row per tag, in the order: a dot of the tag
 color, `#name`, the style (a preset name such as Ticket, the slots, or
@@ -1533,8 +1543,7 @@ when the agent asks for a permission, when you want to guide it step
 by step, or for a long task that you want to watch.
 
 - Open it with Open in terminal in the context menu or the More panel
-  of an answer, with the row "Open the conversation in a terminal" of
-  the command palette, with Terminal in the header line of the thread
+  of an answer, in the command palette, in the header line of the thread
   view (key `t`, the message at point), with the `[Open in terminal]`
   button under the last answer in the thread view, or with `M-x
   toko-agent-open-terminal`. On a question card, toko uses the
@@ -1778,8 +1787,8 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 - A card text can contain anything. An agent like `claude -p` can read
   and change files in its directory. Choose the directory with care.
 - An agent changes the board only through `toko-api` (the script
-  `toko-card` calls it with emacsclient): add a card under a card of an
-  open board, add an edge, list the agents. Each argument is a string
+  `toko-card` calls it with emacsclient): add a card under a card of
+  the board of the run, add an edge on that board, list the agents. Each argument is a string
   that toko checks. toko never reads or evaluates a text of an agent as
   Lisp. Only an agent on your computer gets the socket of the server
   (see [Variables of a run](#variables-of-a-run)). The socket lets
@@ -1801,7 +1810,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
 | `toko-agent-show-details` | action bar and context menu of a live node of a run | Show the command, the directory, the conversation, the status, the error output and the output of the run. |
 | `toko-agent-stop` | context menu of a running run | Stop the run. |
-| `toko-send-later` | `A`, context menu of a card | Show the Send dialog of the selected card with the field Send at. |
+| `toko-send-later` | `A`, context menu, More panel, command palette | Show the Send dialog of the selected card with the field Send at. |
 | `toko-send-each` | `E`, context menu, More panel, command palette | Send each selected card to the agent of its tag (see [Send each](#send-each)). |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
 | `toko-runs` | `R`, mode line, context menu of the background | List the running and the queued sends. |
@@ -1909,12 +1918,20 @@ The script `skills/toko-board/toko-card`:
 | Command | What it does |
 |---------|--------------|
 | `toko-card add --title T [--tags a,b] [--from ID]` | Add a card with the body of the standard input, under the card ID (default `$TOKO_CARD`). Print the ID of the new card. A title has 1 to 200 characters, a body 20000 at most, 5 tags at most. |
-| `toko-card link FROM TO` | Add an arrow from the card FROM to the card TO (same open board). |
+| `toko-card link FROM TO` | Add an arrow from the card FROM to the card TO. |
 | `toko-card agents` | Print the names of the agents, one on each line. |
 
 The script passes each value as a Lisp string to `toko-api` through
 `emacsclient`. Out of an agent run of toko, it stops with the message
 "toko-card works only in an agent run of toko.el".
+
+The script also passes `$TOKO_CARD`: `toko-api` adds cards and arrows
+only on the board of that card. A `--from` card or an end of a link on
+another board stops with an error.
+
+This is not a sandbox. The agent runs as your user and gets
+`EMACS_SOCKET_NAME`, so any command of the agent can run Lisp in Emacs
+with `emacsclient --eval`.
 
 ## Threads
 
@@ -1966,7 +1983,7 @@ A thread has one buffer: open it again and you get the same buffer.
 | `r` | Reply (header line), the reply line at the end | Write a reply to the last answer, then send it. |
 | `1` to `5` | a button of the line of choices | Send that choice of the last answer as the reply (see [Choices](#choices)). |
 | `f` | Fork | Write a new question that forks the thread at the message at point, then send it. |
-| `t` | Terminal | Continue the conversation of the message at point in a terminal (see [Open in terminal](#open-in-terminal)). |
+| `t` | Open in terminal | Continue the conversation of the message at point in a terminal (see [Open in terminal](#open-in-terminal)). |
 | `e` | Export | Export the thread to a Markdown or Org file. `C-u e` puts the text in a new buffer. |
 | `o` | Edit | Open the card at point in the card editor of its board. |
 | `g` | Refresh | Read the thread again. |

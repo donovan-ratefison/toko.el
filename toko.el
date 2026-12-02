@@ -394,13 +394,6 @@ keeps the old one in the history (the last 50)."
   (toko--select "SELECT body, saved FROM history WHERE card = ? ORDER BY id DESC"
                   (list id)))
 
-(defun toko-all-tags ()
-  "Return the sorted list of the tags of all cards."
-  (sort (delete-dups
-         (mapcan (lambda (row) (toko-tags-list (car row)))
-                 (toko--select "SELECT DISTINCT tags FROM cards WHERE tags != ''")))
-        #'string<))
-
 (defun toko--fts-query (text)
   "Return the FTS5 query for the words of TEXT, each word as a prefix.
 Each word is a quoted string, so no word can be an FTS5 operator."
@@ -1273,8 +1266,9 @@ The library uses it to show the new state.")
   "b" #'toko-boards-panel
   "?" #'toko-help
   "j" #'toko-find
-  "/" #'toko-library
+  ;; The last key of a command comes first in `where-is-internal': "/".
   "s" #'toko-library
+  "/" #'toko-library
   "h" #'toko-history
   "v" #'toko-thread
   "V" #'toko-threads
@@ -1639,12 +1633,7 @@ Interactively, read them with completion of the existing tags."
 
 (declare-function toko-agent-answer-p "toko-agent" (node))
 (declare-function toko-thread-row "toko-agent" (card))
-(declare-function toko-agent-reply "toko-agent" (answer))
-(declare-function toko-agent-terminal-p "toko-agent" (node))
 (declare-function toko-agent-card-choices "toko-agent" (card))
-(declare-function toko-agent-card-changes "toko-agent" (card))
-(declare-function toko-agent-card-agent-tag "toko-agent" (card))
-(declare-function toko-agent-selected-cards "toko-agent" ())
 (declare-function toko-agent-choose "toko-agent" (answer n))
 (declare-function toko-agent-choices-panel "toko-agent" (answer))
 (declare-function toko-thread-children "toko-agent" (card))
@@ -1676,23 +1665,28 @@ This is in `rary-context-menu-functions' of a board of toko."
     (require 'toko-tags)
     ;; `define-key' puts a new item first: the look leads the background menu.
     (define-key menu [toko-look-sep] '(menu-item "--"))
-    (define-key menu [toko-look] '(menu-item "Board look..." toko-look :keys "B"))
-    (define-key-after menu [toko-tidy-board] '(menu-item "Tidy board" toko-tidy-board :keys "Y"))
+    (define-key menu [toko-look] `(menu-item "Board look..." toko-look :keys ,(toko--key 'toko-look)))
+    (define-key-after menu [toko-tidy-board]
+      `(menu-item "Tidy board" toko-tidy-board :keys ,(toko--key 'toko-tidy-board)))
     (define-key-after menu [toko-sep] '(menu-item "--"))
-    (define-key-after menu [toko-tag-list] '(menu-item "Tags..." toko-tags :keys "#"))
+    (define-key-after menu [toko-tag-list]
+      `(menu-item "Tag list..." toko-tags :keys ,(toko--key 'toko-tags)))
     (define-key-after menu [toko-legend] '(menu-item "Legend..." toko-legend))
-    (define-key-after menu [toko-library] '(menu-item "Library..." toko-library :keys "/"))
-    (define-key-after menu [toko-palette] '(menu-item "Command palette..." toko-palette :keys "C-k"))
+    (define-key-after menu [toko-library]
+      `(menu-item "Library..." toko-library :keys ,(toko--key 'toko-library)))
+    (define-key-after menu [toko-palette]
+      `(menu-item "Command palette..." toko-palette :keys ,(toko--key 'toko-palette)))
     (define-key-after menu [toko-archive-sep] '(menu-item "--"))
     (define-key-after menu [toko-toggle-archived]
       `(menu-item ,(if toko--show-archived "Hide archived cards" "Show archived cards")
-                  toko-toggle-archived :keys "H"))
+                  toko-toggle-archived :keys ,(toko--key 'toko-toggle-archived)))
     (define-key-after menu [toko-archive-done] '(menu-item "Archive done cards" toko-archive-done))
     ;; The Appearance submenu of rary: light or dark is the state of all of toko.
     (define-key menu [appearance] `(menu-item "Appearance" ,(toko--appearance-menu)))
     ;; The Minimap item of rary: the board keeps the choice.
     (define-key menu [minimap]
-      `(menu-item "Minimap" toko-toggle-minimap :keys "m" :button (:toggle . ,rary--minimap)))
+      `(menu-item "Minimap" toko-toggle-minimap :keys ,(toko--key 'toko-toggle-minimap)
+                  :button (:toggle . ,rary--minimap)))
     ;; Paste here: an image of the clipboard becomes a card, not an image node.
     (define-key menu [paste]
       `(menu-item "Paste here" ,(lambda () (interactive) (toko-yank x y))
@@ -1701,20 +1695,9 @@ This is in `rary-context-menu-functions' of a board of toko."
               (node (rary-node id))
               ((toko--node-card node)))
     (define-key-after menu [toko-sep] '(menu-item "--"))
-    (define-key-after menu [toko-send]
-      '(menu-item "Send to agent..." toko-send-to-agent :keys "a"))
-    (define-key-after menu [toko-send-now]
-      '(menu-item "Send with the last choices" toko-send-now :keys "C-u a"))
-    (define-key-after menu [toko-send-later]
-      '(menu-item "Send later..." toko-send-later :keys "A"))
-    (when (or (cdr (toko-agent-selected-cards)) (toko-agent-card-agent-tag (toko--node-card node)))
-      (define-key-after menu [toko-send-each]
-        '(menu-item "Send each..." toko-send-each :keys "E")))
-    (when (toko-agent-answer-p node)
-      (define-key-after menu [toko-reply] '(menu-item "Reply" toko-agent-reply)))
-    (when (toko-agent-terminal-p node)
-      (define-key-after menu [toko-open-terminal]
-        '(menu-item "Open in terminal" toko-agent-open-terminal)))
+    (pcase-dolist (`(,key ,label ,command ,_ ,keys ,enabled) (toko--card-actions node t))
+      (define-key-after menu (vector key)
+        `(menu-item ,label ,command :enable ,enabled ,@(and keys (list :keys keys)))))
     (when-let* ((choices (toko-agent-card-choices (toko--node-card node))))
       (let ((sub (make-sparse-keymap)))
         (cl-loop for c in choices for i from 1
@@ -1723,25 +1706,10 @@ This is in `rary-context-menu-functions' of a board of toko."
                         `(menu-item ,(format "%d. %s" n c)
                                     ,(lambda () (interactive) (toko-agent-choose id n))))))
         (define-key-after menu [toko-choose] `(menu-item "Choose" ,sub))))
-    (when (toko-agent-card-changes (toko--node-card node))
-      (define-key-after menu [toko-review-changes] '(menu-item "Review changes" toko-review-changes)))
-    (when (toko-thread-row (toko--node-card node))
-      (define-key-after menu [toko-thread] '(menu-item "View thread" toko-thread :keys "v")))
-    (define-key-after menu [toko-tags] '(menu-item "Tags..." toko-set-tags :keys "t"))
     (define-key-after menu [toko-format] `(menu-item "Format" ,(toko--format-menu node)))
     (when (and (rary-image--card-p node) (rary-image--clipboard))
       (define-key-after menu [toko-paste-image]
-        `(menu-item "Paste image into the card" ,(lambda () (interactive) (toko-paste-image id)))))
-    (define-key-after menu [toko-history] '(menu-item "History" toko-history :keys "h"))
-    (define-key-after menu [toko-copy-text] '(menu-item "Copy text" toko-copy-text :keys "w"))
-    (when (toko-card-images node)
-      (define-key-after menu [toko-copy-image] '(menu-item "Copy image" toko-copy-image :keys "W")))
-    (if (toko--archived-node-p node)
-        (define-key-after menu [toko-restore] '(menu-item "Restore" toko-restore :keys "U"))
-      (define-key-after menu [toko-archive] '(menu-item "Archive" toko-archive :keys "DEL")))
-    ;; The Delete item of rary: the node leaves the board, the card stays.
-    (define-key menu [delete]
-      '(menu-item "Remove from board..." toko-remove-from-board :keys "S-<delete>")))
+        `(menu-item "Paste image into the card" ,(lambda () (interactive) (toko-paste-image id))))))
   menu)
 
 ;;; Layout of the context menus
@@ -2145,21 +2113,17 @@ It is Restore on an archived card, else Choose on an answer with
 choices and no follow-up, else Reply on an answer, else View thread on
 a card of a thread, else Collapse chain on a card with an arrow."
   (cond ((toko--archived-node-p node)
-         (list :key 'toko-restore :icon (toko--icon "restore") :tip "Restore (U)"
-               :run (toko--on-card #'toko-restore)))
+         (toko--button 'toko-restore))
         ((and (toko-agent-card-choices (toko--node-card node))
               (null (toko-thread-children (toko--node-card node))))
          (list :key 'toko-choose :icon (toko--icon "list") :tip "Choose"
                :run #'toko-agent-choices-panel))
         ((toko-agent-answer-p node)
-         (list :key 'toko-reply :icon (toko--icon "reply") :tip "Reply"
-               :run (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
+         (toko--button 'toko-reply))
         ((toko-thread-row (toko--node-card node))
-         (list :key 'toko-thread :icon (toko--icon "thread") :tip "View thread (v)"
-               :run (lambda (id) (toko-thread (toko--node-card (rary-node id))))))
+         (toko--button 'toko-thread))
         ((cdr (toko-stack-chain (rary-node-id node)))
-         (list :key 'toko-stack-collapse :icon (toko--icon "layers") :tip "Collapse chain (K)"
-               :run #'toko-stack-collapse))))
+         (toko--button 'toko-stack-collapse))))
 
 (defun toko--format-button (node)
   "Return the format button of the card NODE: \"MD\" or \"Org\".
@@ -2184,13 +2148,9 @@ This is in `rary-node-actions-filter-functions'."
    ((toko--node-card node)
     (let ((bar (delq nil
                      (list (cl-find 'edit buttons :key (lambda (b) (plist-get b :key)))
-                           (list :key 'toko-send :icon (toko--icon "send") :tip "Send to agent (a)"
-                                 :run #'toko-agent-send-button)
-                           (list :key 'toko-copy-text :icon (toko--icon "copy") :tip "Copy text (w)"
-                                 :run (toko--on-card #'toko-copy-text))
-                           (and (toko-card-images node)
-                                (list :key 'toko-copy-image :icon (toko--icon "image")
-                                      :tip "Copy image (W)" :run (toko--on-card #'toko-copy-image)))
+                           (plist-put (toko--button 'toko-send) :run #'toko-agent-send-button)
+                           (toko--button 'toko-copy-text)
+                           (and (toko-card-images node) (toko--button 'toko-copy-image))
                            (toko--context-button node)
                            (toko--format-button node)
                            (list :key 'toko-more :icon (toko--icon "ellipsis") :tip "More actions"
@@ -2200,8 +2160,7 @@ This is in `rary-node-actions-filter-functions'."
         bar)))
    ((eq (rary-node-kind node) 'image)
     (append (take 1 buttons)
-            (list (list :key 'toko-copy-image :icon (toko--icon "image") :tip "Copy image (W)"
-                        :run (toko--on-card #'toko-copy-image)))
+            (list (toko--button 'toko-copy-image))
             (cdr buttons)))
    (t buttons)))
 
@@ -2226,70 +2185,97 @@ value of the row.  SPEC has no :sections and no :buttons."
                     (funcall fn value)))
          ('run (when value (funcall fn value))))))))
 
-(defun toko--card-actions (node)
-  "Return the actions of the card NODE for its More panel.
-Each action is (KEY TITLE HINT RUN DISABLED): RUN is a function of the
-node ID, HINT the key of the action or nil."
-  (let ((card (toko--node-card node))
-        (id (rary-node-id node)))
-    (delq nil
-          (list (list 'edit "Edit" "RET" #'rary-actions-edit)
-                (list 'send "Send to agent..." "a" (toko--on-card #'toko-send-to-agent))
-                (list 'later "Send later..." "A" (toko--on-card #'toko-send-later))
-                (and (toko-agent-card-agent-tag card)
-                     (list 'send-each "Send each..." "E" (toko--on-card #'toko-send-each)))
-                (list 'copy-text "Copy text" "w" (toko--on-card #'toko-copy-text))
-                (list 'copy-image "Copy image" "W" (toko--on-card #'toko-copy-image)
-                      (not (toko-card-images node)))
-                (list 'duplicate "Duplicate" "d" (toko--on-card #'rary-duplicate))
-                (list 'color "Color..." "c" (toko--on-card #'rary-set-color))
-                (list 'tags "Tags..." "t" (toko--on-card #'toko-set-tags))
-                (let ((other (if (eq (rary-node-format node) 'markdown) 'org 'markdown)))
-                  (list 'format (format "Format: %s" (toko--format-name other)) "F"
-                        (lambda (id) (toko-set-format (list (rary-node id)) other))))
-                (list 'history "History" "h" (toko--on-card #'toko-history))
-                (and (toko-thread-row card)
-                     (list 'thread "View thread" "v" (toko--on-card #'toko-thread)))
-                (and (toko-agent-answer-p node)
-                     (list 'reply "Reply" nil (lambda (id) (rary-select (list id)) (toko-agent-reply id))))
-                (and (toko-agent-terminal-p node)
-                     (list 'terminal "Open in terminal" nil (toko--on-card #'toko-agent-open-terminal)))
-                (and (toko-agent-card-changes card)
-                     (list 'changes "Review changes" nil (toko--on-card #'toko-review-changes)))
-                (and (cdr (toko-stack-chain id))
-                     (list 'collapse "Collapse chain" "K" #'toko-stack-collapse))
-                (if (toko--archived-node-p node)
-                    (list 'restore "Restore" "U" (toko--on-card #'toko-restore))
-                  (list 'archive "Archive" "DEL" (toko--on-card #'toko-archive)))
-                (list 'remove "Remove from board..." "S-DEL"
-                      (toko--on-card #'toko-remove-from-board))))))
+;; One table of the card actions for the context menu, More and the palette.
 
-(defconst toko--more-icons
-  '((edit . "edit") (send . "send") (later . "clock") (send-each . "send") (copy-text . "copy") (copy-image . "image")
-    (duplicate . "duplicate") (color . "color") (tags . "tag") (history . "history")
-    (thread . "thread") (reply . "reply") (terminal . "send") (changes . "view") (collapse . "layers") (restore . "restore")
-    (archive . "archive") (remove . "delete"))
-  "The icon name of each row of the More panel, by action key (see `toko--icon').
-The row Format has the icon of the format that it gives.")
+(defconst toko--actions
+  '((edit "Edit" rary-actions-edit "edit" :key rary-activate :not (menu palette))
+    (toko-send "Send to agent..." toko-send-to-agent "send")
+    (toko-send-now "Send with the last choices" toko-send-now nil
+     :key (universal-argument toko-send-to-agent) :not (more))
+    (toko-send-later "Send later..." toko-send-later "clock")
+    (toko-send-each "Send each..." toko-send-each "send"
+     :if (or (cdr (toko-agent-selected-cards)) (toko-agent-card-agent-tag card)))
+    (toko-copy-text "Copy text" toko-copy-text "copy")
+    (toko-copy-image "Copy image" toko-copy-image "image" :enable (toko-card-images node))
+    (duplicate "Duplicate" rary-duplicate "duplicate" :not (menu palette))
+    (color "Color..." rary-set-color "color" :not (menu palette))
+    (toko-tags "Tags..." toko-set-tags "tag")
+    (toko-format "Format" toko-set-format nil :not (menu))
+    (toko-history "History" toko-history "history")
+    (toko-thread "View thread" toko-thread "thread" :if (toko-thread-row card))
+    (toko-reply "Reply" toko-agent-reply "reply" :if (toko-agent-answer-p node))
+    (toko-open-terminal "Open in terminal" toko-agent-open-terminal "source"
+     :if (toko-agent-terminal-p node))
+    (toko-review-changes "Review changes" toko-review-changes "view" :if (toko-agent-card-changes card))
+    (toko-stack-collapse "Collapse chain" toko-stack-collapse "layers"
+     :if (cdr (toko-stack-chain id)) :not (menu))
+    (toko-tidy-chain "Tidy chain" toko-tidy-chain nil :not (menu more))
+    (toko-restore "Restore" toko-restore "restore" :if (toko--archived-node-p node))
+    (toko-archive "Archive" toko-archive "archive" :if (not (toko--archived-node-p node)))
+    ;; The Delete item of rary: the node leaves the board, the card stays.
+    (delete "Remove from board..." toko-remove-from-board "delete"))
+  "The actions of a card: (KEY LABEL COMMAND ICON . PROPS), in the order of More.
+KEY is the key of the item in the context menu (see `toko--card-menu')
+and of the row in More.  COMMAND runs on the selected card; a function
+that is not a command gets the node ID.  ICON is the icon in More.
+PROPS: :if FORM shows the action only when FORM gives non-nil; :enable
+FORM disables it when FORM gives nil; :key COMMANDS shows their keys;
+:not PLACES leaves out the places `menu', `more' or `palette' (rary
+and toko-stack.el add some menu items).  A FORM sees `node', `card'
+and `id'.")
+
+(defun toko--key (commands)
+  "Return the text of the keys of COMMANDS in `toko-board-mode-map', or nil.
+COMMANDS is a command or a list of commands: their keys in a row, for
+example \"C-u a\" for (universal-argument toko-send-to-agent)."
+  (let ((keys (mapcar (lambda (c) (where-is-internal c toko-board-mode-map t))
+                      (ensure-list commands))))
+    (unless (memq nil keys)
+      (mapconcat #'key-description keys " "))))
+
+(defun toko--button (key)
+  "Return the action bar button of the action KEY of `toko--actions'.
+Its tip is the label and the key of the action."
+  (pcase-let* ((`(,_ ,label ,command ,icon . ,props) (assq key toko--actions))
+               (keys (toko--key (or (plist-get props :key) command))))
+    (list :key key :icon (toko--icon icon) :tip (if keys (format "%s (%s)" label keys) label)
+          :run (toko--on-card command))))
+
+(defun toko--card-actions (node &optional menu)
+  "Return the actions of the card NODE in More, or with MENU in the context menu.
+They are the rows of `toko--actions' that show for NODE.  Each is (KEY
+LABEL COMMAND ICON KEYS ENABLED): KEYS is the text of the keys or nil."
+  (let ((env `((node . ,node) (card . ,(toko--node-card node)) (id . ,(rary-node-id node)))))
+    (cl-loop for (key label command icon . props) in toko--actions
+             when (and (not (memq (if menu 'menu 'more) (plist-get props :not)))
+                       (eval (or (plist-get props :if) t) env))
+             collect (list key label command icon
+                           (toko--key (or (plist-get props :key) command))
+                           (and (eval (or (plist-get props :enable) t) env) t)))))
 
 (defun toko-card-more (id)
   "Show the More panel of the card node ID, next to the card.
-It lists all the actions of the card; a click on a row or `RET' runs it."
+It lists all the actions of the card; a click on a row or `RET' runs it.
+The row Format gives the other format, with its icon."
   (interactive (list (rary-node-id (toko--selected-card))))
   (let* ((node (rary-node id))
+         (other (if (eq (rary-node-format node) 'markdown) 'org 'markdown))
          (actions (toko--card-actions node)))
     (rary-select (list id))
     (toko--pick (list :title (truncate-string-to-width (or (rary-node-title node) "") 36 nil nil "...")
                       :icon (toko--icon "ellipsis") :anchor id :width 300)
-                (mapcar (lambda (a)
-                          (list :value (car a) :title (nth 1 a) :badge (nth 2 a) :disabled (nth 4 a)
-                                :icon (toko--icon
-                                       (if (eq (car a) 'format)
-                                           ;; The icon of the format that the row gives.
-                                           (if (eq (rary-node-format node) 'markdown) "format-org" "format-md")
-                                         (alist-get (car a) toko--more-icons)))))
+                (mapcar (pcase-lambda (`(,key ,label ,_ ,icon ,keys ,enabled))
+                          (let ((fmt (eq key 'toko-format)))
+                            (list :value key :badge keys :disabled (not enabled)
+                                  :title (if fmt (format "%s: %s" label (toko--format-name other)) label)
+                                  :icon (toko--icon (if fmt (if (eq other 'org) "format-org" "format-md")
+                                                      icon)))))
                         actions)
-                (lambda (key) (funcall (nth 3 (assq key actions)) id)))))
+                (lambda (key)
+                  (let ((command (nth 2 (assq key actions))))
+                    (if (commandp command)
+                        (funcall (toko--on-card command) id)
+                      (funcall command id)))))))
 
 ;;; Archive
 

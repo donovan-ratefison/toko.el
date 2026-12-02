@@ -177,7 +177,7 @@ Without a session file, the close gives a message and adds no card."
                       (list (and (lookup-key (toko--context-menu (make-sparse-keymap) (list 'node q) 0 0)
                                              [toko-open-terminal])
                                  t)
-                            (and (assq 'terminal (toko--card-actions node)) t)))))
+                            (and (assq 'toko-open-terminal (toko--card-actions node)) t)))))
           (should (equal (funcall has) '(nil nil)))
           (toko-thread-add card nil "answer" "fake" "s1")
           (should (equal (funcall has) '(t t)))
@@ -187,7 +187,7 @@ Without a session file, the close gives a message and adds no card."
                 (with-current-buffer thread
                   (should (string-search "[Open in terminal]" (buffer-string)))
                   ;; The header line action and the key t open the last message.
-                  (should (assoc "Terminal" toko-thread--actions))
+                  (should (assoc "Open in terminal" toko-thread--actions))
                   (should (eq (keymap-lookup toko-thread-mode-map "t") #'toko-thread-terminal))
                   (let (got)
                     (cl-letf (((symbol-function 'toko-agent-open-terminal) (lambda (c) (setq got c))))

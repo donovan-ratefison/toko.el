@@ -334,7 +334,7 @@ a card of a thread and an answer; a row runs its action."
               ;; No image: Copy image is there, but disabled.
               (should (plist-get (nth 4 rows) :disabled)))
             ;; A click on a row runs it and closes the panel.
-            (toko-look-test--click 'copy-text)
+            (toko-look-test--click 'toko-copy-text)
             (should-not (rary-panel))
             (should (equal (car kill-ring) "Refactor the parser\n\nSplit it."))
             ;; A key that moves in the list does not run; RET does.
@@ -345,7 +345,7 @@ a card of a thread and an answer; a row runs its action."
                              "Remove from board...")))
             (cl-letf (((symbol-function 'toko-read-tags) (lambda (_) '("todo"))))
               (let ((last-input-event ?j))
-                (rary-panel--set 'pick 'tags))
+                (rary-panel--set 'pick 'toko-tags))
               (should (rary-panel))
               (should (equal (plist-get (toko-card (toko--node-card (rary-node l2))) :tags) ""))
               (rary-panel-accept))
@@ -353,7 +353,7 @@ a card of a thread and an answer; a row runs its action."
             ;; Archive: the card leaves the board; undo brings it back.
             (let ((card (toko--node-card (rary-node l2))))
               (toko-card-more l2)
-              (toko-look-test--click 'archive)
+              (toko-look-test--click 'toko-archive)
               (should-not (rary-node l2))
               (should (plist-get (toko-card card) :archived))
               (rary-undo)
