@@ -776,6 +776,17 @@ cards that are not archived, the last updated first.
 - The search field has the focus: type to search. The rows change at
   each key. Each word finds the words that start with it, in the
   title, the text and the tags.
+- Filters in the search text: `tag:NAME` (the cards with that tag;
+  two `tag:` filters give the cards with both tags), `board:NAME` (the
+  cards on that board: the board with that name, else the first board
+  whose name starts with NAME, without case), `after:YYYY-MM-DD` (the
+  cards changed on that day or later) and `before:YYYY-MM-DD` (the
+  cards changed before that day). Put a value with spaces in double
+  quotes: `board:"Main board"`. The keys have no case. The other words
+  are the search. Filters with no word show all the cards of the
+  filters, the last updated first. A bad date or an unknown board
+  gives no row and a hint, for example "No board named X". While the
+  field is empty, a line under it shows the filters.
 - A row shows the title of the card. Under it, the tags (`#prompt
   #code`), then an excerpt: the part of the text with the match, else
   the start of the text, on one line. The badge at the right is the

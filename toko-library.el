@@ -13,7 +13,9 @@
 ;; `toko-library' (`/' or `s' on a board) shows all cards in a panel on
 ;; the board: the last updated first.  The search field searches as you
 ;; type (each word matches the start of a word of the title, the body or
-;; the tags).  A row shows the title, the tags and an excerpt with the
+;; the tags).  The filters tag:NAME, board:NAME, after:YYYY-MM-DD and
+;; before:YYYY-MM-DD in the search text limit the rows
+;; (`toko-library--parse').  A row shows the title, the tags and an excerpt with the
 ;; match, and the date of the last change.  A click on a row, or `RET',
 ;; puts the card on the board, or goes to it when the board has it.
 ;; The buttons act on the selected row: History, Edit, Delete (for
@@ -47,9 +49,47 @@
                               (t "%F"))
                         time)))
 
-(defun toko-library--rows ()
-  "Return the choice rows of the library panel for its search and filters.
-The detail is the stack, Archived, the format, the tags and the excerpt."
+(defun toko-library--parse (text)
+  "Return the search TEXT as a plist of words and filters.
+:text has the words for the full text search.  :tags has the NAME of
+each `tag:NAME'.  :board is the ID of the board of `board:NAME': the
+board with that name, else the first board whose name starts with it,
+without case.  :after and :before are the times of `after:YYYY-MM-DD'
+and `before:YYYY-MM-DD' (the start of the day).  :hint is a message for
+a bad date or an unknown board.  A value in double quotes can have
+spaces.  The keys have no case.  A key with no value does nothing."
+  (let ((pos 0) words tags board after before hint)
+    (while (string-match "\\([[:alpha:]]+\\):\\(\"[^\"]*\"?\\|[^[:space:]]*\\)\\|[^[:space:]]+" text pos)
+      (setq pos (match-end 0))
+      ;; `string-trim' changes the match data: it comes last.
+      (let* ((word (match-string 0 text))
+             (key (and (match-beginning 1) (downcase (match-string 1 text))))
+             (value (and key (string-trim (match-string 2 text) "\"" "\""))))
+        (cond ((not (member key '("tag" "board" "after" "before"))) (push word words))
+              ((string-empty-p value))
+              ((equal key "tag") (push value tags))
+              ((equal key "board")
+               (let ((boards (toko-boards)))
+                 (setq board (car (or (cl-find value boards :key #'cadr :test #'string-equal-ignore-case)
+                                      (cl-find value boards :key #'cadr
+                                               :test (lambda (v name) (string-prefix-p v name t))))))
+                 (unless board
+                   (setq hint (format "No board named %s" value)))))
+              (t (let ((time (ignore-errors
+                               (encode-time (append '(0 0 0) (nthcdr 3 (parse-time-string value)))))))
+                   ;; 2026-02-30 gives March 2: a bad date.
+                   (if (not (equal (and time (format-time-string "%F" time)) value))
+                       (setq hint (format "Bad date %s: use YYYY-MM-DD" value))
+                     (if (equal key "after")
+                         (setq after (float-time time))
+                       (setq before (float-time time)))))))))
+    (list :text (string-join (nreverse words) " ") :tags (nreverse tags)
+          :board board :after after :before before :hint hint)))
+
+(defun toko-library--rows (search)
+  "Return the choice rows of the library panel for SEARCH and the filters.
+SEARCH is a plist of `toko-library--parse'.  The detail is the stack,
+Archived, the format, the tags and the excerpt."
   (let ((hidden (toko-stack-hidden-cards)))
     (mapcar (lambda (c)
               (let* ((id (plist-get c :id))
@@ -66,13 +106,18 @@ The detail is the stack, Archived, the format, the tags and the excerpt."
                                                    tags (toko-excerpt c)))
                                " · ")
                       :badge (toko-library--date (plist-get c :updated)))))
-            (toko-search toko-library--query :tag toko-library--tag :archived toko-library--archived))))
+            (unless (plist-get search :hint)
+              (toko-search (plist-get search :text)
+                           :tag (append (plist-get search :tags) (ensure-list toko-library--tag))
+                           :board (plist-get search :board) :after (plist-get search :after)
+                           :before (plist-get search :before) :archived toko-library--archived)))))
 
 (defun toko-library--spec ()
   "Return the panel spec of the library of this board.
 The selected row is `toko-library--card' when it is still a row, else
 the first row."
-  (let* ((rows (toko-library--rows))
+  (let* ((search (toko-library--parse toko-library--query))
+         (rows (toko-library--rows search))
          (card (if (cl-find toko-library--card rows :key (lambda (r) (plist-get r :value)) :test #'equal)
                    toko-library--card
                  (plist-get (car rows) :value)))
@@ -87,6 +132,8 @@ the first row."
           :sections
           `((:items ((:type field :key search :prompt "Search cards" :value ,toko-library--query
                       :placeholder "Search titles, text and tags" :submit t)
+                     ,@(and (string-empty-p toko-library--query)
+                            '((:type text :face dim :text "Filters: tag:  board:  after:2026-11-01  before:")))
                      (:type toggle :key archived :label "Show archived cards" :value ,toko-library--archived)
                      ,@(and toko-library--tag
                             `((:type chips :key tag :value ,toko-library--tag
@@ -99,8 +146,9 @@ the first row."
              :items (,(if rows
                           `(:type choice :key card :radio nil :value ,card :rows ,rows)
                         `(:type text :face dim
-                          :text ,(if (string-empty-p toko-library--query) "No card yet."
-                                   "No card matches. Try other words, or show the archived cards."))))))
+                          :text ,(cond ((plist-get search :hint))
+                                       ((string-empty-p toko-library--query) "No card yet.")
+                                       (t "No card matches. Try other words, or show the archived cards.")))))))
           :buttons `((:key history :label "History")
                      (:key edit :label "Edit")
                      (:key delete :label "Delete...")

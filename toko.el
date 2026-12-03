@@ -450,13 +450,17 @@ Each word is a quoted string, so no word can be an FTS5 operator."
                (concat "\"" (string-replace "\"" "\"\"" word) "\"*"))
              (split-string text nil t) " "))
 
-(cl-defun toko-search (&optional text &key tag archived (limit 500))
-  "Return the cards that match TEXT and TAG, the last updated first.
+(cl-defun toko-search (&optional text &key tag board after before archived (limit 500))
+  "Return the cards that match TEXT and the filters, the last updated first.
 TEXT is words; each word matches the start of a word of the title, the
-body or the tags.  TAG is one tag.  ARCHIVED non-nil also returns the
-archived cards.  Each card is a plist of `toko-card' with :snippet,
-a part of the body with the matches between the characters 1 and 2."
-  (let ((query (and text (split-string text nil t) (toko--fts-query text))))
+body or the tags.  TAG is one tag or a list of tags: a card must have
+all of them.  BOARD is the ID of a board: a card must be on it.  AFTER
+and BEFORE are times: the last update of a card is at AFTER or later,
+and before BEFORE.  ARCHIVED non-nil also returns the archived cards.
+Each card is a plist of `toko-card' with :snippet, a part of the body
+with the matches between the characters 1 and 2."
+  (let ((query (and text (split-string text nil t) (toko--fts-query text)))
+        (tags (ensure-list tag)))
     (mapcar (lambda (row)
               (append (toko--card-plist row) (list :snippet (car (last row)))))
             (toko--select
@@ -466,10 +470,14 @@ a part of the body with the matches between the characters 1 and 2."
                                   JOIN cards_fts ON cards_fts.rowid = c.rowid AND cards_fts MATCH ?"
                        ", NULL FROM cards c")
                      " WHERE (? OR c.archived = 0)"
-                     (if tag " AND instr(c.tags, ?) > 0" "")
+                     (mapconcat (lambda (_) " AND instr(c.tags, ?) > 0") tags "")
+                     (if board " AND c.id IN (SELECT card FROM placements WHERE board = ?)" "")
+                     (if after " AND c.updated >= ?" "")
+                     (if before " AND c.updated < ?" "")
                      " ORDER BY c.updated DESC LIMIT ?")
              (append (and query (list query)) (list (if archived 1 0))
-                     (and tag (list (concat ":" tag ":"))) (list limit))))))
+                     (mapcar (lambda (tag) (concat ":" tag ":")) tags)
+                     (delq nil (list board after before)) (list limit))))))
 
 (defun toko-excerpt (card &optional width)
   "Return the excerpt of the plist CARD of `toko-search' as plain text on one line.

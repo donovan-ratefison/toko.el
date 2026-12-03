@@ -425,6 +425,77 @@ An empty new card goes with its last placement."
         (rary-panel-cancel)
         (should-not (rary-panel))))))
 
+(ert-deftest toko-test-library-parse ()
+  "The search text gives the words, the tags, the board, the dates and a hint."
+  (toko-test--with-db
+    (let ((main (toko-board-create "Main"))
+          (main-board (toko-board-create "Main board"))
+          (work (toko-board-create "Work"))
+          (nov (float-time (encode-time '(0 0 0 1 11 2026 nil -1 nil)))))
+      (should (equal (toko-library--parse "fix TAG:code parser Tag:\"to do\"")
+                     '(:text "fix parser" :tags ("code" "to do") :board nil :after nil :before nil :hint nil)))
+      ;; The exact name first, else a prefix, without case.
+      (should (eql (plist-get (toko-library--parse "board:main") :board) main))
+      (should (eql (plist-get (toko-library--parse "BOARD:\"main BO\"") :board) main-board))
+      (should (eql (plist-get (toko-library--parse "board:wo") :board) work))
+      (should (equal (plist-get (toko-library--parse "board:\"No such\"") :hint) "No board named No such"))
+      (should (equal (toko-library--parse "after:2026-11-01 Before:2026-11-01")
+                     (list :text "" :tags nil :board nil :after nov :before nov :hint nil)))
+      (dolist (bad '("after:2026-02-30" "before:soon" "after:2026-11-1"))
+        (should (string-prefix-p "Bad date " (plist-get (toko-library--parse bad) :hint))))
+      ;; A key with no value does nothing; other keys are words.
+      (should (equal (plist-get (toko-library--parse "tag: x title:y \"a b\"") :text) "x title:y \"a b\""))
+      (should-not (plist-get (toko-library--parse "tag: board:\"") :hint)))))
+
+(ert-deftest toko-test-library-filters ()
+  "The filters of the search text choose the rows of the library panel."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (old (toko-card-create :title "Old plan" :tags '("plan")))
+           (new (toko-card-create :title "New plan" :tags '("plan" "code")))
+           (other (toko-card-create :title "Notes" :tags '("code")))
+           (work (toko-board-create "Work board"))
+           (board (toko-test--open "A"))
+           (titles (lambda () (mapcar (lambda (r) (plist-get r :title)) (toko-test--library-rows))))
+           (texts (lambda () (cl-loop for sec in (plist-get (rary-panel) :sections)
+                                      append (cl-loop for i in (plist-get sec :items)
+                                                      when (eq (plist-get i :type) 'text)
+                                                      collect (plist-get i :text))))))
+      (cl-loop for (card time) in (list (list old (float-time (encode-time '(0 0 12 15 10 2026 nil -1 nil))))
+                                        (list new (float-time (encode-time '(0 0 12 15 11 2026 nil -1 nil))))
+                                        (list other (float-time (encode-time '(0 0 12 1 12 2026 nil -1 nil)))))
+               do (toko--exec "UPDATE cards SET updated = ? WHERE id = ?" (list time card)))
+      (dolist (card (list old new))
+        (toko--exec "INSERT INTO placements (board, node, card) VALUES (?, ?, ?)" (list work card card)))
+      (with-current-buffer board
+        (toko-library)
+        ;; The hint of the filters shows while the field is empty.
+        (should (member "Filters: tag:  board:  after:2026-11-01  before:" (funcall texts)))
+        (rary-panel--set 'search "tag:plan")
+        (should (equal (funcall titles) '("New plan" "Old plan")))
+        (should-not (cl-find "Filters: " (funcall texts) :test #'string-prefix-p))
+        (rary-panel--set 'search "tag:plan tag:code")
+        (should (equal (funcall titles) '("New plan")))
+        (rary-panel--set 'search "board:\"work board\"")
+        (should (equal (funcall titles) '("New plan" "Old plan")))
+        (rary-panel--set 'search "board:work old")
+        (should (equal (funcall titles) '("Old plan")))
+        (rary-panel--set 'search "after:2026-11-01")
+        (should (equal (funcall titles) '("Notes" "New plan")))
+        (rary-panel--set 'search "before:2026-11-15 after:2026-10-01")
+        (should (equal (funcall titles) '("Old plan")))
+        (rary-panel--set 'search "board:nowhere")
+        (should-not (toko-test--library-rows))
+        (should (member "No board named nowhere" (funcall texts)))
+        (rary-panel--set 'search "before:2026-13-01")
+        (should (member "Bad date 2026-13-01: use YYYY-MM-DD" (funcall texts)))
+        ;; The tag chips and tag: of the text together.
+        (rary-panel--set 'search "")
+        (toko-library-filter-tag "code")
+        (should (equal (funcall titles) '("Notes" "New plan")))
+        (rary-panel--set 'search "tag:plan")
+        (should (equal (funcall titles) '("New plan")))))))
+
 (ert-deftest toko-test-library-speed ()
   "The library panel with 500 cards: a search shows its rows fast."
   (toko-test--with-db
