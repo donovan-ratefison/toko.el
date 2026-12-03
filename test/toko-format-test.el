@@ -370,7 +370,7 @@ empty first line keeps the title.  \\`C-x C-s' keeps the first line."
                       (rary-context-menu hit 0 0)))
                (menu (rary-context-menu hit 0 0)))
           (should (equal (toko-format-test--top menu)
-                         '("Edit" "Send to agent..." "Send" "Tags..." "Color" "Format" "Copy"
+                         '("Edit" "Send to agent..." "Send" "Remind me..." "Tags..." "Color" "Format" "Copy"
                            "Arrange" "Archive" "More")))
           (should (lookup-key menu [toko-menu-send toko-send-later]))
           (should (lookup-key menu [toko-menu-copy toko-copy-text]))

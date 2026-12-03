@@ -202,7 +202,10 @@ A link to rary.el (for example in a build directory) leads to its target."
     ;; 12: the files that the run of an answer changed: two git trees
     ;; of its folder (toko-agent.el).
     ("CREATE TABLE changes (card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
-        dir TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, files INTEGER NOT NULL)"))
+        dir TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, files INTEGER NOT NULL)")
+    ;; 13: the reminders of the cards, one per card (toko-remind.el).
+    ("CREATE TABLE reminders (card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+        at REAL NOT NULL)"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -247,8 +250,9 @@ Add a new step at the end; never change an old one.")
             (setq toko-appearance appearance)
             (toko--look-changed)))
         ;; Each entry point opens the database first: the scheduled
-        ;; sends come back without a board on the screen.
-        (toko-scheduled-restore)))
+        ;; sends and the reminders come back without a board on the screen.
+        (toko-scheduled-restore)
+        (toko-remind-restore)))
     toko--db))
 
 (defun toko-close ()
@@ -1237,6 +1241,7 @@ The library uses it to show the new state.")
   "R" #'toko-runs
   "i" #'toko-tasks
   "J" #'toko-tasks-next
+  "@" #'toko-remind
   "S" #'toko-scheduled
   "b" #'toko-boards-panel
   "?" #'toko-help
@@ -1303,6 +1308,7 @@ back to it.  Keys of rary boards work, and:
   (require 'toko-queue)
   (require 'toko-stack)
   (require 'toko-ui)
+  (require 'toko-remind)
   ;; A selection of the card of an answer removes it from the inbox.
   (add-hook 'rary-selection-changed-hook #'toko-tasks--selected nil t))
 
@@ -1692,7 +1698,7 @@ VALUE.  The other items show KEYS."
   '(rary-text-follow rary-text-edit toko-choose toko-reply toko-open-terminal toko-review-changes
     toko-thread
     "--"
-    toko-send ("Send" toko-send-now toko-send-later toko-send-each)
+    toko-send ("Send" toko-send-now toko-send-later toko-send-each) toko-remind
     "--"
     toko-tags color toko-format toko-paste-image
     ("Copy" toko-copy-text toko-copy-image copy cut duplicate)
@@ -2113,6 +2119,7 @@ A click on a row, or `RET', calls FN with the value of the row."
     (toko-send-later "Send later..." toko-send-later "clock")
     (toko-send-each "Send each..." toko-send-each "send"
      :if (or (cdr (toko-agent-selected-cards)) (toko-agent-card-agent-tag card)))
+    (toko-remind "Remind me..." toko-remind "bell")
     (toko-copy-text "Copy text" toko-copy-text "copy")
     (toko-copy-image "Copy image" toko-copy-image "image" :enable (toko-card-images node))
     (duplicate "Duplicate" rary-duplicate "duplicate" :not (menu palette))
@@ -2704,6 +2711,8 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-tasks "toko-queue" "Show the running sends and the answers that wait." t)
 (autoload 'toko-tasks-next "toko-queue" "Open the next answer, failure or reminder." t)
 (autoload 'toko-scheduled-restore "toko-queue" "Start the timers of the scheduled sends.")
+(autoload 'toko-remind "toko-remind" "Remind me of the selected cards at a time." t)
+(autoload 'toko-remind-restore "toko-remind" "Start the timers of the reminders.")
 (autoload 'toko-tags "toko-tags" "Show the tags in a panel: order, color, style and favorite." t)
 (autoload 'toko-legend "toko-tags" "Show the legend of the board: its tags with a style or a color." t)
 (autoload 'toko-palette "toko-palette" "Show the command palette of the board." t)

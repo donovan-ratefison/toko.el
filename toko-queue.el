@@ -55,22 +55,31 @@
   "Return the file name of the database of `toko-directory'."
   (expand-file-name "toko.db" toko-directory))
 
-(defun toko-queue--label (at)
+(defun toko-queue--label (at &optional word)
   "Return the label of a send at the float time AT: \"later 18:00\".
-A send on another day also shows the date."
-  (format-time-string (if (equal (format-time-string "%F" at) (format-time-string "%F"))
-                          "later %H:%M" "later %F %H:%M")
+WORD, for example \"remind\", replaces \"later\".  A time on another day
+also shows the date."
+  (format-time-string (concat (or word "later")
+                              (if (equal (format-time-string "%F" at) (format-time-string "%F"))
+                                  " %H:%M" " %F %H:%M"))
                       at))
 
+(defun toko-queue--labels (card)
+  "Return the labels of CARD: its scheduled sends, then its reminder.
+A reminder shows \"remind 18:00\", and \"reminder due\" after its time
+\(toko-remind.el)."
+  (append (mapcar (lambda (row) (toko-queue--label (car row)))
+                  (toko--select "SELECT at FROM scheduled WHERE card = ? ORDER BY at" (list card)))
+          (mapcar (lambda (row) (if (<= (car row) (float-time)) "reminder due"
+                                  (toko-queue--label (car row) "remind")))
+                  (toko--select "SELECT at FROM reminders WHERE card = ?" (list card)))))
+
 (defun toko-queue--show-labels (card)
-  "Show the labels of the scheduled sends of CARD on all boards."
-  (let ((labels (mapcar (lambda (row) (toko-queue--label (car row)))
-                        (toko--select "SELECT at FROM scheduled WHERE card = ? ORDER BY at"
-                                      (list card)))))
-    (if labels
-        (puthash card labels toko--card-labels)
-      (remhash card toko--card-labels))
-    (toko--show-card card)))
+  "Show the labels of CARD (`toko-queue--labels') on all boards."
+  (if-let* ((labels (toko-queue--labels card)))
+      (puthash card labels toko--card-labels)
+    (remhash card toko--card-labels))
+  (toko--show-card card))
 
 (defun toko-queue--arm (id at)
   "Start the timer of the scheduled send ID at the float time AT.
@@ -141,13 +150,13 @@ function each time it opens."
     (when (or held (toko--select "SELECT 1 FROM queued LIMIT 1"))
       ;; Not inside the open of the database: the sends open board buffers.
       (run-at-time 0 nil #'toko-queue-resume (toko-queue--file) held))
-    (clrhash toko--card-labels)
-    (pcase-dolist (`(,id ,card ,at) (toko--select "SELECT id, card, at FROM scheduled ORDER BY at"))
+    (pcase-dolist (`(,id ,at) (toko--select "SELECT id, at FROM scheduled ORDER BY at"))
       (unless (cl-find-if (lambda (h) (and (equal (car h) "scheduled") (eql (cadr h) id))) held)
-        (toko-queue--arm id at))
-      (push (toko-queue--label at) (gethash card toko--card-labels))))
-  (maphash (lambda (card labels) (puthash card (nreverse labels) toko--card-labels))
-           toko--card-labels))
+        (toko-queue--arm id at))))
+  ;; The labels of the scheduled sends and of the reminders.
+  (clrhash toko--card-labels)
+  (pcase-dolist (`(,card) (toko--select "SELECT card FROM scheduled UNION SELECT card FROM reminders"))
+    (puthash card (toko-queue--labels card) toko--card-labels)))
 
 ;;;###autoload
 (defun toko-send-later (node agent time &optional context clear model extra)
@@ -519,7 +528,7 @@ Update the toolbars of the boards, the mode line, the list of
                          (list :value i :title (plist-get i :title)
                                :icon (toko--icon (pcase (plist-get i :kind)
                                                    ('answer "reply") ('failed "marks/exclamation")
-                                                   (_ "clock")))
+                                                   (_ "bell")))
                                :detail (format "%s · %s" (toko-tasks--what i)
                                                (format-time-string "%H:%M" (plist-get i :time)))))
                        toko-tasks--items))))
@@ -768,28 +777,35 @@ A message shows in all cases.  In batch mode the default is `never'."
     ('never nil)
     (_ (not (toko-tasks--seen-p (current-buffer))))))
 
+(defun toko-queue--desktop (title body show)
+  "Show a desktop notification with TITLE and BODY.
+Its action Show calls SHOW with no argument.  Without D-Bus, or on an
+error, show a message."
+  (unless (ignore-errors
+            (when (featurep 'dbusbind)
+              (require 'notifications)
+              (notifications-notify
+               :title title :body body :app-name "toko"
+               :actions '("show" "Show")
+               :on-action (lambda (_id key)
+                            (when (equal key "show")
+                              (funcall show))))
+              t))
+    (message "%s: %s" title body)))
+
 (defun toko-queue--notify (title question card &optional item)
   "Show a notification with TITLE and the title of the QUESTION card.
 Its action Show opens ITEM of the inbox (`toko-tasks-open') while ITEM
-waits, else it opens the current board and shows CARD there.  Without
-D-Bus, or on an error, show a message."
+waits, else it opens the current board and shows CARD there.  See
+`toko-queue--desktop'."
   (when (toko-queue--notify-p)
-    (let ((board toko--board)
-          (body (toko-queue--title question)))
-      (unless (ignore-errors
-                (when (featurep 'dbusbind)
-                  (require 'notifications)
-                  (notifications-notify
-                   :title title :body body :app-name "toko"
-                   :actions '("show" "Show")
-                   :on-action (lambda (_id key)
-                                (when (equal key "show")
-                                  (if (memq item toko-tasks--items)
-                                      (toko-tasks-open item)
-                                    (with-current-buffer (toko-open-board board)
-                                      (toko-place-card card))))))
-                  t))
-        (message "%s: %s" title body)))))
+    (let ((board toko--board))
+      (toko-queue--desktop title (toko-queue--title question)
+                           (lambda ()
+                             (if (memq item toko-tasks--items)
+                                 (toko-tasks-open item)
+                               (with-current-buffer (toko-open-board board)
+                                 (toko-place-card card))))))))
 
 (defun toko-queue--answered (question answer)
   "Tell that the ANSWER of QUESTION came (`toko-tasks--report'), and notify.

@@ -140,6 +140,7 @@ Emacs 32 with the canvas image type: the install script builds one.
 - [Agent skills](#agent-skills)
 - [Threads](#threads)
 - [Stacks](#stacks)
+- [Reminders](#reminders)
 - [History](#history)
 - [Export and import a board](#export-and-import-a-board)
 - [Import from Toko](#import-from-toko)
@@ -371,6 +372,7 @@ above it.
 | `R` | `toko-runs` | Show the list of the running and the queued sends. |
 | `i` | `toko-tasks` | Show the tasks: the running and queued sends, and the answers, failures and reminders that wait (see [Tasks and inbox](#tasks-and-inbox)). |
 | `J` | `toko-tasks-next` | Open the oldest answer, failure or reminder that waits. |
+| `@` | `toko-remind` | Set a reminder on the selected cards (see [Reminders](#reminders)). |
 | `S` | `toko-scheduled` | Show the list of the scheduled sends. |
 | `h` | `toko-history` | Show the versions of the selected card: view, compare and restore (see [History](#history)). |
 | `v` | `toko-thread` | Show the thread of the selected card as a chat (see [Threads](#threads)). |
@@ -428,7 +430,7 @@ and the context menu have it).
 More shows a panel next to the card with all the actions of the card
 and their keys: Edit, Send to agent..., Send later..., Send each...
 (on a card with an agent tag, or with two or more selected cards),
-Copy text, Copy image (dim when the card has no image), Duplicate,
+Remind me... (see [Reminders](#reminders)), Copy text, Copy image (dim when the card has no image), Duplicate,
 Color..., Tags..., Format: Markdown (Format: Org on a Markdown card),
 History, View thread (on a card of a thread), Reply (on an answer),
 Open in terminal (on an answer with a conversation), Review changes
@@ -451,6 +453,7 @@ A key shows as Emacs writes it, from the keymap of the board. The context menu o
 | Edit | Edit the card (`RET`). An answer also has Reply, a card of a thread View thread, a link under the pointer Follow link. |
 | Send to agent... | The Send dialog (`a`). |
 | Send | Send with the last choices (`C-u a`), Send later... (`A`). |
+| Remind me... | The panel Remind me (`@`, see [Reminders](#reminders)). |
 | Tags... | The tags of the card (`t`). |
 | Color | The colors of the card. |
 | Format | Org and Markdown, the current one marked (`F`). See [Card format](#card-format). |
@@ -2258,6 +2261,38 @@ a stack does not change it. An archived card is not in the context.
   `toko-stack-open-thread`.
 - `toko-stack-chain` returns the node IDs of the chain of a card.
 
+## Reminders
+
+A reminder brings a card back at a time that you give. Select one or
+more cards, then press `@` (or Remind me... in the context menu, the
+More panel or the command palette). The panel Remind me has the
+choices In 5 minutes, In 30 minutes, In 4 hours, Tomorrow 9:00 and Pick
+a time.... Pick a time... shows the field Remind at: type an Org date
+with a time, for example `+2h`, `18:00` or `fri 9:00`. The footer shows
+the time. `RET` (Set) sets the reminder, and a toast says
+"Reminder set: Tue 1 Dec, 18:00".
+
+- A card has one reminder. A new reminder replaces the old one. On a
+  card with a reminder, the panel starts with its time, the footer says
+  "Now: TIME", and Clear reminder removes it.
+- The card shows the label `remind 18:00` (with the date on another
+  day) after its tags, in italic, and `reminder due` after the time.
+- At the time, the reminder goes to the inbox (see
+  [Tasks and inbox](#tasks-and-inbox)). A toast "Reminder: TITLE" with
+  Show (`J`) shows on the board of the selected window, and it stays
+  until you act. When the selected window shows no board, a message
+  shows. When no frame of Emacs has the focus, a desktop notification
+  shows too (see `toko-agent-notify`).
+- Show, `J`, a click in the panel Tasks or a selection of the card
+  opens the card on its board (the last opened board with the card,
+  else the last opened board) and removes the reminder.
+- The table `reminders` keeps the reminders, so they survive a restart
+  of Emacs. A reminder whose time passed while Emacs was closed is due
+  when toko opens its database: one message says "3 reminders are due.
+  Press J on a board.".
+- A delete of the card also deletes its reminder. The export of a board
+  does not keep the reminders.
+
 ## History
 
 `h` on a card (or History in its context menu, or History in the
@@ -2439,6 +2474,9 @@ A second import of the same file makes no duplicates:
 - The table `queued` has one row per queued send, with the same values
   as `scheduled` (no time) and the time when it went to the queue. A
   row goes when its send starts or goes from the queue.
+- The table `reminders` has one row per card with a reminder: the card
+  and the time. A row goes when you clear the reminder, open it from
+  the inbox, or delete the card.
 - The table `settings` has one row per setting: a key and a JSON value.
   `last-agent` is the agent of the last send. `send:AGENT` has the last
   model, context and clear choice of AGENT. It also has `flags` (the

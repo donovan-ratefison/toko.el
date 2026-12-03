@@ -10,7 +10,7 @@ THEME ?= modus-operandi
 # source wins over an old .elc file.
 ELC = out/elc
 RARY_EL = rary-motion rary rary-fx rary-actions rary-image rary-group rary-text rary-live rary-panel
-EL = toko.el toko-library.el toko-tidy.el toko-agent.el toko-term.el toko-demo.el toko-capture.el toko-thread.el toko-history.el toko-queue.el toko-import.el toko-export.el toko-tags.el toko-stack.el toko-ui.el toko-palette.el toko-api.el
+EL = toko.el toko-library.el toko-tidy.el toko-agent.el toko-term.el toko-demo.el toko-capture.el toko-thread.el toko-history.el toko-queue.el toko-remind.el toko-import.el toko-export.el toko-tags.el toko-stack.el toko-ui.el toko-palette.el toko-api.el
 LOAD = -L . -L $(ELC) -L $(RARY) --eval "(setq load-prefer-newer t)"
 
 # A clean Emacs: no init file, theme $(1), and a clean frame for toko

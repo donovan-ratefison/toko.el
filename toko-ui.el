@@ -655,6 +655,7 @@ selected there.  A bad value shows the panel again."
                                      (rary-activate . "Edit the selected card")
                                      (toko-set-format . "Format: Org or Markdown")
                                      (toko-send-to-agent . "Send to agent")
+                                     (toko-remind . "Remind me at a time")
                                      (toko-thread . "View thread")
                                      (toko-archive . ,(format "Archive (%s shows the archived cards)"
                                                               (toko--key 'toko-toggle-archived)))
