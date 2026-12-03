@@ -293,6 +293,17 @@ The Send dialog shows all options (More options).
         (should (equal (plist-get (rary-panel) :title) "Welcome to toko.el"))
         ;; Two columns of keys.
         (should (equal (plist-get (rary-panel) :columns) '(360 420)))
+        ;; The logo at rest is the banner, in the title color of the board.
+        (should-not (plist-get (rary-panel) :icon))
+        (should (equal (plist-get (rary-panel) :banner)
+                       (list :svg (toko-logo-svg 0 0 0 0 nil (toko-logo-ink)) :height 88)))
+        ;; The pointer on the banner starts the animation of the logo.
+        (let ((rest (plist-get (plist-get (rary-panel) :banner) :svg)))
+          (toko-logo--hover-fn '(panel banner) nil nil)
+          (should (eq toko-logo--fire 'lit))
+          (should toko-logo--timer)
+          (toko-logo--tick)
+          (should-not (equal (plist-get (plist-get (rary-panel) :banner) :svg) rest)))
         (should (assoc "RET" (plist-get (toko-ui-test--item-of-type 'keys) :rows)))
         (let ((second (cl-find 2 (plist-get (rary-panel) :sections) :key (lambda (s) (plist-get s :column)))))
           (should (assoc "/" (plist-get (car (plist-get second :items)) :rows))))
@@ -304,6 +315,10 @@ The Send dialog shows all options (More options).
                          '("x" . "View thread"))))
         (rary-panel-accept)
         (should-not (rary-panel))
+        ;; Without the panel, the animation stops.
+        (toko-logo--tick)
+        (should-not toko-logo--timer)
+        (should (eq toko-logo--fire 'out))
         (should (eq (toko-setting "welcome-seen") t)))
       ;; Not a second time.
       (with-current-buffer (toko)

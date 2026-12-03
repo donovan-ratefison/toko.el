@@ -238,7 +238,8 @@ guide (this file, read only), Agent guide
 (see [Export and import a board](#export-and-import-a-board)) and Close. The row "Open the agent guide" of the command palette
 (`M-x toko-agent-guide`) also shows the agent guide. `?` on a
 board, the help button (a question mark) at the top right of the
-board, or `M-x toko-help` shows it again. The keys are in two columns,
+board, or `M-x toko-help` shows it again. The logo of toko is at the
+top of the panel: put the pointer on it to light the fire. The keys are in two columns,
 Cards and Boards and search, so the panel is low and wide. Each key
 comes from the keymap of the board. The key list shows the key of
 `toko-capture` when you bound one (`make run` binds

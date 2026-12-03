@@ -18,7 +18,8 @@
 ;;   line.  It starts with the last choices
 ;;   (`toko-agent-send-defaults'), so `a' then `RET' sends at once.
 ;; - `toko-help' (`?', the help button of the toolbar): the welcome
-;;   panel.  It opens once by itself on a new database.
+;;   panel, with the animated logo of toko (toko-logo.el).  It opens
+;;   once by itself on a new database.
 ;; - `toko-boards-panel' (`b', a click on the board title): the boards,
 ;;   with a search field.
 ;; - `toko-look' (`B', the palette button of the toolbar, the background
@@ -39,6 +40,7 @@
 (require 'toko)
 (require 'toko-agent)
 (require 'toko-herdr-agent)
+(require 'toko-logo)
 (require 'rary-panel)
 
 (declare-function org-read-date-analyze "org" (ans def defdecode))
@@ -1095,11 +1097,13 @@ the program or the directory in the file dialog."
   "Directory of the files of toko.")
 
 (defun toko-ui--help-spec ()
-  "Return the panel spec of the welcome panel."
+  "Return the panel spec of the welcome panel.
+Its banner is the logo of toko at rest (see toko-logo.el)."
   (list :title "Welcome to toko.el"
-        :subtitle (concat "Cards of Org or Markdown text, with tags, on boards. "
+        ;; One sentence on each centered line.
+        :subtitle (concat "Cards of Org or Markdown text, with tags, on boards.\n"
                           "Send a card to an agent: its answer comes back as a linked card.")
-        :icon (toko--icon "help")
+        :banner (list :svg (toko-logo-svg 0 0 0 0 nil (toko-logo-ink)) :height 88)
         ;; Two columns of keys: the panel is wide and low.
         :columns '(360 420)
         :sections
@@ -1162,6 +1166,7 @@ Outside a board, show the last board first."
   (interactive)
   (unless toko--board
     (toko))
+  (toko-logo-reset)
   (rary-show-panel (toko-ui--help-spec) #'toko-ui--help-callback))
 
 (defun toko-ui-welcome ()
