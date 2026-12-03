@@ -34,6 +34,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- herdr-core: in the chat view of a thread, `r` and the reply line write to the terminal of the last answer, as for a direct agent. They asked for an agent in the minibuffer. The thread shows the label of the session (`claude · rary / Emacs-Toko`), not the key `herdr-core:t36`.
 - herdr-core: a stop of the watcher (`toko-herdr-watch-stop`) no longer leaves an `hc events` process that toko does not know. `delete-process` runs the sentinels of the other processes, and a sentinel could start a new watcher during the stop.
 - herdr-core: the board, the toasts, the Tasks rows and `toko-runs` show the label of the session (`claude · rary / Emacs-Toko`), not the key `herdr-core:t2g` (`toko-agent-display-name`). The question of a claude permission prompt shows its command (the dashed rules around it are skipped), and the live node shows the question from its top.
 - The answer card of pi shows the answer again when the model sends the answer, uses a tool, then sends the toko-choices block alone: the card had only the choices. The answer of a send and the import of a terminal go back to the last text before the block (`toko-agent--answer-text`).

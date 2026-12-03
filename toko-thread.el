@@ -146,7 +146,9 @@ of its thread row."
 
 (defun toko-thread--name (msg)
   "Return the name of the author of the message MSG: \"You\" or the agent."
-  (if (equal (plist-get msg :role) "answer") (or (plist-get msg :agent) "Agent") "You"))
+  (if (equal (plist-get msg :role) "answer")
+      (if-let* ((agent (plist-get msg :agent))) (toko-agent-display-name agent) "Agent")
+    "You"))
 
 (defun toko-thread--title (msg)
   "Return the title of the message MSG to show, or nil.
@@ -386,7 +388,7 @@ window, the last actions that do not fit go."
                       (propertize title 'face '(toko-thread-title toko-thread))
                       (if agent
                           (concat (toko-thread--space 12)
-                                  (propertize agent 'face (list (toko-thread--agent-face agent)
+                                  (propertize (toko-agent-display-name agent) 'face (list (toko-thread--agent-face agent)
                                                                 'toko-thread)))
                         ""))))
     `(:eval (toko-thread--header-fit
@@ -643,7 +645,7 @@ its text."
     (setq start (point))
     (insert (propertize "\n" 'font-lock-face '((:height 0.5) toko-thread-composer)))
     (setq text (point))
-    (insert (propertize (format "Reply to %s..." agent) 'font-lock-face 'toko-thread-composer)
+    (insert (propertize (format "Reply to %s..." (toko-agent-display-name agent)) 'font-lock-face 'toko-thread-composer)
             (propertize "    r" 'font-lock-face '(toko-thread-meta toko-thread-composer))
             (propertize "\n" 'font-lock-face 'toko-thread-composer)
             (propertize "\n" 'font-lock-face '((:height 0.5) toko-thread-composer)))
@@ -713,7 +715,7 @@ point stays on its message, or at the end when it was at the end."
           toko-thread--end (point))
     (cond (toko-thread--pending
            (let ((agent (cdr toko-thread--pending)))
-             (toko-thread--insert-run (concat (propertize agent 'font-lock-face
+             (toko-thread--insert-run (concat (propertize (toko-agent-display-name agent) 'font-lock-face
                                                           (toko-thread--agent-face agent))
                                               (propertize " is answering..."
                                                           'font-lock-face 'toko-thread-meta))
@@ -860,11 +862,12 @@ The first line is the title of the new card, the rest is its body.
 
 (defun toko-thread--agent (cards)
   "Return the agent of the last answer of CARDS, or read an agent.
-Read one also when that agent is not in `toko-agents'."
+Read one also when that agent is not in `toko-agents' and is not a
+terminal of hc (\"herdr-core:ADDRESS\")."
   (let ((agent (cl-loop for c in (reverse cards)
                         for row = (toko-thread-row c)
                         when (equal (plist-get row :role) "answer") return (plist-get row :agent))))
-    (if (assoc agent (toko-agent-list)) agent (toko-agent--read))))
+    (if (or (toko-agent--herdr-p agent) (assoc agent (toko-agent-list))) agent (toko-agent--read))))
 
 (defun toko-thread--reply-of (thread)
   "Return the live composer that writes in the THREAD buffer, or nil."
@@ -900,7 +903,7 @@ types."
                                               "Close without a card")
                          (toko-thread--space 16)
                          (toko-thread--action "  Send  C-c C-c  " #'toko-thread-send
-                                              (format "Send to %s" agent) 'toko-thread-send)
+                                              (format "Send to %s" (toko-agent-display-name agent)) 'toko-thread-send)
                          (toko-thread--space 12))))
     (toko-thread--card-line
      (propertize " " 'display
@@ -996,7 +999,7 @@ session.  When the thread has no answer, read the agent."
   (let* ((path (toko-thread-path toko-thread--anchor))
          (last (or (cl-find-if #'toko-thread--answer-p path :from-end t) (car (last path))))
          (agent (toko-thread--agent path)))
-    (toko-thread--compose last last agent nil (format "Reply to %s" agent))))
+    (toko-thread--compose last last agent nil (format "Reply to %s" (toko-agent-display-name agent)))))
 
 (defun toko-thread-fork (card)
   "Write a new question that forks the thread at CARD, then send it.
@@ -1013,7 +1016,8 @@ Interactively, CARD is the message at point.  The rule:
   (let* ((parent (if (toko-thread--answer-p card) card (toko-thread-parent card)))
          (agent (toko-thread--agent (if parent (toko-thread-chain parent) (toko-thread-path card)))))
     (toko-thread--compose (or parent card) parent agent (null parent)
-                          (format "Fork of \"%s\" to %s" (plist-get (toko-card card) :title) agent))))
+                          (format "Fork of \"%s\" to %s" (plist-get (toko-card card) :title)
+                                  (toko-agent-display-name agent)))))
 
 (defun toko-thread-send ()
   "Make the card of the reply buffer, close the buffer and send the card.
@@ -1237,7 +1241,7 @@ a new buffer."
                                        'face 'toko-thread-title
                                        'action (lambda (_) (toko-thread root))
                                        'follow-link t 'help-echo "Open the thread")
-                                 (or (plist-get answer :agent) "")
+                                 (if-let* ((agent (plist-get answer :agent))) (toko-agent-display-name agent) "")
                                  (number-to-string (length path))
                                  (toko-thread--date last)))))
                (toko-thread-roots))))

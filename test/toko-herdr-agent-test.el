@@ -468,6 +468,30 @@ the waits are short."
         (toko-agent-choose-card answer 1)
         (should (toko-test--wait (lambda () (string-search "send -- t2g Push" (toko-herdr-agent-test--log)))))))))
 
+;; The chat view of a thread replies to the same terminal, without
+;; asking for an agent.
+(ert-deftest toko-herdr-agent-test-thread-reply ()
+  "r in the thread of a herdr-core answer writes to that terminal."
+  (toko-herdr-agent-test--with
+    (let ((run (toko-herdr-agent-test--sent (toko-agent-send (rary-node q) "herdr-core:t2g"))))
+      (toko-herdr-agent-test--reply run "---\ntitle: First\n---\nDone.")
+      (toko-herdr--set-status "t2g" 'idle)
+      (let ((thread (toko-thread (toko-herdr-agent-test--answer q))))
+        (unwind-protect
+            (cl-letf (((symbol-function 'toko-agent--read)
+                       (lambda (&rest _) (error "The agent must not be read"))))
+              (with-current-buffer thread
+                (should (string-search "Reply to claude · rary / Emacs-Toko..." (buffer-string)))
+                (toko-thread-reply))
+              (with-current-buffer "*toko reply*"
+                (should (equal (nth 2 toko-thread--target) "herdr-core:t2g"))
+                (should (equal toko-thread--label "Reply to claude · rary / Emacs-Toko"))
+                (insert "Why?\nTell me more.")
+                (toko-thread-send))
+              (should (toko-test--wait
+                       (lambda () (string-search "send -- t2g" (toko-herdr-agent-test--log))))))
+          (when (buffer-live-p thread) (kill-buffer thread)))))))
+
 (ert-deftest toko-herdr-agent-test-no-hc ()
   "Without hc: the tab says it, a send is refused, no hc process runs."
   (toko-herdr-agent-test--with
