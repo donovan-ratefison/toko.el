@@ -176,7 +176,7 @@ Signal a `user-error' when the field Remind at is bad."
                                :placeholder "+2h, 18:00, fri 9:00" :submit t
                                :error ,(toko-ui--error #'toko-ui--parse-time (alist-get 'at values))))))))
           :buttons `(,@(and old '((:key clear :label "Clear reminder")))
-                     (:key cancel :label "Cancel" :hint "Esc")
+                     (:key cancel-button :label "Cancel" :hint "Esc")
                      (:key set :label "Set" :hint "RET" :primary t)))))
 
 (defun toko-remind--show (&optional focus)
