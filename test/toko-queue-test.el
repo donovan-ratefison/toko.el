@@ -53,6 +53,10 @@ agent waits 1 second."
   "Return the title of node ID, or nil."
   (and (rary-node id) (rary-node-title (rary-node id))))
 
+(defun toko-queue-test--mode-line ()
+  "Return the text of the mode line without its spinner and its spaces."
+  (string-trim (replace-regexp-in-string "[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]" "" toko-queue--mode-line)))
+
 (defun toko-queue-test--goto (n)
   "Go to the entry N (from 0) of the current tabulated list."
   (goto-char (point-min))
@@ -224,7 +228,7 @@ agent waits 1 second."
         (should (string-prefix-p "[running 0:00] fake" (toko-queue-test--title (toko-queue-test--running qb))))
         (should (equal (mapcar (lambda (r) (plist-get r :card)) (toko-agent-runs))
                        (list (toko--node-card (rary-node qb)))))
-        (should (equal (string-trim toko-queue--mode-line) "toko: 1 running"))
+        (should (equal (toko-queue-test--mode-line) "toko: 1 running"))
         (should-not toko-agent--queue)
         (should (toko-test--wait
                  (lambda ()
@@ -335,13 +339,13 @@ agent waits 1 second."
     (let* ((q2 (toko-queue-test--card "Second card"))
            (l1 (toko-send-to-agent (rary-node q) "fake"))
            (l2 (toko-send-to-agent (rary-node q2) "fake")))
-      (should (equal (string-trim toko-queue--mode-line) "toko: 1 running, 1 queued"))
+      (should (equal (toko-queue-test--mode-line) "toko: 1 running, 1 queued"))
       (should (equal (get-text-property 1 'help-echo toko-queue--mode-line)
                      (concat "fake: Refactor the parser (running)\n"
-                             "fake: Second card (queued 1)\nmouse-1: show the list")))
+                             "fake: Second card (queued 1)\nmouse-1: show the tasks")))
       (should (eq (lookup-key (get-text-property 1 'local-map toko-queue--mode-line)
                               [mode-line mouse-1])
-                  #'toko-runs))
+                  #'toko-tasks))
       (toko-agent-stop l2)
       (toko-agent-stop l1)
       (should (equal toko-queue--mode-line "")))))
@@ -480,7 +484,7 @@ resume, the newest first, after the queued sends came back."
       (should (equal (toko-queue-test--rows)
                      `((,c2 "fake" "opus" "[\"--effort\",\"high\"]" nil)
                        (,c3 "fake" nil nil ,(format "[%S,%S]" c3 c4)))))
-      (should (equal (string-trim toko-queue--mode-line) "toko: 1 running, 2 queued"))
+      (should (equal (toko-queue-test--mode-line) "toko: 1 running, 2 queued"))
       ;; The first send has its prompt after the snapshot of its folder.
       (should (toko-test--wait (lambda () (file-exists-p log))))
       (let ((messages (toko-queue-test--restart buf)))
@@ -497,7 +501,7 @@ resume, the newest first, after the queued sends came back."
             (should (equal (rary-node-title (rary-node (plist-get (nth 1 runs) :live)))
                            "[queued 1] fake · Default model")))
           (should (equal (toko-queue-test--rows) `((,c3 "fake" nil nil ,(format "[%S,%S]" c3 c4)))))
-          (should (equal (string-trim toko-queue--mode-line) "toko: 1 running, 1 queued"))
+          (should (equal (toko-queue-test--mode-line) "toko: 1 running, 1 queued"))
           (with-current-buffer (save-window-excursion (toko-runs) (get-buffer "*toko runs*"))
             (should (equal (mapcar (lambda (e) (aref (cadr e) 1)) tabulated-list-entries)
                            '("Second card" "Third card"))))

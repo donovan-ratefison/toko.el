@@ -19,10 +19,20 @@
 ;;   and the send goes through the queue of its agent.  The card shows
 ;;   the label "later TIME" after its tags.  `toko-scheduled' lists the
 ;;   scheduled sends.
+;; - The inbox (`toko-tasks--items'): the answers and failures that
+;;   came while no frame with the focus showed their board, and the due
+;;   reminders of toko-remind.el.  A selection of the card, or
+;;   `toko-tasks-open', removes an item.
+;; - `toko-tasks' (i on a board): a panel with the running and queued
+;;   sends and the inbox.  The first toolbar button of each board shows
+;;   while a send runs or waits, or while the inbox has items.
+;;   `toko-tasks-next' (J) opens the oldest item.
 ;; - `toko-agent-mode-line-mode': the number of running and queued
-;;   sends in the mode line.  `toko-runs' lists them.
-;; - A desktop notification when an answer comes or a run fails, as
-;;   `toko-agent-notify' says.
+;;   sends and of items in the mode line, with a spinner while a send
+;;   runs.  `toko-runs' lists the sends, then the items.
+;; - A toast on the board of the run, or on the board of the selected
+;;   window, and a desktop notification when an answer comes or a run
+;;   fails, as `toko-agent-notify' says.
 
 ;;; Code:
 
@@ -318,6 +328,240 @@ with a message.  The database calls this function when it opens."
                                (aref (tabulated-list-get-entry) 0)))
       (toko-queue-cancel id))))
 
+;;; Inbox
+
+(defvar toko-tasks--items nil
+  "The inbox: the answers, failures and reminders that wait for the user.
+A list of plists, the newest first: (:kind KIND :board BOARD :card CARD
+:title TITLE :agent AGENT :time TIME :ack FUNCTION).  KIND is `answer',
+`failed' or `reminder'.  CARD is the card to show: the answer card, the
+question card of a failure, or the card of a reminder.  TITLE is the
+title of the question card, or of the card of a reminder.  ACK, a
+function or nil, runs with no argument when the item goes.")
+
+(defun toko-tasks-add (item)
+  "Add ITEM to the inbox, in place of an item with the same kind and card."
+  (setq toko-tasks--items
+        (cons item (cl-remove-if (lambda (i) (and (eq (plist-get i :kind) (plist-get item :kind))
+                                                  (equal (plist-get i :card) (plist-get item :card))))
+                                 toko-tasks--items)))
+  (toko-tasks--changed))
+
+(defun toko-tasks-ack (item)
+  "Remove ITEM from the inbox and call its :ack function."
+  (when (memq item toko-tasks--items)
+    (setq toko-tasks--items (delq item toko-tasks--items))
+    (when-let* ((ack (plist-get item :ack)))
+      (funcall ack))
+    (toko-tasks--changed)))
+
+(defun toko-tasks-ack-all ()
+  "Remove all items from the inbox."
+  (interactive)
+  (mapc #'toko-tasks-ack toko-tasks--items))
+
+(defun toko-tasks--failed-live (card)
+  "Return the red live node of a failed run of CARD on this board, or nil."
+  (and toko-agent--runs
+       (cl-loop for live being the hash-keys of toko-agent--runs using (hash-values run)
+                when (and (equal (plist-get run :card) card) (not (plist-get run :queued))
+                          (not (process-live-p (plist-get run :process))) (rary-node live))
+                return live)))
+
+(defun toko-tasks-open (item)
+  "Show the card of the inbox ITEM on its board, then remove ITEM.
+For a failure, show the red live node of the run when it is still on
+the board, else the question card."
+  (with-current-buffer (toko-open-board (plist-get item :board))
+    (if-let* ((live (and (eq (plist-get item :kind) 'failed)
+                         (toko-tasks--failed-live (plist-get item :card)))))
+        (progn (rary-select (list live))
+               (rary-reveal-node live))
+      (toko-place-card (plist-get item :card))))
+  (toko-tasks-ack item))
+
+;;;###autoload
+(defun toko-tasks-next ()
+  "Open the oldest answer, failure or reminder of the inbox (`toko-tasks-open')."
+  (interactive)
+  (if-let* ((item (car (last toko-tasks--items))))
+      (toko-tasks-open item)
+    (message "No answer or reminder waits.")))
+
+(defun toko-tasks--selected ()
+  "Remove the items of this board whose card is selected.
+This is in `rary-selection-changed-hook' of each board."
+  (when toko-tasks--items
+    (let ((cards (mapcar (lambda (id) (toko--node-card (rary-node id))) (rary-selected-nodes))))
+      (dolist (item toko-tasks--items)
+        (when (and (eql (plist-get item :board) toko--board)
+                   (member (plist-get item :card) cards))
+          (toko-tasks-ack item))))))
+
+(defun toko-tasks--prune ()
+  "Remove the items of the deleted cards and boards.
+This is in `toko-cards-changed-hook'."
+  (mapc #'toko-tasks-ack
+        (cl-remove-if (lambda (i) (and (toko-card (plist-get i :card))
+                                       (toko-board-name (plist-get i :board))))
+                      toko-tasks--items)))
+
+(add-hook 'toko-cards-changed-hook #'toko-tasks--prune)
+
+(defun toko-tasks--seen-p (buffer)
+  "Return non-nil when a window of a frame with the focus shows BUFFER."
+  (cl-some (lambda (w) (frame-focus-state (window-frame w)))
+           (get-buffer-window-list buffer nil 'visible)))
+
+(defun toko-tasks--what (item)
+  "Return what happened to ITEM: \"claude answered\", \"claude failed\" or \"Reminder\"."
+  (pcase (plist-get item :kind)
+    ('answer (format "%s answered" (plist-get item :agent)))
+    ('failed (format "%s failed" (plist-get item :agent)))
+    (_ "Reminder")))
+
+(defun toko-tasks--tell (item)
+  "Tell the new ITEM on the board of the selected window, else in the echo area.
+The toast of a reminder stays until the user acts."
+  (let ((buf (window-buffer)))
+    (if (buffer-local-value 'toko--board buf)
+        (with-current-buffer buf
+          (rary-show-toast (format "%s: %s" (toko-tasks--what item) (plist-get item :title))
+                           :action "Show" :hint (toko--key 'toko-tasks-next)
+                           :timeout (unless (eq (plist-get item :kind) 'reminder) 8)
+                           :callback (lambda () (toko-tasks-open item))))
+      (message "%s \"%s\" on board %s. Press i on a board or M-x toko-tasks-next"
+               (toko-tasks--what item) (plist-get item :title)
+               (toko-board-name (plist-get item :board))))))
+
+(defun toko-tasks--report (item text action callback)
+  "Tell that a run of the current board ended.
+When a frame with the focus shows the board, show a toast TEXT on it,
+with the button ACTION that calls CALLBACK, and return nil.  Else add
+ITEM, a plist with :kind, :card, :title and :agent, to the inbox and
+tell it (`toko-tasks--tell').  Return the new item."
+  (if (toko-tasks--seen-p (current-buffer))
+      (ignore (rary-show-toast text :action action :callback callback))
+    (let ((item (append item (list :board toko--board :time (float-time)))))
+      (toko-tasks-add item)
+      (toko-tasks--tell item)
+      item)))
+
+(defun toko-tasks--summary (runs items)
+  "Return the counts of RUNS and of the inbox ITEMS, or \"\".
+For example \"2 running, 1 queued, 1 answered, 1 failed, 1 reminder\".
+A count of zero does not show."
+  (let* ((queued (cl-count-if (lambda (r) (plist-get r :queued)) runs))
+         (kinds (mapcar (lambda (i) (plist-get i :kind)) items)))
+    (string-join
+     (cl-loop for (n . label) in `((,(- (length runs) queued) . "running") (,queued . "queued")
+                                   (,(cl-count 'answer kinds) . "answered")
+                                   (,(cl-count 'failed kinds) . "failed")
+                                   (,(cl-count 'reminder kinds)))
+              when (> n 0)
+              collect (if label (format "%d %s" n label) (toko--count n "reminder")))
+     ", ")))
+
+(defun toko-tasks--look (runs items)
+  "Return (:color HEX :spin BOOL), the look of the tasks for RUNS and ITEMS.
+Red with a failure in ITEMS, else green with an item, else amber.
+:spin is t while a send of RUNS runs or waits."
+  (list :color (cond ((memq 'failed (mapcar (lambda (i) (plist-get i :kind)) items)) "#dc2626")
+                     (items "#16a34a")
+                     (t "#d97706"))
+        :spin (and runs t)))
+
+(defun toko-tasks--button ()
+  "Return the toolbar button of the tasks, or nil.
+It shows while a send runs or waits, or while the inbox has items.  Its
+badge is the number of sends, else of items.  A full ring tells that
+nothing runs and items wait."
+  (let* ((runs (toko-agent-runs))
+         (n (length (or runs toko-tasks--items))))
+    (when (> n 0)
+      (list :key 'toko-tasks :icon (toko--icon "inbox")
+            :badge (if (> n 9) "9+" (number-to-string n))
+            :progress (and (not runs) 1)
+            :tip (toko--tip (concat "Tasks: " (toko-tasks--summary runs toko-tasks--items))
+                            'toko-tasks)))))
+
+(defun toko-tasks--changed ()
+  "Show the new state of the sends and of the inbox.
+Update the toolbars of the boards, the mode line, the list of
+`toko-runs' and the panel of `toko-tasks'.  This is in
+`toko-agent-runs-changed-hook'."
+  (let ((button (toko-tasks--button)))
+    ;; A board in its kill has no canvas (`rary--free'): skip it.
+    (dolist (buf (cl-remove-if-not (lambda (b) (buffer-local-value 'rary--board b)) (toko--boards)))
+      (with-current-buffer buf
+        (let ((has (cl-find 'toko-tasks (cadr (rary-toolbar)) :key (lambda (b) (plist-get b :key)))))
+          (cond ((and button has) (apply #'rary-update-toolbar-button 'toko-tasks (cddr button)))
+                ((or button has) (toko--set-toolbar))))
+        (when (equal (plist-get (rary-panel) :title) "Tasks")
+          (rary-panel-update (toko-tasks--spec))))))
+  (toko-queue--update-mode-line)
+  (toko-queue--runs-changed))
+
+(add-hook 'toko-agent-runs-changed-hook #'toko-tasks--changed)
+
+(defun toko-tasks--spec ()
+  "Return the panel spec of `toko-tasks'."
+  (let ((rows (append
+               (mapcar (lambda (r)
+                         (list :value (cons (plist-get r :board) (plist-get r :live))
+                               :title (toko-queue--title (plist-get r :card)) :icon (toko--icon "send")
+                               :detail (format "%s · %s" (plist-get r :agent)
+                                               (if (plist-get r :queued) (toko-queue--state r)
+                                                 (format-seconds "running %m:%02s"
+                                                                 (- (float-time) (plist-get r :time)))))))
+                       (toko-agent-runs))
+               (mapcar (lambda (i)
+                         (list :value i :title (plist-get i :title)
+                               :icon (toko--icon (pcase (plist-get i :kind)
+                                                   ('answer "reply") ('failed "marks/exclamation")
+                                                   (_ "clock")))
+                               :detail (format "%s · %s" (toko-tasks--what i)
+                                               (format-time-string "%H:%M" (plist-get i :time)))))
+                       toko-tasks--items))))
+    (list :title "Tasks" :icon (toko--icon "inbox") :width 480
+          :sections `((:items (,(if rows `(:type choice :key pick :value nil :radio nil :rows ,rows)
+                                  '(:type text :face dim :text "No task runs and no answer waits.")))))
+          :buttons (append (and toko-tasks--items '((:key ack-all :label "Mark all seen")))
+                           '((:key runs :label "Runs list")
+                             (:key close :label "Close" :hint "Esc"))
+                           (and rows '((:key open :label "Open" :hint "RET" :primary t)))))))
+
+(defun toko-tasks--run (value)
+  "Open the row VALUE of `toko-tasks': an inbox item, or (BOARD . LIVE) of a send."
+  (if (keywordp (car value))
+      (toko-tasks-open value)
+    (toko-queue--show-live (car value) (cdr value))))
+
+(defun toko-tasks--callback (action values)
+  "Answer the ACTION of the panel of `toko-tasks' with its VALUES.
+A click on a row opens it; a key that moves in the list only selects
+it, and RET opens it."
+  (let ((pick (alist-get 'pick values)))
+    (pcase action
+      ('change (when (and pick (mouse-event-p last-input-event))
+                 (rary-hide-panel)
+                 (toko-tasks--run pick)))
+      ('open (when pick (toko-tasks--run pick)))
+      ('ack-all (toko-tasks-ack-all))
+      ('runs (toko-runs)))))
+
+;;;###autoload
+(defun toko-tasks ()
+  "Show the running and queued sends, and the answers, failures and reminders.
+On a board, show them in a panel: a click on a send shows its live
+node, a click on an answer, a failure or a reminder shows its card and
+removes it from the list.  Outside a board, show `toko-runs'."
+  (interactive)
+  (if (not toko--board)
+      (toko-runs)
+    (rary-actions-hide t)
+    (rary-show-panel (toko-tasks--spec) #'toko-tasks--callback)))
+
 ;;; Running sends in the mode line
 
 (defvar toko-queue--mode-line ""
@@ -329,46 +573,69 @@ with a message.  The database calls this function when it opens."
   (let ((title (plist-get (toko-card card) :title)))
     (if (string-empty-p (or title "")) "(no title)" title)))
 
-(defun toko-queue-mode-line-text (runs)
-  "Return the mode line text of the RUNS of `toko-agent-runs'.
-For example \"toko: 2 running, 3 queued\".  A count of zero does not
-show; no run gives \"\"."
-  (let* ((queued (cl-count-if (lambda (r) (plist-get r :queued)) runs))
-         (running (- (length runs) queued))
-         (parts (delq nil (list (and (> running 0) (format "%d running" running))
-                                (and (> queued 0) (format "%d queued" queued))))))
-    (if parts (concat "toko: " (string-join parts ", ")) "")))
+(defun toko-queue-mode-line-text (runs &optional items)
+  "Return the mode line text of the RUNS of `toko-agent-runs' and the inbox ITEMS.
+For example \"toko: 2 running, 3 queued, 1 answered\".  A count of zero
+does not show; no run and no item gives \"\"."
+  (let ((summary (toko-tasks--summary runs items)))
+    (if (string-empty-p summary) "" (concat "toko: " summary))))
+
+(defconst toko-queue--frames "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+  "The frames of the spinner of the mode line.")
+
+(defvar toko-queue--spinner nil
+  "The timer of the spinner of the mode line, or nil.  It runs while a send runs.")
+
+(defvar toko-queue--frame 0 "The index of the frame of the spinner.")
+
+(defun toko-queue--spin ()
+  "Show the next frame of the spinner of the mode line."
+  (setq toko-queue--frame (% (1+ toko-queue--frame) (length toko-queue--frames)))
+  (toko-queue--update-mode-line))
 
 (defun toko-queue--update-mode-line ()
-  "Show the running and the queued sends in the mode line.
-This is in `toko-agent-runs-changed-hook'."
+  "Show the running and the queued sends and the inbox in the mode line.
+While a send runs, a spinner turns before the text.  The text has the
+color of `toko-tasks--look', in bold while the inbox has items."
   (let* ((runs (toko-agent-runs))
-         (text (toko-queue-mode-line-text runs)))
+         (text (toko-queue-mode-line-text runs toko-tasks--items)))
+    (cond ((and runs (not toko-queue--spinner))
+           (setq toko-queue--spinner (run-at-time 0.15 0.15 #'toko-queue--spin)))
+          ((and (not runs) toko-queue--spinner)
+           (cancel-timer toko-queue--spinner)
+           (setq toko-queue--spinner nil)))
     (setq toko-queue--mode-line
           (if (string-empty-p text) ""
-            (propertize (concat " " text " ")
+            (propertize (concat " " (and runs (string (aref toko-queue--frames toko-queue--frame) ?\s))
+                                text " ")
+                        'face (cons :foreground
+                                    (cons (plist-get (toko-tasks--look runs toko-tasks--items) :color)
+                                          (and toko-tasks--items '(:weight bold))))
                         'help-echo (concat (mapconcat (lambda (r)
-                                                        (format "%s: %s (%s)" (plist-get r :agent)
+                                                        (format "%s: %s (%s)\n" (plist-get r :agent)
                                                                 (toko-queue--title (plist-get r :card))
                                                                 (toko-queue--state r)))
-                                                      runs "\n")
-                                           "\nmouse-1: show the list")
+                                                      runs "")
+                                           (mapconcat (lambda (i)
+                                                        (format "%s: %s\n" (toko-tasks--what i)
+                                                                (plist-get i :title)))
+                                                      toko-tasks--items "")
+                                           "mouse-1: show the tasks")
                         'mouse-face 'mode-line-highlight
-                        'local-map (make-mode-line-mouse-map 'mouse-1 #'toko-runs))))
+                        'local-map (make-mode-line-mouse-map 'mouse-1 #'toko-tasks))))
     (force-mode-line-update t)))
 
 (define-minor-mode toko-agent-mode-line-mode
   "Show the number of running and queued sends to agents in the mode line.
-The text shows only while a send runs or waits, for example \"toko: 1
-running, 2 queued\".  A click on it shows `toko-runs'."
+The text shows only while a send runs or waits, or while the inbox has
+items, for example \"toko: 1 running, 2 queued, 1 answered\".  A click
+on it shows `toko-tasks'."
   :global t
   :init-value t
   :group 'toko
   (setq global-mode-string (remove 'toko-queue--mode-line (or global-mode-string '(""))))
   (when toko-agent-mode-line-mode
     (setq global-mode-string (append global-mode-string '(toko-queue--mode-line)))))
-
-(add-hook 'toko-agent-runs-changed-hook #'toko-queue--update-mode-line)
 
 ;;; The list of the running sends
 
@@ -383,8 +650,9 @@ running, 2 queued\".  A click on it shows `toko-runs'."
   "g" #'toko-runs-refresh)
 
 (define-derived-mode toko-runs-mode tabulated-list-mode "Runs"
-  "Major mode of the list of the running and the queued sends.
-The list shows the new state when a run starts or ends.
+  "Major mode of the list of the running and the queued sends, then the inbox.
+The inbox has the answers, failures and reminders that wait (see
+`toko-tasks').  The list shows the new state when a run starts or ends.
 
 \\{toko-runs-mode-map}"
   (setq tabulated-list-format [("Agent" 12 nil) ("Card" 40 nil) ("State" 10 nil) ("Time" 8 nil)
@@ -392,34 +660,41 @@ The list shows the new state when a run starts or ends.
         tabulated-list-padding 1
         tabulated-list-use-header-line nil
         header-line-format
-        (concat " " (toko-capture--button "Show" #'toko-runs-show "Show the live node on its board (RET)")
-                " " (toko-capture--button "Stop" #'toko-runs-stop "Stop the send at point (k)")
+        (concat " " (toko-capture--button "Show" #'toko-runs-show
+                                             "Show the live node or the card on its board (RET)")
+                " " (toko-capture--button "Stop" #'toko-runs-stop
+                                          "Stop the send at point, or remove the answer from the list (k)")
                 " " (toko-capture--button "Refresh" #'toko-runs-refresh "Read the list again (g)")
                 " " (toko-capture--button "Quit" #'quit-window "Quit the window (q)")))
   (tabulated-list-init-header))
 
 (defun toko-runs-refresh ()
-  "Read the running and the queued sends again.
-The time is the time since the start, or since the queue time."
+  "Read the running and the queued sends, then the inbox, again.
+The time of a send is the time since the start, or since the queue
+time.  The time of an item of the inbox is the time it came."
   (interactive)
   (setq tabulated-list-entries
-        (mapcar (lambda (r)
-                  (list (cons (plist-get r :board) (plist-get r :live))
-                        (vector (plist-get r :agent) (toko-queue--title (plist-get r :card))
-                                (toko-queue--state r)
-                                (format-seconds "%m:%02s" (- (float-time) (plist-get r :time)))
-                                (combine-and-quote-strings (plist-get r :extra)))))
-                (toko-agent-runs)))
+        (append
+         (mapcar (lambda (r)
+                   (list (cons (plist-get r :board) (plist-get r :live))
+                         (vector (plist-get r :agent) (toko-queue--title (plist-get r :card))
+                                 (toko-queue--state r)
+                                 (format-seconds "%m:%02s" (- (float-time) (plist-get r :time)))
+                                 (combine-and-quote-strings (plist-get r :extra)))))
+                 (toko-agent-runs))
+         (mapcar (lambda (i)
+                   (list i (vector (or (plist-get i :agent) "") (plist-get i :title)
+                                   (pcase (plist-get i :kind)
+                                     ('answer "answered") ('failed "failed") (_ "reminder"))
+                                   (format-time-string "%H:%M" (plist-get i :time)) "")))
+                 toko-tasks--items)))
   (tabulated-list-print t))
 
 (defun toko-queue--runs-changed ()
-  "Show the new state in the buffer of `toko-runs'.
-This is in `toko-agent-runs-changed-hook'."
+  "Show the new state in the buffer of `toko-runs'."
   (when-let* ((buf (get-buffer "*toko runs*")))
     (with-current-buffer buf
       (toko-runs-refresh))))
-
-(add-hook 'toko-agent-runs-changed-hook #'toko-queue--runs-changed)
 
 ;;;###autoload
 (defun toko-runs ()
@@ -438,17 +713,36 @@ This is in `toko-agent-runs-changed-hook'."
       (user-error "This send ended; press g"))
     id))
 
+(defun toko-runs--item ()
+  "Return the item of the inbox at point, or nil."
+  (let ((id (tabulated-list-get-id)))
+    (and (keywordp (car-safe id)) id)))
+
+(defun toko-queue--show-live (board live)
+  "Show the LIVE node of a send in the board buffer BOARD."
+  (pop-to-buffer-same-window board)
+  (rary-select (list live))
+  (rary-reveal-node live))
+
 (defun toko-runs-show ()
-  "Show the live node of the send at point on its board."
+  "Show the live node of the send at point on its board.
+On an item of the inbox, show its card (`toko-tasks-open')."
   (interactive)
-  (pcase-let ((`(,board . ,live) (toko-runs--id)))
-    (pop-to-buffer-same-window board)
-    (rary-select (list live))
-    (rary-reveal-node live)))
+  (if-let* ((item (toko-runs--item)))
+      (toko-tasks-open item)
+    (pcase-let ((`(,board . ,live) (toko-runs--id)))
+      (toko-queue--show-live board live))))
 
 (defun toko-runs-stop ()
-  "Stop the send at point.  For a running send, ask first."
+  "Stop the send at point.  For a running send, ask first.
+On an item of the inbox, remove it from the list with no question."
   (interactive)
+  (if-let* ((item (toko-runs--item)))
+      (toko-tasks-ack item)
+    (toko-runs--stop)))
+
+(defun toko-runs--stop ()
+  "Stop the send at point.  For a running send, ask first."
   (pcase-let ((`(,board . ,live) (toko-runs--id)))
     (when (or (string-prefix-p "queued" (aref (tabulated-list-get-entry) 2))
               (yes-or-no-p (format "Stop the run of %s on \"%s\"? "
@@ -472,12 +766,12 @@ A message shows in all cases.  In batch mode the default is `never'."
   (pcase toko-agent-notify
     ('always t)
     ('never nil)
-    (_ (not (cl-some (lambda (w) (frame-focus-state (window-frame w)))
-                     (get-buffer-window-list (current-buffer) nil 'visible))))))
+    (_ (not (toko-tasks--seen-p (current-buffer))))))
 
-(defun toko-queue--notify (title question card)
+(defun toko-queue--notify (title question card &optional item)
   "Show a notification with TITLE and the title of the QUESTION card.
-Its action Show opens the current board and shows CARD there.  Without
+Its action Show opens ITEM of the inbox (`toko-tasks-open') while ITEM
+waits, else it opens the current board and shows CARD there.  Without
 D-Bus, or on an error, show a message."
   (when (toko-queue--notify-p)
     (let ((board toko--board)
@@ -490,22 +784,37 @@ D-Bus, or on an error, show a message."
                    :actions '("show" "Show")
                    :on-action (lambda (_id key)
                                 (when (equal key "show")
-                                  (with-current-buffer (toko-open-board board)
-                                    (toko-place-card card)))))
+                                  (if (memq item toko-tasks--items)
+                                      (toko-tasks-open item)
+                                    (with-current-buffer (toko-open-board board)
+                                      (toko-place-card card))))))
                   t))
         (message "%s: %s" title body)))))
 
 (defun toko-queue--answered (question answer)
-  "Notify that the ANSWER of QUESTION came.
+  "Tell that the ANSWER of QUESTION came (`toko-tasks--report'), and notify.
 This is in `toko-agent-answer-functions'."
-  (toko-queue--notify (format "%s answered" (plist-get (toko-thread-row answer) :agent))
-                      question answer))
+  (let ((agent (plist-get (toko-thread-row answer) :agent)))
+    (toko-queue--notify
+     (format "%s answered" agent) question answer
+     (toko-tasks--report (list :kind 'answer :card answer :agent agent
+                               :title (toko-queue--title question))
+                         (format "%s answered" agent) "Show"
+                         (lambda () (when (toko--card-node answer)
+                                      (toko-place-card answer)))))))
 
 (defun toko-queue--failed (question agent error)
-  "Notify that the run of AGENT on QUESTION failed with ERROR.
+  "Tell that the run of AGENT on QUESTION failed with ERROR, and notify.
 A stop is not a failure.  This is in `toko-agent-fail-functions'."
   (unless (equal error "the run was stopped")
-    (toko-queue--notify (format "%s failed" agent) question question)))
+    (let ((live (toko-tasks--failed-live question)))
+      (toko-queue--notify
+       (format "%s failed" agent) question question
+       (toko-tasks--report (list :kind 'failed :card question :agent agent
+                                 :title (toko-queue--title question))
+                           (format "%s could not answer" agent) "Details"
+                           (lambda () (when (gethash live (toko-agent--runs))
+                                        (toko-agent-show-details live))))))))
 
 (add-hook 'toko-agent-answer-functions #'toko-queue--answered)
 (add-hook 'toko-agent-fail-functions #'toko-queue--failed)

@@ -14,6 +14,7 @@
 (require 'toko-library)
 (require 'toko-agent)
 (declare-function toko-ui--send-spec "toko-ui" ())
+(defvar toko-tasks--items)
 
 (defconst toko-test--fake-agent
   (expand-file-name "../scripts/fake-agent.sh"
@@ -37,7 +38,9 @@ Kill the board buffers and delete the directory at the end."
           ;; opens its editor.
           (this-command nil)
           ;; No Emacs server for the runs of the tests: see toko-api-test.el.
-          (toko-agent-board-access nil))
+          (toko-agent-board-access nil)
+          ;; The inbox of toko-queue.el: no item of an earlier test.
+          (toko-tasks--items nil))
      (unwind-protect
          (progn ,@body)
        (dolist (b (toko--boards))

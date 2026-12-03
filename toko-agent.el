@@ -1810,15 +1810,8 @@ agent.  On an error, the run goes, and the card too when it has no node."
     (when (get-buffer-window (current-buffer))
       (rary-reveal-node id))
     (run-hooks 'toko-cards-changed-hook)
+    ;; toko-queue.el tells the user (`toko-queue--answered').
     (run-hook-with-args 'toko-agent-answer-functions (plist-get run :card) card)
-    (if (get-buffer-window (current-buffer) 'visible)
-        (rary-show-toast (format "%s answered" agent) :action "Show"
-                         :callback (lambda ()
-                                     (when (rary-node id)
-                                       (rary-select (list id))
-                                       (rary-reveal-node id))))
-      (message "%s answered \"%s\" on board %s" agent (plist-get qcard :title)
-               (toko-board-name toko--board)))
     id))
 
 (defun toko-agent--fail (live run code error)
@@ -1848,13 +1841,9 @@ then the node shows CODE and the last line of the error output."
         (rary-update-node live :color (cdr (assoc "Red" rary-colors)))
         (rary-live-set-status live nil)
         (toko-agent--color-edges live)))
+    ;; toko-queue.el tells the user (`toko-queue--failed').
     (run-hook-with-args 'toko-agent-fail-functions (plist-get run :card) agent
-                        (or error (format "exit %s" code)))
-    (if (and (rary-node live) (get-buffer-window (current-buffer) 'visible))
-        (rary-show-toast title :action "Details"
-                         :callback (lambda () (when (gethash live (toko-agent--runs))
-                                                (toko-agent-show-details live))))
-      (message "%s failed: %s" agent (or error (format "exit %s" code))))))
+                        (or error (format "exit %s" code)))))
 
 (defun toko-agent-show-details (live)
   "Show the details of the run of the LIVE node in a buffer.

@@ -43,6 +43,8 @@
     (toko-threads "Threads of the agents")
     (toko-runs "Running sends")
     (toko-scheduled "Scheduled sends")
+    (toko-tasks "Show the tasks")
+    (toko-tasks-next "Open the next answer or reminder")
     (toko-toggle-archived "Show or hide the archived cards")
     (toko-toggle-minimap "Show or hide the minimap")
     (toko-archive-done "Archive done cards")

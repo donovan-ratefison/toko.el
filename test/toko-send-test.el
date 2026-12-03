@@ -432,6 +432,8 @@ The output is parsed one time: each call reads one line at most."
                  (rary-node-enter-functions (list (lambda (ids) (push ids entered) nil))))
             (cl-letf (((symbol-function 'rary-show-toast)
                        (lambda (text &rest props) (push (cons text props) toasts) t))
+                      ;; A frame with the focus shows the board: the toast of the run.
+                      ((symbol-function 'frame-focus-state) (lambda (&rest _) t))
                       ((symbol-function 'toko-agent--json-lines)
                        (lambda (text)
                          (setq lines (max lines (cl-count ?\n (string-trim-right text))))
@@ -512,7 +514,9 @@ The output is parsed one time: each call reads one line at most."
               (toko-agent-notify 'never)
               (toasts nil))
           (cl-letf (((symbol-function 'rary-show-toast)
-                     (lambda (text &rest props) (push (cons text props) toasts) t)))
+                     (lambda (text &rest props) (push (cons text props) toasts) t))
+                    ;; A frame with the focus shows the board: the toast of the run.
+                    ((symbol-function 'frame-focus-state) (lambda (&rest _) t)))
             (with-current-buffer buf
               (let* ((live (toko-agent-send (rary-node q) "fake" :model "opus"))
                      (run (gethash live toko-agent--runs)))

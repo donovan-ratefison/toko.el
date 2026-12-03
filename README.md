@@ -335,8 +335,9 @@ does nothing. Cancel shows the boards
 again. `M-x toko-switch-board` reads a board with completion in the
 minibuffer.
 
-The toolbar at the top right of the board has, in this order: Board
-look (`B`), Tag legend, Library (`/`), Minimap (`m`), Show archived
+The toolbar at the top right of the board has, in this order: Tasks
+(`i`, only while a send runs or waits, or while an answer waits: see
+[Tasks and inbox](#tasks-and-inbox)), Board look (`B`), Tag legend, Library (`/`), Minimap (`m`), Show archived
 cards (`H`) and Help (`?`), then the light and dark switch (`T`): it
 switches all of toko (see [Light and dark](#light-and-dark)). Rest the
 pointer on a button to see its name and its key. A button of a choice
@@ -368,6 +369,8 @@ above it.
 | `A` | `toko-send-later` | Send the selected card to an agent at a later time. |
 | `E` | `toko-send-each` | Send each selected card to the agent of its tag `agent-NAME` (see [Send each](#send-each)). |
 | `R` | `toko-runs` | Show the list of the running and the queued sends. |
+| `i` | `toko-tasks` | Show the tasks: the running and queued sends, and the answers, failures and reminders that wait (see [Tasks and inbox](#tasks-and-inbox)). |
+| `J` | `toko-tasks-next` | Open the oldest answer, failure or reminder that waits. |
 | `S` | `toko-scheduled` | Show the list of the scheduled sends. |
 | `h` | `toko-history` | Show the versions of the selected card: view, compare and restore (see [History](#history)). |
 | `v` | `toko-thread` | Show the thread of the selected card as a chat (see [Threads](#threads)). |
@@ -466,7 +469,7 @@ The context menu of the background:
 | Library..., Command palette..., Tag list... | The panels (`/`, `C-k`, `#`). |
 | Board look..., Tidy board | The look panel (`B`), and Tidy board (`Y`, see [Tidy the board](#tidy-the-board)). |
 | View | Fit view, Select all, Lay out, Minimap (`m`, checked when it shows), Show (or Hide) archived cards (`H`), Legend..., Appearance (Auto, Light or Dark, for all of toko), Background. |
-| Agents | Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
+| Agents | Tasks... (`i`), Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
 | More | Archive done cards, Export board..., Import board... (see [Export and import a board](#export-and-import-a-board)), Undo, Redo. |
 
 An item that another package adds to these menus goes to More. The
@@ -1748,35 +1751,67 @@ time and board.
 
 ### Running sends
 
-The mode line shows the sends that run or wait, for example
-`toko: 1 running, 2 queued`. A count of zero does not show, and the text
-goes when no send runs or waits. Scheduled sends do not count. The
-tooltip lists the agent and the card title of each send. A click
-(`mouse-1`) shows `toko-runs`. `M-x toko-agent-mode-line-mode` turns the
+The mode line shows the sends that run or wait and the inbox, for
+example `toko: 1 running, 2 queued, 1 answered`. A count of zero does
+not show, and the text goes when no send runs or waits and the inbox is
+empty. Scheduled sends do not count. While a send runs, a spinner turns
+before the text. The text has the color of the Tasks button (see
+below), in bold while the inbox has items. The tooltip lists the agent
+and the card title of each send and item. A click (`mouse-1`) shows
+`toko-tasks`. `M-x toko-agent-mode-line-mode` turns the
 text off and on (on by default).
 
-`M-x toko-runs` (`R` on a board, a click on the mode line text, or
+`M-x toko-runs` (`R` on a board, Runs list in the Tasks panel, or
 Running sends in the context menu of the board background) lists the
 running and the queued sends: agent, card, state (`running` or
 `queued N`), time (since the start, or since the send went to the
-queue) and the arguments of the Options and Extra arguments. The list shows the new state when a run starts or ends.
+queue) and the arguments of the Options and Extra arguments. Then it
+lists the items of the inbox, with the state `answered`, `failed` or
+`reminder` and the time they came. The list shows the new state when a
+run starts or ends.
 
 | Key | Mouse | Action |
 |-----|-------|--------|
-| `RET` | Show (header line) | Show the live node on its board and select it. |
-| `k` | Stop (header line) | Stop the send at point. A running send asks first. |
+| `RET` | Show (header line) | Show the live node on its board and select it. On an item of the inbox, show its card and remove the item. |
+| `k` | Stop (header line) | Stop the send at point. A running send asks first. On an item of the inbox, remove the item, with no question. |
 | `g` | Refresh (header line) | Read the list again. |
 | `q` | Quit (header line) | Quit the window. |
 
+### Tasks and inbox
+
+The inbox keeps the answers and the failures that you did not see: they
+came while no frame with the focus showed their board. The due
+reminders go to the inbox too (see [Reminders](#reminders)). A stop is
+not a failure.
+
+- The Tasks button is the first button of the toolbar of each board. It
+  shows while a send runs or waits, or while the inbox has items. Its
+  badge is the number of running and queued sends, else the number of
+  items. When no send runs and items wait, a full ring goes around it.
+- `i` (or a click on the Tasks button) shows the panel Tasks: the
+  running and queued sends first, then the items, the newest first. A
+  click on a send shows its live node. A click on an answer, a failure
+  or a reminder opens its board, selects its card (the red live node of
+  a failure) and removes the item. Mark all seen empties the inbox,
+  and Runs list shows `toko-runs`. Outside a board, `M-x toko-tasks`
+  shows `toko-runs`.
+- `J` (`M-x toko-tasks-next` from any buffer) opens the oldest item.
+- A selection of the card of an item on its board also removes the
+  item. A delete of the card or of its board removes it too.
+
 ### Notifications
 
-When an answer comes and a window shows its board, a toast "AGENT
-answered" with the action Show shows on the board (see
-[Agents](#agents)). When no window shows the board, the message
-`AGENT answered "TITLE" on board BOARD` shows. A desktop notification (D-Bus) can also show, with the
+When an answer comes and a frame with the focus shows its board, a
+toast "AGENT answered" with the action Show shows on the board (see
+[Agents](#agents)). Else the answer goes to the inbox, and a toast
+"AGENT answered: TITLE" with the action Show (`J`) shows on the board
+of the selected window. When the selected window shows no board, the
+message `AGENT answered "TITLE" on board BOARD` shows. A failure does
+the same with "AGENT could not answer" (action Details) and "AGENT
+failed: TITLE". A desktop notification (D-Bus) can also show, with the
 title "AGENT answered" or "AGENT failed", the title of the question card
 and the action Show. Show opens the board and selects the answer card
-(or the question card of a failure). A stop is not a failure.
+(or the question card of a failure), and removes the item of the inbox.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
@@ -1855,7 +1890,9 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-send-later` | `A`, context menu, More panel, command palette | Show the Send dialog of the selected card with the field Send at. |
 | `toko-send-each` | `E`, context menu, More panel, command palette | Send each selected card to the agent of its tag (see [Send each](#send-each)). |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
-| `toko-runs` | `R`, mode line, context menu of the background | List the running and the queued sends. |
+| `toko-runs` | `R`, Tasks panel, context menu of the background | List the running and the queued sends, then the inbox. |
+| `toko-tasks` | `i`, Tasks button of the toolbar, mode line, context menu of the background, command palette | Show the running and queued sends and the inbox (see [Tasks and inbox](#tasks-and-inbox)). |
+| `toko-tasks-next` | `J`, command palette | Open the oldest answer, failure or reminder of the inbox. |
 | `toko-tidy-chain` | `y`, context menu of a card of a chain | Put the chain of the selected card in the column layout of the answers, as one undo step. |
 | `toko-tidy-board` | `Y`, context menu of the background, command palette | Put the board, or the selected nodes, in rows of blocks, as one undo step (see [Tidy the board](#tidy-the-board)). |
 

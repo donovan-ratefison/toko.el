@@ -1235,6 +1235,8 @@ The library uses it to show the new state.")
   "A" #'toko-send-later
   "E" #'toko-send-each
   "R" #'toko-runs
+  "i" #'toko-tasks
+  "J" #'toko-tasks-next
   "S" #'toko-scheduled
   "b" #'toko-boards-panel
   "?" #'toko-help
@@ -1300,7 +1302,9 @@ back to it.  Keys of rary boards work, and:
   (require 'toko-thread)
   (require 'toko-queue)
   (require 'toko-stack)
-  (require 'toko-ui))
+  (require 'toko-ui)
+  ;; A selection of the card of an answer removes it from the inbox.
+  (add-hook 'rary-selection-changed-hook #'toko-tasks--selected nil t))
 
 (defconst toko--toolbar
   '((toko-look "palette" toko-look "Board look")
@@ -1311,10 +1315,27 @@ back to it.  Keys of rary boards work, and:
     (toko-help "help" toko-help "Help"))
   "The toolbar of a board: (KEY ICON COMMAND TIP).")
 
+(declare-function toko-tasks--button "toko-queue" ())
+(declare-function toko-tasks--selected "toko-queue" ())
+
 (defun toko--toolbar-click (key)
   "Run the command of the toolbar button KEY.  This is in `rary-toolbar-functions'."
-  (when-let* ((button (assq key toko--toolbar)))
-    (funcall (nth 2 button))))
+  (if (eq key 'toko-tasks)
+      (toko-tasks)
+    (when-let* ((button (assq key toko--toolbar)))
+      (funcall (nth 2 button)))))
+
+(defun toko--set-toolbar ()
+  "Show the toolbar of this board: the tasks button first when it shows.
+See `toko--toolbar' and `toko-tasks--button'."
+  (rary-set-toolbar
+   'top-right
+   ;; A nil button is a separator: no tasks button, no nil.
+   (delq nil (cons (toko-tasks--button)
+                   (cl-loop for (key icon command tip) in toko--toolbar
+                            collect (list :key key :icon (toko--icon icon) :tip (toko--tip tip command)
+                                          :state (and (eq key 'toko-minimap)
+                                                      (if rary--minimap 'on 'normal))))))))
 
 (defun toko-board-buffer (board)
   "Return the buffer of board BOARD (an ID).  Make it, but do not show it."
@@ -1332,11 +1353,7 @@ back to it.  Keys of rary boards work, and:
         (add-hook 'rary-change-functions #'toko--changed nil t)
         (toko--fit-to-font)
         (add-hook 'rary-board-changed-hook #'toko--board-changed nil t)
-        (rary-set-toolbar
-         'top-right
-         (cl-loop for (key icon command tip) in toko--toolbar
-                  collect (list :key key :icon (toko--icon icon) :tip (toko--tip tip command)
-                                :state (and (eq key 'toko-minimap) (if rary--minimap 'on 'normal)))))
+        (toko--set-toolbar)
         (add-hook 'rary-toolbar-functions #'toko--toolbar-click nil t)
         (toko-ui-setup)
         (current-buffer))))
@@ -1488,7 +1505,8 @@ With CONFIRM non-nil (always for an interactive call), ask first."
         (remove-hook 'kill-buffer-hook #'toko--killed t)
         (setq toko--board nil))
       (kill-buffer buf))
-    (toko--exec "DELETE FROM boards WHERE id = ?" (list board))))
+    (toko--exec "DELETE FROM boards WHERE id = ?" (list board))
+    (run-hooks 'toko-cards-changed-hook)))
 
 (defun toko-set-board-directory (dir)
   "Set the working directory DIR of the agents of the current board."
@@ -1629,6 +1647,7 @@ VALUE.  The other items show KEYS."
       (add 'toko-toggle-archived (if toko--show-archived "Hide archived cards" "Show archived cards")
            'toko-toggle-archived)
       (add 'toko-archive-done "Archive done cards" 'toko-archive-done)
+      (add 'toko-tasks "Tasks..." 'toko-tasks)
       (add 'toko-capture-buffer "Card from a buffer..." 'toko-capture-buffer)
       (add 'toko-capture-file "Card from a file..." 'toko-capture-file)
       (add 'toko-export-board "Export board..." 'toko-export-board)
@@ -1698,7 +1717,7 @@ reachable.  See `toko--menu-layout'.")
     "--"
     toko-look toko-tidy-board
     ("View" fit-view select-all layout minimap toko-toggle-archived toko-legend appearance background)
-    ("Agents" toko-runs toko-scheduled toko-clear-context)
+    ("Agents" toko-tasks toko-runs toko-scheduled toko-clear-context)
     ("More" toko-archive-done toko-export-board toko-import undo redo))
   "Layout of the context menu of the background of a board.
 See `toko--card-menu'.")
@@ -2682,6 +2701,8 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-send-later "toko-queue" "Send the selected card to an agent at a later time." t)
 (autoload 'toko-scheduled "toko-queue" "Show the list of the scheduled sends." t)
 (autoload 'toko-runs "toko-queue" "Show the list of the running and the queued sends." t)
+(autoload 'toko-tasks "toko-queue" "Show the running sends and the answers that wait." t)
+(autoload 'toko-tasks-next "toko-queue" "Open the next answer, failure or reminder." t)
 (autoload 'toko-scheduled-restore "toko-queue" "Start the timers of the scheduled sends.")
 (autoload 'toko-tags "toko-tags" "Show the tags in a panel: order, color, style and favorite." t)
 (autoload 'toko-legend "toko-tags" "Show the legend of the board: its tags with a style or a color." t)

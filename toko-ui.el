@@ -665,6 +665,8 @@ selected there.  A bad value shows the panel again."
                                        (toko-library . "Library: find a card")
                                        (toko-tags . "Tag list: color, style and order")
                                        (toko-palette . "Command palette")
+                                       (toko-tasks . "Tasks: running sends and answers")
+                                       (toko-tasks-next . "Open the next answer or reminder")
                                        (toko-stack-collapse . "Collapse chain into a stack")
                                        (toko-tidy-chain . "Tidy chain: answers in a column")))
                              (,(toko-ui--capture-key) . "Capture text from any buffer")))))))
