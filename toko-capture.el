@@ -338,8 +338,8 @@ It binds mouse-2 too: with `follow-link', a mouse-1 click becomes mouse-2."
 (defun toko-capture--button (label command help)
   "Return LABEL as a header line button that runs COMMAND on a click.
 HELP is the tooltip.  The style is the one of the rary editor."
-  (propertize (concat " " label " ")
-              'face '(:box (:line-width (1 . -1) :style released-button))
+  (propertize label
+              'face 'rary-text-button
               'mouse-face 'header-line-highlight
               'help-echo help
               'keymap (toko-capture--click-map command)))

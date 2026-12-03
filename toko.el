@@ -2151,7 +2151,7 @@ A click on the format gives the card its other format.  Send runs
                                   (toko-capture--button
                                    "Send" #'toko-edit-send
                                    "Save the card, close the editor and show the Send dialog (C-c C-x S)")
-                                  "  ")))
+                                  " ")))
                 header-line-format))))
 
 (defface toko-editor-heading
