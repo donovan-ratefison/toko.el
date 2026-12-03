@@ -49,10 +49,14 @@
            (split-string (buffer-string) "\n" t)))))
 
 (defun toko-herdr-test--until (test &optional seconds)
-  "Wait for the processes until TEST returns non-nil, SECONDS at most."
-  (let ((deadline (+ (float-time) (or seconds 10))))
-    (while (and (not (funcall test)) (< (float-time) deadline))
-      (accept-process-output nil 0.05))))
+  "Wait for the processes until TEST returns non-nil, SECONDS at most.
+TEST runs in the current buffer.  The wait runs in another buffer, as
+in a real session: a callback of hc must not need the board buffer."
+  (let ((deadline (+ (float-time) (or seconds 10)))
+        (buf (current-buffer)))
+    (while (and (not (with-current-buffer buf (funcall test))) (< (float-time) deadline))
+      (with-temp-buffer
+        (accept-process-output nil 0.05)))))
 
 (defun toko-herdr-test--sync (call)
   "Call CALL with a callback, wait for it and return its result."

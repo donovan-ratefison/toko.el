@@ -63,11 +63,15 @@ Kill the board buffers and delete the directory at the end."
     buf))
 
 (defun toko-test--wait (pred &optional seconds)
-  "Wait until PRED returns non-nil, at most SECONDS (default 10)."
-  (let ((end (+ (float-time) (or seconds 10))))
-    (while (and (not (funcall pred)) (< (float-time) end))
-      (accept-process-output nil 0.05))
-    (funcall pred)))
+  "Wait until PRED returns non-nil, at most SECONDS (default 10).
+PRED runs in the current buffer.  The wait runs in another buffer, as
+in a real session: a process callback must not need the board buffer."
+  (let ((end (+ (float-time) (or seconds 10)))
+        (buf (current-buffer)))
+    (while (and (not (with-current-buffer buf (funcall pred))) (< (float-time) end))
+      (with-temp-buffer
+        (accept-process-output nil 0.05)))
+    (with-current-buffer buf (funcall pred))))
 
 ;;; Store
 

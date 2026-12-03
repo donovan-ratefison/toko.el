@@ -362,11 +362,13 @@ live node.  A stop of the run ends the steps."
   (let ((address (plist-get run :address)))
     (cl-labels
         ((step (fn)
+           ;; hc calls back in any buffer: each step runs on the board.
            (lambda (result)
-             (when (toko-herdr-agent--live-p run)
-               (if (toko-herdr-error-p result)
-                   (toko-herdr-agent--failed run (plist-get result :error))
-                 (funcall fn result)))))
+             (when (and (toko-herdr-agent--live-p run) (buffer-live-p (plist-get run :board)))
+               (with-current-buffer (plist-get run :board)
+                 (if (toko-herdr-error-p result)
+                     (toko-herdr-agent--failed run (plist-get result :error))
+                   (funcall fn result))))))
          (send (text)
            (toko-herdr-send address text (step (lambda (_) (toko-herdr-agent--sent run)))))
          (clear (text)
