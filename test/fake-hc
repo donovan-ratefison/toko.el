@@ -1,0 +1,46 @@
+#!/bin/sh
+# A fake hc for test/toko-herdr-test.el.  The files of the folder
+# $FAKE_HC_STATE give its output; the commands that change something
+# write their arguments on one line of $FAKE_HC_STATE/log.
+s=$FAKE_HC_STATE
+for last; do :; done
+on=local
+case $* in *--on\ *) on=$(echo "$*" | sed 's/.*--on \([^ ]*\).*/\1/') ;; esac
+case $1 in
+  ls)
+    [ -e "$s/slow" ] && exec sleep 60
+    cat "$s/ls.json" ;;
+  send|keys)
+    echo "$*" >> "$s/log"
+    echo '{"turn":1}' ;;
+  put)
+    echo "$*" >> "$s/log"
+    echo "{\"path\":\"/home/u/.hc/put/$(basename "$last")\",\"bytes\":1}" ;;
+  run)
+    echo "$*" >> "$s/log"
+    address=t9; [ "$on" = local ] || address=$on/t9
+    echo "{\"address\":\"$address\",\"argv\":[\"$last\"],\"state\":\"live\"}" ;;
+  get)
+    f="$s/get-$(echo "$last" | tr / _).json"
+    if [ -e "$f" ]; then cat "$f"; else
+      echo "{\"error\":{\"hint\":\"see \`hc ls --all\`\",\"kind\":\"not_found\",\"message\":\"no terminal \\\"$last\\\"\"}}" >&2
+      exit 3
+    fi ;;
+  read)
+    cat "$s/screen-$(echo "$last" | tr / _)" ;;
+  file)
+    if [ "$2" = write ]; then echo "$*" >> "$s/log"; cat > /dev/null; exit 0; fi
+    f="$s/files/$on/${last#/}"
+    if [ -e "$f" ]; then cat "$f"; else
+      echo "{\"error\":{\"hint\":\"check the path, or hc exec ls\",\"kind\":\"not_found\",\"message\":\"no file $last\"}}" >&2
+      exit 3
+    fi ;;
+  events)
+    echo events >> "$s/log"
+    cat "$s/events"
+    [ -e "$s/events-exit" ] && exit 0
+    exec sleep 60 ;;
+  *)
+    echo "{\"error\":{\"kind\":\"usage\",\"message\":\"unknown command $1\"}}" >&2
+    exit 2 ;;
+esac
