@@ -45,8 +45,11 @@ demo: elc
 # Your toko, without a change to your Emacs configuration: a clean Emacs
 # on your data in ~/.local/share/toko.el/ (or $$XDG_DATA_HOME/toko.el/),
 # with the agents of your PATH, and C-c n / C-c N for the capture.
+# The markdown-mode package of your Emacs, when it is installed, opens
+# the Markdown cards; no other package becomes active.
 run: elc
 	$(call clean-emacs,$(THEME)) \
+	  --eval "(progn (require 'package) (package-initialize t) (package-activate 'markdown-mode))" \
 	  --eval "(keymap-global-set \"C-c n\" 'toko-capture)" \
 	  --eval "(keymap-global-set \"C-c N\" 'toko-send-region)" \
 	  --eval "(run-with-timer 0.5 nil 'toko)"

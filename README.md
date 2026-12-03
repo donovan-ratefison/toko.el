@@ -206,8 +206,11 @@ Then `M-x toko`.
 1. `make run` opens a clean Emacs on your data, with the board Inbox
    (`M-x toko` in your own Emacs). The frame has no menu bar, tool bar
    or scroll bars, the title "toko.el" and 85 percent of the screen.
-   The first run shows the welcome panel. `make demo` opens a demo
-   database in a temporary directory in place of your data.
+   The first run shows the welcome panel. When the package
+   markdown-mode is installed in your Emacs, `make run` activates it
+   (and no other package): the Markdown cards open in markdown-mode.
+   `make demo` opens a demo database in a temporary directory in place
+   of your data.
 2. `n` (or a double click on the background) adds a card and opens its
    editor. Write the title on the first line, then the text. `C-c C-c`
    saves the card.
