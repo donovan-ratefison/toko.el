@@ -45,6 +45,7 @@
 (declare-function toko-stack-send-from "toko-stack" (cards fn))
 (declare-function toko-send-dialog "toko-ui" (node &optional later))
 (declare-function notifications-notify "notifications" (&rest params))
+(declare-function toko-remind--due "toko-remind" (file card &optional quiet))
 
 ;;; Send later
 
@@ -409,11 +410,17 @@ This is in `rary-selection-changed-hook' of each board."
 
 (defun toko-tasks--prune ()
   "Remove the items of the deleted cards and boards.
-This is in `toko-cards-changed-hook'."
-  (mapc #'toko-tasks-ack
-        (cl-remove-if (lambda (i) (and (toko-card (plist-get i :card))
-                                       (toko-board-name (plist-get i :board))))
-                      toko-tasks--items)))
+The reminder of a card that stays goes to another board: the reminder
+belongs to the card, not to the deleted board.  This is in
+`toko-cards-changed-hook'."
+  (dolist (item toko-tasks--items)
+    (cond ((not (toko-card (plist-get item :card))) (toko-tasks-ack item))
+          ((toko-board-name (plist-get item :board)))
+          ((eq (plist-get item :kind) 'reminder)
+           (setq toko-tasks--items (delq item toko-tasks--items))
+           (toko-remind--due (toko-queue--file) (plist-get item :card) t)
+           (toko-tasks--changed))
+          (t (toko-tasks-ack item)))))
 
 (add-hook 'toko-cards-changed-hook #'toko-tasks--prune)
 

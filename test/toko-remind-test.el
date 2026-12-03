@@ -78,6 +78,16 @@ the card and the card ID.  The toasts go to the list `toasts'."
     (should-not (toko-remind-test--rows))
     (should-not (gethash card toko--card-labels))))
 
+(ert-deftest toko-remind-test-board-deleted ()
+  "A due reminder of a deleted board goes to another board: the row stays."
+  (toko-remind-test--with-card
+    (let ((other (toko-board-create "Other")))
+      (toko-remind (list card) (- (float-time) 10))
+      (should (toko-test--wait (lambda () (toko-remind-test--item card)) 5))
+      (toko-delete-board toko--board)
+      (should (equal (plist-get (toko-remind-test--item card) :board) other))
+      (should (toko-remind-test--rows)))))
+
 (ert-deftest toko-remind-test-replace ()
   "A new reminder replaces the old one and removes its due item."
   (toko-remind-test--with-card
