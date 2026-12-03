@@ -19,7 +19,7 @@ clean-emacs = $(EMACS) -Q $(LOAD) \
   --eval "(setq inhibit-startup-screen t)" \
   --eval "(load-theme '$(1) t)" -l toko-demo -f toko-demo-frame
 
-.PHONY: test elc compile demo run check shots video gif install-skills
+.PHONY: test elc compile demo run check shots video gif install-skills showcase
 
 test:
 	$(EMACS) -Q --batch $(LOAD) -L test $(foreach f,$(wildcard test/*-test.el),--eval "(require '$(basename $(notdir $(f))))") -f ert-run-tests-batch-and-exit
@@ -63,6 +63,13 @@ install-skills:
 	    ln -sfn $$skill $$dir/$$(basename $$skill) && echo "$$dir/$$(basename $$skill) -> $$skill"; \
 	  done; \
 	done
+
+# A live tour of the herdr-core agents: a claude session in hc (model
+# $(SHOWCASE_MODEL), haiku by default), a temporary toko directory and
+# four steps with a caption card.  It needs hc and claude, and uses a
+# few cents of tokens.  SHOWCASE_SHOTS=DIR saves screenshots and quits.
+showcase: elc
+	$(call clean-emacs,$(THEME)) -l scripts/showcase.el
 
 # Screenshots and a video of the agent flow on a private X server, in out/.
 shots: elc
