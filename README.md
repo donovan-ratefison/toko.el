@@ -306,6 +306,21 @@ resized keeps its height. This fit is not an undo step.
   card and keeps the old text in the history. Send in the header line
   of the editor (`C-c C-x S`, `toko-edit-send`) saves the card, closes
   the editor and shows the Send dialog of the card.
+- The editor of a card has the look of a card: the text has the sans
+  family of `variable-pitch`, the tables, the code and the Org metadata
+  (keywords, drawers, dates) keep `fixed-pitch`, and the headings have
+  the sizes of the headings of a card in the ink color of the board
+  (face `toko-editor-heading`). The lines have more space, and the
+  fringes have the color of the paper. These changes are local to the
+  editor: your other Org and Markdown buffers do not change.
+- At its open, the editor aligns each table of the card as a grid (Org
+  mode or Markdown mode does it). This changes only the spaces and the
+  rule lines of the table, and it is not a change of the card: Cancel
+  does not ask, and the card gets the aligned table only at a save.
+  The editor is wide enough for its widest table, up to about the width
+  of the board window. A table that is wider than that keeps its text:
+  the editor wraps long lines (Wrap), and a padded grid that wraps is
+  harder to read than the text of the table.
 - `C-c C-d` in an editor (or its Move button) moves it to its next
   place. toko keeps this place in the database, and the editors of the
   next sessions open there.

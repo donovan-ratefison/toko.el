@@ -2137,7 +2137,8 @@ A click on the format gives the card its other format.  Send runs
     (toko-card-edit-mode 1)
     ;; A major mode change empties the remaps: give them again.
     (unless (assq 'fringe face-remapping-alist)
-      (toko-paper-remap))
+      (toko-paper-remap)
+      (toko--editor-look))
     ;; First: the header of rary is wider than a small editor.
     (setq header-line-format
           (list '(:eval (when-let* ((node (toko--editor-node)))
@@ -2153,12 +2154,103 @@ A click on the format gives the card its other format.  Send runs
                                   "  ")))
                 header-line-format))))
 
+(defface toko-editor-heading
+  `((((background dark)) :foreground ,(toko-look-color :ink t) :weight bold)
+    (t :foreground ,(toko-look-color :ink) :weight bold))
+  "Face of the headings in the editor of a card: the ink of the Toko look."
+  :group 'toko)
+
+(defconst toko--editor-fixed-faces
+  '(org-table org-formula org-code org-verbatim org-block org-block-begin-line
+    org-block-end-line org-meta-line org-document-info-keyword org-drawer
+    org-special-keyword org-property-value org-date
+    markdown-table-face markdown-code-face markdown-inline-code-face markdown-pre-face
+    markdown-language-keyword-face markdown-language-info-face
+    markdown-metadata-key-face markdown-metadata-value-face)
+  "Faces that keep a fixed pitch in the editor of a card.
+They are the tables, the code and the metadata: a table stays a grid.
+A theme can remove `fixed-pitch' from them (the Modus themes do).")
+
+(defun toko--editor-look ()
+  "Give the current card editor the look of the cards of a board.
+The text has the sans family of `variable-pitch', the tables and the
+code keep a fixed pitch (`toko--editor-fixed-faces'), and the headings
+have the sizes of the headings of a card.  All the changes are local
+to the buffer: other Org and Markdown buffers do not change."
+  (face-remap-add-relative 'default 'variable-pitch)
+  (dolist (face toko--editor-fixed-faces)
+    (face-remap-add-relative face 'fixed-pitch))
+  ;; The sizes of rary for a heading of a card: x-large, large, normal.
+  (dotimes (i 8)
+    (let ((spec (list :height (pcase i (0 1.44) (1 1.2) (_ 1.0)))))
+      (face-remap-add-relative (intern (format "org-level-%d" (1+ i))) spec 'toko-editor-heading)
+      (when (< i 6)
+        (face-remap-add-relative (intern (format "markdown-header-face-%d" (1+ i)))
+                                 spec 'toko-editor-heading))))
+  ;; The fringes have the color of the paper: they are the margins.
+  (setq-local line-spacing 0.25
+              left-fringe-width 20
+              right-fringe-width 20))
+
+(declare-function markdown-table-align "ext:markdown-mode" ())
+(declare-function markdown-table-at-point-p "ext:markdown-mode" ())
+(declare-function markdown-table-begin "ext:markdown-mode" ())
+(declare-function markdown-table-end "ext:markdown-mode" ())
+
+(defun toko--align-tables (room)
+  "Align each table of the current editor that fits in ROOM pixels.
+Org mode and Markdown mode give each column of a table one width.  This
+changes only the spaces and the rule lines of the table, so it is not a
+change of the card: the modified flag of the buffer stays the same.  A
+table that gets wider than ROOM keeps its text: its long rows wrap as
+text, without the spaces of a grid.  ROOM nil means no limit.  Return
+the width in pixels of the widest table, at most ROOM, or nil."
+  (let ((modified (buffer-modified-p))
+        (org (derived-mode-p 'org-mode))
+        (char (string-pixel-width (propertize "x" 'face 'fixed-pitch) (current-buffer)))
+        widest)
+    (when (or org (derived-mode-p 'markdown-mode))
+      (save-excursion
+        (with-demoted-errors "No table alignment: %S"
+          ;; Markdown mode finds the code blocks from the syntax properties.
+          (syntax-propertize (point-max))
+          (goto-char (point-min))
+          (while (re-search-forward "^[ \t]*|" nil t)
+            (when (if org (org-at-table-p) (markdown-table-at-point-p))
+              (let* ((beg (if org (org-table-begin) (markdown-table-begin)))
+                     (end (copy-marker (if org (org-table-end) (markdown-table-end))))
+                     (old (buffer-substring beg end))
+                     (width (progn
+                              (if org (org-table-align) (markdown-table-align))
+                              (* char (apply #'max (mapcar #'string-width
+                                                           (split-string (buffer-substring beg end)
+                                                                         "\n")))))))
+                (goto-char beg)
+                (if (and room (> width room))
+                    (progn (delete-region beg end)
+                           (insert old)
+                           (setq width room))
+                  (goto-char end))
+                (setq widest (max width (or widest 0)))))))))
+    (set-buffer-modified-p modified)
+    widest))
+
 (defun toko--editor-opened (_editor _id)
-  "Add the header line and the title line of a card to the current editor.
-This is in `rary-text-edit-functions': it runs again after a major mode
-change."
+  "Add the header line, the look and the title line of a card to this editor.
+At the first call, align the tables of the card.  This is in
+`rary-text-edit-functions': it runs again after a major mode change."
   (toko--editor-header)
   (when-let* ((node (toko--editor-node)))
+    (unless toko--editor-title
+      ;; The editor can be about as wide as the board, and it is at
+      ;; least as wide as its smallest child frame.
+      (let* ((win (get-buffer-window rary-text--edit-board t))
+             (width (toko--align-tables
+                     (and win (max (car rary-text-edit-min-size)
+                                   (- (window-body-width win t) 96))))))
+        ;; The wide fringes of the editor take a part of the frame width.
+        (when width
+          (setq rary-text-edit-width (+ width left-fringe-width right-fringe-width)))))
     (toko--editor-title-setup node)))
 
 (add-hook 'rary-text-edit-functions #'toko--editor-opened)

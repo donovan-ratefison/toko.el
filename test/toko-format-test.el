@@ -332,6 +332,46 @@ empty first line keeps the title.  \\`C-x C-s' keeps the first line."
           (should (equal (row) before))
           (should (equal (rary-node-text (with-current-buffer buf (rary-node id))) "\nAfter an empty line")))))))
 
+(ert-deftest toko-format-test-editor-look ()
+  "The editor of an Org card aligns its tables and has the look of a card.
+The alignment is not a change: Cancel does not ask.  The text is sans,
+the tables keep a fixed pitch and the headings use the ink face."
+  (toko-test--with-db
+    (let* ((rary-animate nil)
+           (rary-text-edit-display 'bottom-window)
+           (buf (toko-test--open "A"))
+           (body "* Plan\n\n| a | bb |\n|---|---|\n| ccc | d |\n")
+           (card (toko-card-create :title "Look" :body body :format 'org))
+           (id (with-current-buffer buf (toko-place-card card))))
+      (switch-to-buffer buf)
+      (delete-other-windows)
+      (toko-format-test--edit
+       buf id
+       (lambda ()
+         (should (derived-mode-p 'org-mode))
+         (should (string-search "| a   | bb |\n|-----+----|\n| ccc | d  |\n" (buffer-string)))
+         (should-not (buffer-modified-p))
+         (should (memq 'variable-pitch (assq 'default face-remapping-alist)))
+         (should (memq 'fixed-pitch (assq 'org-table face-remapping-alist)))
+         (should (memq 'toko-editor-heading (cadr (assq 'org-level-1 face-remapping-alist))))
+         ;; Cancel closes the editor without a question.
+         (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Asked"))))
+           (rary-text-edit-abort t))))
+      (with-current-buffer buf
+        (should (equal (rary-node-text (rary-node id)) body))))))
+
+(ert-deftest toko-format-test-align-room ()
+  "A table that gets wider than the room keeps its text."
+  (with-temp-buffer
+    (org-mode)
+    (insert "| a | bb |\n|---|---|\n")
+    (set-buffer-modified-p nil)
+    (should (= (toko--align-tables 1) 1))
+    (should (equal (buffer-string) "| a | bb |\n|---|---|\n"))
+    (should (toko--align-tables nil))
+    (should (equal (buffer-string) "| a | bb |\n|---+----|\n"))
+    (should-not (buffer-modified-p))))
+
 (ert-deftest toko-format-test-edit-place ()
   "The database keeps the place of the editors that the user chose."
   (toko-test--with-db
