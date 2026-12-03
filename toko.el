@@ -239,6 +239,9 @@ Add a new step at the end; never change an old one.")
     (when (< version 5)
       (toko--tags-upgrade db))))
 
+(defvar toko--backup-timer nil
+  "The timer that makes the backup of the day while Emacs stays open.")
+
 (defun toko-db ()
   "Return the database of `toko-directory'.  Open it when necessary."
   (let ((file (expand-file-name "toko.db" toko-directory)))
@@ -251,6 +254,9 @@ Add a new step at the end; never change an old one.")
         ;; database of 20 MB takes about 0.3 s.
         (when (> toko-backup-count 0)
           (toko--backup db))
+        ;; Emacs can stay open for days: check each hour too.
+        (unless toko--backup-timer
+          (setq toko--backup-timer (run-at-time 3600 3600 #'toko--backup-daily)))
         (toko--migrate db)
         (setq toko--db db
               toko--db-file file)
@@ -272,6 +278,12 @@ Add a new step at the end; never change an old one.")
         (toko-scheduled-restore)
         (toko-remind-restore)))
     toko--db))
+
+(defun toko--backup-daily ()
+  "Make the backup of today of the open database when it has none."
+  (when (and toko--db (> toko-backup-count 0))
+    (let ((toko-directory (file-name-directory toko--db-file)))
+      (toko--backup toko--db))))
 
 (defun toko--backup (db &optional again)
   "Copy DB to backups/toko-YYYY-MM-DD.db of `toko-directory' and return the file.

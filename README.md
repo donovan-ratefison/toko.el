@@ -2577,7 +2577,8 @@ A second import of the same file makes no duplicates:
   directory `assets/` for the images that you insert or paste in cards.
 - Backups: the first open of the database in a day copies it to
   `backups/toko-YYYY-MM-DD.db` of `toko-directory` (SQLite
-  `VACUUM INTO`). Toko keeps the `toko-backup-count` newest backups
+  `VACUUM INTO`). While Emacs stays open, toko checks each hour and
+  makes the backup of a new day. Toko keeps the `toko-backup-count` newest backups
   (7 by default) and deletes the older `toko-YYYY-MM-DD.db` files of
   that folder. 0 makes no daily backup. `M-x toko-backup-now` (also in
   the command palette) makes a backup now: it replaces the backup of

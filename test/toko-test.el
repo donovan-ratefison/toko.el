@@ -183,6 +183,12 @@ Kill the board buffers and delete the directory at the end."
       (should (equal (directory-files dir nil "\\.db\\'")
                      (list "notes.db" "toko-2020-01-08.db" "toko-2020-01-09.db"
                            (file-name-nondirectory today))))
+      ;; The hourly check makes the backup of a new day.
+      (delete-file today)
+      (should toko--backup-timer)
+      (let ((toko-directory "/nonexistent/"))
+        (toko--backup-daily))
+      (should (file-exists-p today))
       ;; 0 makes no backup.
       (toko-close)
       (delete-directory dir t)
