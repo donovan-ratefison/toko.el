@@ -484,15 +484,17 @@ Red with a failure in ITEMS, else green with an item, else amber.
   "Return the toolbar button of the tasks, or nil.
 It shows while a send runs or waits, or while the inbox has items.  Its
 badge is the number of sends, else of items.  A full ring tells that
-nothing runs and items wait."
+nothing runs and items wait.  The color and the ring that turns while
+sends run or wait come from `toko-tasks--look'."
   (let* ((runs (toko-agent-runs))
          (n (length (or runs toko-tasks--items))))
     (when (> n 0)
-      (list :key 'toko-tasks :icon (toko--icon "inbox")
-            :badge (if (> n 9) "9+" (number-to-string n))
-            :progress (and (not runs) 1)
-            :tip (toko--tip (concat "Tasks: " (toko-tasks--summary runs toko-tasks--items))
-                            'toko-tasks)))))
+      (append (list :key 'toko-tasks :icon (toko--icon "inbox")
+                    :badge (if (> n 9) "9+" (number-to-string n))
+                    :progress (and (not runs) 1)
+                    :tip (toko--tip (concat "Tasks: " (toko-tasks--summary runs toko-tasks--items))
+                                    'toko-tasks))
+              (toko-tasks--look runs toko-tasks--items)))))
 
 (defun toko-tasks--changed ()
   "Show the new state of the sends and of the inbox.

@@ -66,6 +66,8 @@
       (should (eq (car (cadr (rary-toolbar))) (toko-tasks-test--button)))
       (should (equal (plist-get (toko-tasks-test--button) :badge) "1"))
       (should (equal (plist-get (toko-tasks-test--button) :progress) 1))
+      (should (equal (plist-get (toko-tasks-test--button) :color) "#16a34a"))
+      (should-not (plist-get (toko-tasks-test--button) :spin))
       (should (equal (plist-get (toko-tasks-test--button) :tip) "Tasks: 1 answered (i)"))
       ;; The runs list shows the item after the runs.
       (with-current-buffer (save-window-excursion (toko-runs) (get-buffer "*toko runs*"))
@@ -84,6 +86,8 @@
     (let ((live (toko-send-to-agent (rary-node q) "fake")))
       (should (equal (plist-get (toko-tasks-test--button) :badge) "1"))
       (should-not (plist-get (toko-tasks-test--button) :progress))
+      (should (equal (plist-get (toko-tasks-test--button) :color) "#d97706"))
+      (should (eq (plist-get (toko-tasks-test--button) :spin) t))
       (should toko-queue--spinner)
       (should (string-match-p "\\` [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] toko: 1 running \\'" toko-queue--mode-line))
       (should (equal (plist-get (cadr (car (plist-get (car (plist-get (toko-tasks--spec) :sections)) :items)))

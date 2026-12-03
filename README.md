@@ -1790,7 +1790,11 @@ not a failure.
 - The Tasks button is the first button of the toolbar of each board. It
   shows while a send runs or waits, or while the inbox has items. Its
   badge is the number of running and queued sends, else the number of
-  items. When no send runs and items wait, a full ring goes around it.
+  items. While sends run or wait, a ring turns around it, in amber.
+  When no send runs and items wait, a full ring goes around it. The
+  color is amber while sends run and no item waits, green when an
+  answer or a reminder waits, and red when a failure waits. The mode
+  line text has the same color.
 - `i` (or a click on the Tasks button) shows the panel Tasks: the
   running and queued sends first, then the items, the newest first. A
   click on a send shows its live node. A click on an answer, a failure
