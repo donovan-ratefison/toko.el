@@ -274,6 +274,18 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
     (should-not (plist-get question :tabs))
     (should (equal (plist-get question :screen) (string-trim-right toko-herdr-test--permission)))))
 
+(ert-deftest toko-herdr-test-question-real-permission ()
+  "A permission screen of claude 2.1, read from a real session: the command shows."
+  (let ((q (toko-herdr-question (with-temp-buffer
+                                  (insert-file-contents (expand-file-name "screens/claude-permission.txt"
+                                                                          (file-name-directory toko-herdr-test--fake)))
+                                  (buffer-string)))))
+    (should (equal (mapcar (lambda (o) (plist-get o :key)) (plist-get q :options)) '("1" "2" "3" "4")))
+    (should (equal (plist-get (car (plist-get q :options)) :label) "Yes"))
+    (should (string-search "git commit --allow-empty -m \"probe2\"" (plist-get q :text)))
+    (should (string-suffix-p "Do you want to proceed?" (plist-get q :text)))
+    (should-not (string-search "╌" (plist-get q :text)))))
+
 (ert-deftest toko-herdr-test-question-ask ()
   "An AskUserQuestion with tabs: the tabs, 5 options with descriptions, the type key, the question."
   (let* ((question (toko-herdr-question toko-herdr-test--ask))

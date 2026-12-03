@@ -264,6 +264,23 @@ agent on another machine gets the name of a copy there."
 
 ;;; Agent definitions, command line and output
 
+(declare-function toko-herdr-agent--terminal "toko-herdr-agent" (address))
+(declare-function toko-herdr-agent-label "toko-herdr-agent" (term))
+
+(defun toko-agent-display-name (agent &optional run)
+  "Return the name of AGENT that the board and the lists show.
+A herdr-core agent \"herdr-core:ADDRESS\" shows the label of RUN, else
+of its terminal when hc listed it, for example \"claude · rary /
+Emacs-Toko\", else \"herdr-core ADDRESS\".  Another agent shows its name."
+  (if (not (and (stringp agent) (string-prefix-p "herdr-core:" agent)))
+      agent
+    (let ((address (string-remove-prefix "herdr-core:" agent)))
+      (or (plist-get run :label)
+          (and (fboundp 'toko-herdr-agent--terminal)
+               (when-let* ((term (toko-herdr-agent--terminal address)))
+                 (toko-herdr-agent-label term)))
+          (concat "herdr-core " address)))))
+
 (defun toko-agent-list ()
   "Return the agents: an alist (NAME . PLIST) as `toko-agents'.
 First the agents of `toko-agents', then the agents of the table agents
@@ -1635,7 +1652,7 @@ The node shows the buffer VIEW at X, Y, or at the place of the answer
     (rary-update-node live :w 440 :h 240
                       :data (append (list :live-view "tail" :toko-run t)
                                     (rary-node-data (rary-node live))))
-    (rary-add-edge question live :kind 'flow :label agent)
+    (rary-add-edge question live :kind 'flow :label (toko-agent-display-name agent))
     ;; A board without a window has no size: a scheduled send can start there.
     (when (get-buffer-window (current-buffer))
       (rary-reveal-node live))
@@ -2010,7 +2027,7 @@ agent.  On an error, the run goes, and the card too when it has no node."
         (toko--exec "DELETE FROM cards WHERE id = ?" (list card)))
       (toko-agent--forget live))
     (toko-agent--save-changes card run)
-    (let ((edges (and (rary-node question) (list (rary-add-edge question id :label agent)))))
+    (let ((edges (and (rary-node question) (list (rary-add-edge question id :label (toko-agent-display-name agent))))))
       ;; A send of several cards: an edge from each other card.  A card
       ;; that a stack hides gets it too: the stack shows it.
       (when-let* ((others (cl-remove-if-not (lambda (c) (or (toko--card-node c) (toko-stack-hiding c)))

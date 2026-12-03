@@ -44,8 +44,6 @@
 (require 'toko-agent)
 (require 'toko-capture)
 
-(declare-function toko-herdr-agent--terminal "toko-herdr-agent" (address))
-(declare-function toko-herdr-agent-label "toko-herdr-agent" (term))
 (declare-function toko-stack-send-from "toko-stack" (cards fn))
 (declare-function toko-send-dialog "toko-ui" (node &optional later planned))
 (declare-function notifications-notify "notifications" (&rest params))
@@ -319,7 +317,7 @@ with a message.  The database calls this function when it opens."
   (setq tabulated-list-entries
         (mapcar (lambda (row)
                   (pcase-let ((`(,id ,title ,agent ,at ,board) row))
-                    (list id (vector (if (string-empty-p title) "(no title)" title) (toko-queue--agent-name agent)
+                    (list id (vector (if (string-empty-p title) "(no title)" title) (toko-agent-display-name agent)
                                      (format-time-string "%F %H:%M" at) board))))
                 (toko--select "SELECT s.id, c.title, s.agent, s.at, b.name FROM scheduled s
                                  JOIN cards c ON c.id = s.card JOIN boards b ON b.id = s.board
@@ -622,21 +620,11 @@ For example \"when idle #2\" (its place in the queue), \"at 23:00\"
                                 (t "at %-e %b %-H:%M"))
                           at))))
 
-(defun toko-queue--agent-name (agent)
-  "Return the name of AGENT for a list.
-A herdr-core agent \"herdr-core:ADDRESS\" is the label of its terminal,
-for example \"claude · rary / Emacs-Toko\", when hc listed it."
-  (if-let* (((string-prefix-p "herdr-core:" agent))
-            ((fboundp 'toko-herdr-agent--terminal))
-            (term (toko-herdr-agent--terminal (string-remove-prefix "herdr-core:" agent))))
-      (toko-herdr-agent-label term)
-    agent))
-
 (defun toko-queue--where (agent board)
   "Return \"AGENT · DIRECTORY\" for a send to AGENT from board BOARD (an ID)."
   (let* ((toko--board board)
          (dir (ignore-errors (plist-get (toko-agent--def agent) :directory))))
-    (if dir (format "%s · %s" agent (abbreviate-file-name dir)) (toko-queue--agent-name agent))))
+    (if dir (format "%s · %s" agent (abbreviate-file-name dir)) (toko-agent-display-name agent))))
 
 (defun toko-queue-edit (planned)
   "Show the Send dialog of the PLANNED send, with its choices.
@@ -731,7 +719,7 @@ is `toko-tasks--pick'."
                        unless (plist-get r :queued)
                        collect (list :value (cons (plist-get r :board) (plist-get r :live))
                                      :title (toko-queue--title (plist-get r :card)) :icon (toko--icon "send")
-                                     :detail (format "%s · %s" (plist-get r :agent)
+                                     :detail (format "%s · %s" (toko-agent-display-name (plist-get r :agent) r)
                                                      (format-seconds "running %m:%02s"
                                                                      (- (float-time) (plist-get r :time)))))))
             ("Planned" planned
@@ -954,7 +942,7 @@ time.  The time of an item of the inbox is the time it came."
         (append
          (mapcar (lambda (r)
                    (list (cons (plist-get r :board) (plist-get r :live))
-                         (vector (plist-get r :agent) (toko-queue--title (plist-get r :card))
+                         (vector (toko-agent-display-name (plist-get r :agent) r) (toko-queue--title (plist-get r :card))
                                  (toko-queue--state r)
                                  (format-seconds "%m:%02s" (- (float-time) (plist-get r :time)))
                                  (combine-and-quote-strings (plist-get r :extra)))))
@@ -1089,7 +1077,7 @@ waits, else it opens the current board and shows CARD there.  See
   "Tell that the ANSWER of QUESTION came (`toko-tasks--report'), and notify.
 An answer with the status failed is a `failed' item.  This is in
 `toko-agent-answer-functions'."
-  (let* ((agent (plist-get (toko-thread-row answer) :agent))
+  (let* ((agent (toko-agent-display-name (plist-get (toko-thread-row answer) :agent)))
          (failed (eq (toko-agent-card-status answer) 'failed))
          (what (format (if failed "%s failed" "%s answered") agent)))
     (toko-queue--notify
@@ -1104,7 +1092,8 @@ An answer with the status failed is a `failed' item.  This is in
   "Tell that the run of AGENT on QUESTION failed with ERROR, and notify.
 A stop is not a failure.  This is in `toko-agent-fail-functions'."
   (unless (equal error "the run was stopped")
-    (let ((live (toko-tasks--failed-live question)))
+    (let ((live (toko-tasks--failed-live question))
+          (agent (toko-agent-display-name agent)))
       (toko-queue--notify
        (format "%s failed" agent) question question
        (toko-tasks--report (list :kind 'failed :card question :agent agent

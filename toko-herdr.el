@@ -470,7 +470,9 @@ something.\"), or nil.  :screen is the last lines of SCREEN."
                for line = (toko-herdr--trim (aref lines at))
                until (or (string-match-p toko-herdr--rule-re line)
                          (string-prefix-p "⏺" line) (string-prefix-p "●" line))
-               unless (or (string-empty-p line) (toko-herdr--stop-p line))
+               ;; A dashed rule (╌) frames the command: skip it.
+               unless (or (string-empty-p line) (toko-herdr--stop-p line)
+                          (string-match-p "\\`╌+\\'" line))
                do (push line text)))
     (list :tabs (and (>= tab-at 0) (toko-herdr--tabs (aref lines tab-at)))
           :text (string-join text "\n")
