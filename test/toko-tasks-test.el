@@ -290,9 +290,9 @@ cards, and `l1' the live node of the running send."
       (should (equal (alist-get 'planned (rary-panel-values)) (cl-list* 'queued buf l3)))
       (should (equal (mapcar #'car (toko--select "SELECT card FROM queued ORDER BY place"))
                      (list c3 c2)))
-      (toko-tasks-down)
+      (call-interactively (keymap-lookup (alist-get 'rary-panel--mode minor-mode-overriding-map-alist) "M-<down>"))
       (should (equal (toko-tasks-test--queue) `((,c2 1 nil) (,c3 2 nil))))
-      (toko-tasks-up)
+      (call-interactively (keymap-lookup (alist-get 'rary-panel--mode minor-mode-overriding-map-alist) "M-<up>"))
       (should (equal (toko-tasks-test--queue) `((,c3 1 nil) (,c2 2 nil))))
       ;; A restart: the first send of the saved order starts.
       (rary-panel-cancel)

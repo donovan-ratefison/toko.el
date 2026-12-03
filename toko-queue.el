@@ -554,13 +554,7 @@ Update the toolbars of the boards, the mode line, the list of
           (cond ((and button has) (apply #'rary-update-toolbar-button 'toko-tasks (cddr button)))
                 ((or button has) (toko--set-toolbar))))
         (when (equal (plist-get (rary-panel) :title) "Tasks")
-          (let ((planned (lambda (spec) (cl-find "Planned" (plist-get spec :sections)
-                                                 :key (lambda (s) (plist-get s :label)) :test #'equal)))
-                (spec (toko-tasks--spec)))
-            ;; The keys of the buttons of a new section Planned need a new panel.
-            (if (and (not (funcall planned (rary-panel))) (funcall planned spec))
-                (toko-tasks--show)
-              (rary-panel-update spec)))))))
+          (rary-panel-update (toko-tasks--spec))))))
   (toko-queue--update-mode-line)
   (toko-queue--runs-changed))
 
@@ -697,8 +691,8 @@ send or nil.  The buttons act on PICK."
     `(:type buttons
       :buttons ((:key edit-text :label "Edit text" :hint "e" :disabled ,(not pick))
                 (:key now :label "Send now" :hint "N" :disabled ,(or (not pick) (eql n 1)))
-                (:key up :label "Up" :hint "M-↑" :disabled ,(not (and n (> n 1))))
-                (:key down :label "Down" :hint "M-↓" :disabled ,(not (and n (< n last))))
+                (:key up :label "Up" :hint "M-↑" :bind "M-<up>" :disabled ,(not (and n (> n 1))))
+                (:key down :label "Down" :hint "M-↓" :bind "M-<down>" :disabled ,(not (and n (< n last))))
                 (:key remove :label "Cancel" :hint "k" :disabled ,(not pick))))))
 
 (defun toko-tasks--spec ()
@@ -796,25 +790,6 @@ selects it; RET shows its Send dialog."
     ('runs (toko-runs))
     ((or 'edit-text 'now 'up 'down 'remove) (toko-tasks--act action))))
 
-(defun toko-tasks-up ()
-  "Move the selected queued send of the Tasks panel up in its queue."
-  (interactive)
-  (toko-tasks--act 'up))
-
-(defun toko-tasks-down ()
-  "Move the selected queued send of the Tasks panel down in its queue."
-  (interactive)
-  (toko-tasks--act 'down))
-
-(defun toko-tasks--show ()
-  "Show the Tasks panel on this board, with the keys M-<up> and M-<down>.
-rary binds only the one-character hints of the buttons: the two keys
-go in the keys of the panel that shows, until the next panel."
-  (rary-show-panel (toko-tasks--spec) #'toko-tasks--callback)
-  (when-let* ((map (alist-get 'rary-panel--mode minor-mode-overriding-map-alist)))
-    (keymap-set map "M-<up>" #'toko-tasks-up)
-    (keymap-set map "M-<down>" #'toko-tasks-down)))
-
 ;;;###autoload
 (defun toko-tasks ()
   "Show the running and planned sends, and the answers, failures and reminders.
@@ -834,7 +809,8 @@ selected.  Outside a board, show `toko-runs'."
                                                            :key (lambda (p) (plist-get p :card))
                                                            :test #'equal)
                                                   :key))))
-    (toko-tasks--show)))
+    (rary-show-panel (toko-tasks--spec) #'toko-tasks--callback)))
+
 ;;; Running sends in the mode line
 
 (defvar toko-queue--mode-line ""
