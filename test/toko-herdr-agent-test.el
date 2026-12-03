@@ -221,6 +221,30 @@ the waits are short."
     (should (eq (toko-ui-test--value 'tab) 'herdr))
     (should (string-search "machine add --install --json --name lab -- u@box" (toko-herdr-agent-test--log)))))
 
+(ert-deftest toko-herdr-agent-test-session-browse ()
+  "New session: Browse... puts the folder of the file dialog in the field Folder."
+  (toko-herdr-agent-test--with
+    (rary-select (list q))
+    (toko-set-setting "send-tab" "herdr")
+    (toko-send-dialog (rary-node q))
+    (rary-panel--action 'new-session)
+    (let ((asked nil)
+          (browse (lambda () (cl-loop for sec in (plist-get (rary-panel) :sections)
+                                      thereis (cl-find 'buttons (plist-get sec :items)
+                                                       :key (lambda (i) (plist-get i :type)))))))
+      (cl-letf (((symbol-function 'toko-browse-path) (lambda (&rest args) (setq asked args) "/tmp/work/")))
+        (rary-panel--action 'browse))
+      (should (equal asked (list "Folder: " (file-name-as-directory (expand-file-name (toko-board-directory))) t)))
+      (should (equal (toko-ui-test--value 'folder) "/tmp/work/"))
+      ;; A cancel keeps the folder.
+      (cl-letf (((symbol-function 'toko-browse-path) #'ignore))
+        (rary-panel--action 'browse))
+      (should (equal (toko-ui-test--value 'folder) "/tmp/work/"))
+      ;; The dialog shows the folders of this computer only.
+      (should-not (plist-get (car (plist-get (funcall browse) :buttons)) :disabled))
+      (rary-panel--set 'machine "tower")
+      (should (plist-get (car (plist-get (funcall browse) :buttons)) :disabled)))))
+
 (ert-deftest toko-herdr-agent-test-ssh-hosts ()
   "The completions of the field SSH target: the Host names, not the patterns."
   (let* ((home (make-temp-file "toko-home-" t))

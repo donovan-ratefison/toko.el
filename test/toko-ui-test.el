@@ -226,6 +226,15 @@ The Send dialog shows all options (More options).
             ;; plain: a field Program and no field Models; the name follows the program.
             (rary-panel--set 'kind 'plain)
             (should (equal (mapcar #'car (rary-panel-values)) '(kind program name directory)))
+            ;; Browse...: the file dialog gives an absolute file name.
+            (let ((asked nil))
+              (cl-letf (((symbol-function 'toko-browse-path)
+                         (lambda (&rest args) (setq asked args) "/opt/bin/my-agent")))
+                (rary-panel--action 'browse-program))
+              (should (equal asked (list "Program: " (file-name-as-directory
+                                                    (expand-file-name (toko-board-directory)))
+                                         nil)))
+              (should (equal (toko-ui-test--value 'program) "/opt/bin/my-agent")))
             (rary-panel--set 'program "toko-no-such-program")
             (should (equal (plist-get (toko-ui-test--item 'program) :error)
                            "toko-no-such-program is not on the PATH"))
@@ -245,7 +254,18 @@ The Send dialog shows all options (More options).
             (should-error (rary-panel--press 'add) :type 'user-error)
             (should (equal (plist-get (rary-panel) :title) "Add an agent"))
             (should (equal (toko-ui-test--value 'models) "opus-4 my-model"))
-            (rary-panel--set 'directory temporary-file-directory)
+            ;; Browse... opens at the board directory when the field is
+            ;; not a folder; a cancel keeps the field.
+            (cl-letf (((symbol-function 'toko-browse-path) #'ignore))
+              (rary-panel--action 'browse-directory))
+            (should (equal (toko-ui-test--value 'directory) "/toko-no-such-directory"))
+            (cl-letf (((symbol-function 'toko-browse-path)
+                       (lambda (_prompt dir directory-p)
+                         (should (equal dir "/"))
+                         (should directory-p)
+                         temporary-file-directory)))
+              (rary-panel--action 'browse-directory))
+            (should (equal (toko-ui-test--value 'directory) (abbreviate-file-name temporary-file-directory)))
             (rary-panel--press 'add)
             ;; Back in the Send dialog, with the new agent.
             (should (equal (toko-ui-test--value 'agent) "claude"))

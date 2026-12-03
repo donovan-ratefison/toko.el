@@ -833,6 +833,9 @@ Several cards go in one prompt.  A bad time shows the dialog again."
                       :placeholder "toko")
                      (:type field :key folder :label "Folder" :value ,(alist-get 'folder values)
                       :detail "On another machine, a folder without a leading / starts at its home.")
+                     ;; The dialog shows the folders of this computer only.
+                     (:type buttons :buttons ((:key browse :label "Browse..."
+                                               :disabled ,(not (eq (alist-get 'machine values) 'local)))))
                      (:type chips :key program :value ,(alist-get 'program values)
                       :options ((:value "claude" :label "claude") (:value "pi" :label "pi")))
                      (:type chips :key machine :value ,(alist-get 'machine values)
@@ -843,7 +846,8 @@ Several cards go in one prompt.  A bad time shows the dialog again."
 (defun toko-ui--session-panel ()
   "Show the panel New session in place of the Send dialog.
 Start and send starts the program, then sends the card to the new
-terminal.  Cancel goes back to the Send dialog."
+terminal.  Browse... chooses the folder in the file dialog.  Cancel
+goes back to the Send dialog."
   (rary-show-panel
    (toko-ui--session-spec (list (cons 'name "toko")
                                 (cons 'folder (abbreviate-file-name (toko-board-directory)))
@@ -852,8 +856,22 @@ terminal.  Cancel goes back to the Send dialog."
    (lambda (action values)
      (pcase action
        ('change (rary-panel-update (toko-ui--session-spec values)))
+       ('browse (when-let* ((dir (toko-ui--browse "Folder: " (alist-get 'folder values) t)))
+                  (setf (alist-get 'folder values) (abbreviate-file-name dir)))
+                (rary-panel-update (toko-ui--session-spec values)))
        ('start (toko-ui--session-start values))
        (_ (toko-ui--send-show))))))
+
+(defun toko-ui--browse (prompt value &optional directory-p)
+  "Return a file chosen in the file dialog of the system, or nil.
+PROMPT is the dialog title.  VALUE is the text of the field: the dialog
+opens at that folder, else at its parent folder, else at the board
+directory.  DIRECTORY-P non-nil chooses a folder."
+  (let* ((path (expand-file-name (string-trim (or value "")) (toko-board-directory)))
+         (dir (if (file-directory-p path) path (file-name-directory path))))
+    (toko-browse-path prompt (file-name-as-directory
+                              (if (file-directory-p dir) dir (expand-file-name (toko-board-directory))))
+                      directory-p)))
 
 (defun toko-ui--session-start (values)
   "Start the program of VALUES of New session in a new terminal of hc.
@@ -1004,7 +1022,8 @@ Signal a `user-error' when DIR does not exist."
                                :error ,(and (not (string-empty-p program))
                                              (not (toko-agent--find-program
                                                    program (and (not (string-blank-p dir)) (string-trim dir))))
-                                             (format "%s is not on the PATH" program)))))
+                                             (format "%s is not on the PATH" program)))
+                              (:type buttons :buttons ((:key browse-program :label "Browse...")))))
                      (:type field :key name :label "Name" :value ,(alist-get 'name v)
                       :placeholder ,(toko-ui--agent-name kind program)
                       :error ,(and (assoc name (toko-agent-list)) (format "The agent %s exists" name)))))
@@ -1018,7 +1037,8 @@ Signal a `user-error' when DIR does not exist."
                       ,@(condition-case err
                             (and (not (toko-ui--add-directory dir))
                                  '(:detail "The board directory: the agent follows the board"))
-                          (user-error (list :error (error-message-string err))))))))
+                          (user-error (list :error (error-message-string err)))))
+                     (:type buttons :buttons ((:key browse-directory :label "Browse..."))))))
           :buttons '((:key cancel-button :label "Cancel" :hint "Esc")
                      (:key add :label "Add" :hint "RET" :primary t)))))
 
@@ -1037,10 +1057,20 @@ Return its name.  A bad value is a `user-error'."
 (defun toko-ui--add-callback (action values)
   "Answer the ACTION of the panel Add an agent with its VALUES.
 Add and Cancel go back to the Send dialog; after Add, the new agent is
-selected there.  A bad value shows the panel again."
+selected there.  A bad value shows the panel again.  Browse... chooses
+the program or the directory in the file dialog."
   (setq toko-ui--add values)
   (pcase action
     ('change (rary-panel-update (toko-ui--add-spec)))
+    ;; A program file: its absolute name, a process does not expand "~".
+    ('browse-program
+     (when-let* ((file (toko-ui--browse "Program: " (alist-get 'program values))))
+       (setf (alist-get 'program toko-ui--add) file))
+     (rary-panel-update (toko-ui--add-spec)))
+    ('browse-directory
+     (when-let* ((dir (toko-ui--browse "Directory: " (alist-get 'directory values) t)))
+       (setf (alist-get 'directory toko-ui--add) (abbreviate-file-name dir)))
+     (rary-panel-update (toko-ui--add-spec)))
     ('add
      (let ((name (condition-case err
                      (toko-ui--add-agent values)

@@ -1361,7 +1361,9 @@ the tab. The tab herdr-core has two columns. At the left, Terminal:
   to host".
 - New session...: a name, a folder, the program (claude or pi) and the
   machine. toko starts the program in a new terminal (`hc run`), then
-  sends the card when the new agent is idle.
+  sends the card when the new agent is idle. Browse... under the field
+  Folder opens the folder dialog of the system. It works for this
+  computer only: on another machine, type the folder.
 - Add a machine...: add a machine to hc (see below).
 - Refresh: list the terminals of hc again.
 
@@ -1659,7 +1661,10 @@ From Lisp:
 ```
 
 The dialog gives no arguments to a `plain` agent: use `toko-agent-add`
-for a program that needs arguments.
+for a program that needs arguments. Browse... under the field Directory
+opens the folder dialog of the system, and Browse... under the field
+Program (a `plain` agent) the file dialog. You can still type a path
+there (`C-l` in the GTK dialog).
 
 The rules:
 
