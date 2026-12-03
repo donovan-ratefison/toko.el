@@ -364,10 +364,13 @@ with a message.  The database calls this function when it opens."
   "The inbox: the answers, failures and reminders that wait for the user.
 A list of plists, the newest first: (:kind KIND :board BOARD :card CARD
 :title TITLE :agent AGENT :time TIME :ack FUNCTION).  KIND is `answer',
-`failed' or `reminder'.  CARD is the card to show: the answer card, the
-question card of a failure, or the card of a reminder.  TITLE is the
-title of the question card, or of the card of a reminder.  ACK, a
-function or nil, runs with no argument when the item goes.")
+`failed', `needs-you' or `reminder'.  CARD is the card to show: the
+answer card, the question card of a failure or of an agent that needs
+you, or the card of a reminder.  TITLE is the title of the question
+card, or of the card of a reminder.  ACK, a function or nil, runs with
+no argument when the item goes.  An item `needs-you' (a herdr-core
+agent that waits for an answer, toko-herdr-agent.el) also has :live,
+its live node.")
 
 (defun toko-tasks-add (item)
   "Add ITEM to the inbox, in place of an item with the same kind and card."
@@ -401,10 +404,13 @@ function or nil, runs with no argument when the item goes.")
 (defun toko-tasks-open (item)
   "Show the card of the inbox ITEM on its board, then remove ITEM.
 For a failure, show the red live node of the run when it is still on
-the board, else the question card."
+the board, else the question card.  For an agent that needs you, select
+its live node."
   (with-current-buffer (toko-open-board (plist-get item :board))
-    (if-let* ((live (and (eq (plist-get item :kind) 'failed)
-                         (toko-tasks--failed-live (plist-get item :card)))))
+    (if-let* ((live (pcase (plist-get item :kind)
+                      ('failed (toko-tasks--failed-live (plist-get item :card)))
+                      ('needs-you (plist-get item :live))))
+              ((rary-node live)))
         (progn (rary-select (list live))
                (rary-reveal-node live))
       (toko-place-card (plist-get item :card))))
@@ -450,10 +456,12 @@ belongs to the card, not to the deleted board.  This is in
            (get-buffer-window-list buffer nil 'visible)))
 
 (defun toko-tasks--what (item)
-  "Return what happened to ITEM: \"claude answered\", \"claude failed\" or \"Reminder\"."
+  "Return what happened to ITEM: \"claude answered\", \"claude failed\" or \"Reminder\".
+An agent that waits for an answer gives \"claude needs you\"."
   (pcase (plist-get item :kind)
     ('answer (format "%s answered" (plist-get item :agent)))
     ('failed (format "%s failed" (plist-get item :agent)))
+    ('needs-you (format "%s needs you" (plist-get item :agent)))
     (_ "Reminder")))
 
 (defun toko-tasks--tell (item)
@@ -463,7 +471,8 @@ The toast of a reminder stays until the user acts."
     (if (buffer-local-value 'toko--board buf)
         (with-current-buffer buf
           (rary-show-toast (format "%s: %s" (toko-tasks--what item) (plist-get item :title))
-                           :action "Show" :hint (toko--key 'toko-tasks-next)
+                           :action (if (eq (plist-get item :kind) 'needs-you) "Answer" "Show")
+                           :hint (toko--key 'toko-tasks-next)
                            :timeout (unless (eq (plist-get item :kind) 'reminder) 8)
                            :callback (lambda () (toko-tasks-open item))))
       (message "%s \"%s\" on board %s. Press i on a board or M-x toko-tasks-next"
@@ -493,6 +502,7 @@ A count of zero does not show."
      (cl-loop for (n . label) in `((,(- (length runs) queued) . "running") (,queued . "queued")
                                    (,(cl-count 'answer kinds) . "answered")
                                    (,(cl-count 'failed kinds) . "failed")
+                                   (,(cl-count 'needs-you kinds) . "need you")
                                    (,(cl-count 'reminder kinds)))
               when (> n 0)
               collect (if label (format "%d %s" n label) (toko--count n "reminder")))
@@ -500,9 +510,11 @@ A count of zero does not show."
 
 (defun toko-tasks--look (runs items)
   "Return (:color HEX :spin BOOL), the look of the tasks for RUNS and ITEMS.
-Red with a failure in ITEMS, else green with an item, else amber.
-:spin is t while a send of RUNS runs or waits."
+Red with a failure in ITEMS, else amber with an agent that needs you,
+else green with an item, else amber.  :spin is t while a send of RUNS
+runs or waits."
   (list :color (cond ((memq 'failed (mapcar (lambda (i) (plist-get i :kind)) items)) "#dc2626")
+                     ((memq 'needs-you (mapcar (lambda (i) (plist-get i :kind)) items)) "#d97706")
                      (items "#16a34a")
                      (t "#d97706"))
         :spin (and runs t)))
@@ -722,6 +734,7 @@ is `toko-tasks--pick'."
                         (list :value i :title (plist-get i :title)
                               :icon (toko--icon (pcase (plist-get i :kind)
                                                   ('answer "reply") ('failed "marks/exclamation")
+                                                  ('needs-you "marks/question")
                                                   (_ "bell")))
                               :detail (format "%s · %s" (toko-tasks--what i)
                                               (format-time-string "%H:%M" (plist-get i :time)))))
@@ -937,7 +950,8 @@ time.  The time of an item of the inbox is the time it came."
          (mapcar (lambda (i)
                    (list i (vector (or (plist-get i :agent) "") (plist-get i :title)
                                    (pcase (plist-get i :kind)
-                                     ('answer "answered") ('failed "failed") (_ "reminder"))
+                                     ('answer "answered") ('failed "failed")
+                                     ('needs-you "needs you") (_ "reminder"))
                                    (format-time-string "%H:%M" (plist-get i :time)) "")))
                  toko-tasks--items)))
   (tabulated-list-print t))

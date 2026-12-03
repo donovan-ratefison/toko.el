@@ -26,6 +26,7 @@
 (declare-function toko-stack-follow-up "toko-stack" (card parent title &optional body format))
 (declare-function toko-stack--grow "toko-stack" (from new))
 (declare-function toko-capture--split "toko-capture" (text))
+(declare-function toko-herdr-agent-attach "toko-herdr-agent" (address))
 
 (defcustom toko-agent-terminal 'auto
   "The terminal of `toko-agent-open-terminal'.
@@ -262,7 +263,7 @@ See `toko-agent--terminal-import'."
                                    (error-message-string err)))))))
 
 ;;;###autoload
-(defun toko-agent-open-terminal (card)
+(cl-defun toko-agent-open-terminal (card)
   "Open the conversation of CARD in its agent, in a terminal buffer.
 The agent runs in its interactive mode.  CARD is an answer of claude or
 pi, or a card of a thread with an answer: see
@@ -273,13 +274,16 @@ local agent gets the variables of a send (`toko-agent--environment').
 The terminal is `toko-agent-terminal'.  When a terminal of toko runs
 on this session, show it.  While it runs, a send that continues the
 session stops.  When it ends, its exchanges become cards of the thread
-\(`toko-agent--terminal-import').  Interactively, use the selected
-card.  Return the buffer."
+\(`toko-agent--terminal-import').  An answer of a terminal of hc
+attaches to that terminal: `toko-herdr-agent-attach'.  Interactively,
+use the selected card.  Return the buffer."
   (interactive (list (toko--node-card (toko--selected-card))))
   (let* ((row (or (toko-agent--session-row card)
                   (user-error "This card has no conversation of claude or pi")))
          (session (plist-get row :session))
          (agent (plist-get row :agent)))
+    (when (toko-agent--herdr-p agent)
+      (cl-return-from toko-agent-open-terminal (toko-herdr-agent-attach session)))
     (if-let* ((proc (toko-agent--terminal session)))
         (pop-to-buffer (process-buffer proc))
       (let* ((def (toko-agent--def agent))

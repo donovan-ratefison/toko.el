@@ -139,8 +139,9 @@ missing hc or a run longer than TIMEOUT seconds (default
              (kill-buffer err)
              (funcall callback result)))
          (sentinel (_process _event)
-           ;; Wait for the end of stderr too: it has the error.
-           (unless (or (process-live-p proc) (process-live-p errproc))
+           ;; Wait for the end of stderr too: it has the error.  The
+           ;; event of the other process can come after the end.
+           (unless (or done (process-live-p proc) (process-live-p errproc))
              (let ((code (process-exit-status proc))
                    (stdout (with-current-buffer out (buffer-string))))
                (finish

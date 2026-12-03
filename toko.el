@@ -219,7 +219,15 @@ A link to rary.el (for example in a build directory) leads to its target."
     ;; 15: the order of the queued sends, which the user can change
     ;; (toko-agent.el).
     ("ALTER TABLE queued ADD COLUMN place INTEGER"
-     "UPDATE queued SET place = id"))
+     "UPDATE queued SET place = id")
+    ;; 16: the sends to the terminals of hc, so that a restart keeps the
+    ;; sends that wait for a reply (toko-herdr-agent.el).  DATA is a JSON
+    ;; object with the rest of the run.
+    ("CREATE TABLE herdr_sends (id TEXT PRIMARY KEY,
+        card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+        board INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        address TEXT NOT NULL, machine TEXT, reply TEXT NOT NULL, sent REAL NOT NULL,
+        state TEXT NOT NULL, x REAL, y REAL, data TEXT)"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -276,7 +284,8 @@ Add a new step at the end; never change an old one.")
         ;; Each entry point opens the database first: the scheduled
         ;; sends and the reminders come back without a board on the screen.
         (toko-scheduled-restore)
-        (toko-remind-restore)))
+        (toko-remind-restore)
+        (toko-herdr-agent-restore)))
     toko--db))
 
 (defun toko--backup-daily ()
@@ -1380,6 +1389,7 @@ back to it.  Keys of rary boards work, and:
   (require 'toko-stack)
   (require 'toko-ui)
   (require 'toko-remind)
+  (require 'toko-herdr-agent)
   ;; A selection of the card of an answer removes it from the inbox.
   (add-hook 'rary-selection-changed-hook #'toko-tasks--selected nil t))
 
@@ -2784,6 +2794,7 @@ centers on the stack, and the editor of the card opens."
 (autoload 'toko-scheduled-restore "toko-queue" "Start the timers of the scheduled sends.")
 (autoload 'toko-remind "toko-remind" "Remind me of the selected cards at a time." t)
 (autoload 'toko-remind-restore "toko-remind" "Start the timers of the reminders.")
+(autoload 'toko-herdr-agent-restore "toko-herdr-agent" "Bring back the herdr-core sends that wait.")
 (autoload 'toko-tags "toko-tags" "Show the tags in a panel: order, color, style and favorite." t)
 (autoload 'toko-legend "toko-tags" "Show the legend of the board: its tags with a style or a color." t)
 (autoload 'toko-palette "toko-palette" "Show the command palette of the board." t)

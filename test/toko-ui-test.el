@@ -80,7 +80,7 @@ The Send dialog shows all options (More options).
                            "Not installed: toko-no-such-program is not on the PATH")))
           ;; The defaults: the first agent, Default, This card, Now.
           (should (equal (rary-panel-values)
-                         '((agent . "fake") (model . default) (group:Permissions . "Ask")
+                         '((tab . direct) (agent . "fake") (model . default) (group:Permissions . "Ask")
                            (flag:High\ effort) (clear) (extra . "") (when . now) (context . card))))
           (should (equal (toko-ui-test--labels 'model) '("Default model" "opus" "sonnet" "haiku" "Custom...")))
           (should (equal (toko-ui-test--labels 'context) '("This card" "Last exchange" "Whole chain")))
@@ -88,7 +88,7 @@ The Send dialog shows all options (More options).
           ;; Two columns: the agent at the left, the options and the context at the right.
           (should (equal (plist-get (rary-panel) :columns) '(460 440)))
           (should (equal (mapcar (lambda (s) (plist-get s :column)) (plist-get (rary-panel) :sections))
-                         '(nil 2 2)))
+                         '(nil nil 2 2)))
           ;; Icons: each context, and the presets of `toko-ui--preset-icons'; a
           ;; dangerous preset has its red dot.
           (should (equal (mapcar (lambda (o) (file-name-base (plist-get o :icon)))
@@ -164,7 +164,7 @@ The Send dialog shows all options (More options).
             (rary-select (list q))
             (call-interactively #'toko-send-to-agent)
             ;; Short: the agent, the model, and the context in the footer.
-            (should (equal (rary-panel-values) '((agent . "fake") (model . default))))
+            (should (equal (rary-panel-values) '((tab . direct) (agent . "fake") (model . default))))
             (should (string-match-p "\\`This card · ~[0-9]+ tokens\\'" (plist-get (rary-panel) :footer)))
             ;; One column, as wide as before.
             (should-not (plist-get (rary-panel) :columns))

@@ -15,6 +15,8 @@
 (require 'toko-agent)
 (declare-function toko-ui--send-spec "toko-ui" ())
 (defvar toko-tasks--items)
+(defvar toko-herdr-program)
+(defvar toko-herdr-agent--list)
 
 (defconst toko-test--fake-agent
   (expand-file-name "../scripts/fake-agent.sh"
@@ -40,7 +42,10 @@ Kill the board buffers and delete the directory at the end."
           ;; No Emacs server for the runs of the tests: see toko-api-test.el.
           (toko-agent-board-access nil)
           ;; The inbox of toko-queue.el: no item of an earlier test.
-          (toko-tasks--items nil))
+          (toko-tasks--items nil)
+          ;; Not the hc of this computer: see test/fake-hc.
+          (toko-herdr-program "toko-test-no-hc")
+          (toko-herdr-agent--list nil))
      (unwind-protect
          (progn ,@body)
        (dolist (b (toko--boards))

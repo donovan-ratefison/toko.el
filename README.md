@@ -1099,6 +1099,11 @@ In the editor of a card, Send in the header line (`C-c C-x S`) saves
 the card, closes the editor and shows the dialog. A save and close of
 a new reply shows the dialog too (see [Reply](#reply)).
 
+The dialog has two tabs: Direct, the agents of this section, and
+herdr-core, the sessions of claude or pi that you run in the terminals
+of hc (see [herdr-core agents](#herdr-core-agents)). It opens on the
+tab of your last choice.
+
 ![The short Send dialog: the agents, the models, the context in the footer, and the buttons More options, Cancel and Send](docs/send-short.png)
 
 More options shows the same dialog with all the choices of a send:
@@ -1320,6 +1325,148 @@ machine. toko sends the same prompt and reads the same output.
 
 The other way is the skill [toko-machines](#toko-machines): the agent
 runs on your computer and runs only its commands on the other machine.
+
+### herdr-core agents
+
+Herdr core, the program `hc`,
+runs claude and pi in terminals that stay alive, on this computer and
+on other machines. You work in these sessions yourself. toko.el can
+send a card to such a session and read its reply: the session is an
+agent of the kind herdr-core. A Direct agent is a program that toko
+runs for one send; a herdr-core agent is a session that you run.
+
+**Send dialog.** The Send dialog has two tabs: Direct (the agents of
+toko) and herdr-core. It opens on the tab of your last choice. The tab
+herdr-core has:
+
+- A search field. Type words of the name, the place (for example
+  `rary / Emacs-Toko`), the folder, the agent or the machine. The
+  arrows select a terminal, `RET` sends.
+- The agent terminals of `hc ls`, by machine: "this computer" first,
+  then each machine. A row shows the name or the place, then
+  `claude · PLACE · FOLDER`, and a badge with the status (`idle`,
+  `working`, `blocked`, `done`) and the number of queued sends, for
+  example `working · 2 queued`. A machine that hc cannot reach is a
+  dim line with its reason.
+- When: Now, When idle, or At a time... (the field Send at, as in the
+  tab Direct).
+- Clear context first: toko sends `/clear` (claude) or `/new` (pi),
+  waits until the agent does not work, then sends the card.
+- The context: This card, Last exchange or Whole chain, as for a
+  Direct agent. Several selected cards go in one prompt.
+- New session...: a name, a folder, the program (claude or pi) and the
+  machine. toko starts the program in a new terminal (`hc run`), then
+  sends the card when the new agent is idle.
+
+The dialog runs `hc ls` in the background when it shows the tab. The
+command palette (`C-k`) has a row "Send to herdr-core · PLACE" for each
+agent terminal of the last list, and it lists the terminals again in
+the background when it opens.
+
+**The send.** toko pastes the text of the card in the terminal
+(`hc send`), then this sentence: write the final answer to the file
+`~/.cache/toko/herdr/SEND/reply.md` (or `reply.json`, see
+`toko-reply-format`) on the machine of the terminal, with the front
+matter of the [reply contract](#reply-contract). The agent makes the
+folder. A local terminal gets the absolute name of each image of the
+card; a terminal on another machine gets a copy of each image there
+(`hc put`) and the name of the copy.
+
+**The live node.** The send has a live node, as a Direct send:
+`[working 2:14] claude · rary / Emacs-Toko`, with the last 10 lines of
+the screen of the terminal (every 2 seconds while the board shows).
+Its action bar and its context menu have:
+
+| Button | Action |
+|---|---|
+| Show details | The terminal, the machine, the folder, the reply file, the state and the sent text. |
+| Interrupt (Esc) | Press Esc in the terminal: the agent stops its task. The send still waits. |
+| Use screen reply | Make the answer card from the screen text now. |
+| Open terminal | `hc attach ADDRESS` in a terminal buffer `*toko herdr: PLACE*` (eat, vterm or term, see `toko-agent-terminal`). `C-\` detaches. |
+| Stop waiting | Forget the send. The agent goes on in its terminal. |
+
+**The reply.** toko reads the reply file when the status of the
+terminal becomes idle or done, and every 15 seconds while the send
+waits (`toko-herdr-agent-poll`): an agent with background tasks writes
+the file later. toko takes the file only when it has the same size in
+two reads in a row, so it never reads a file that the agent still
+writes. Then the answer card comes as for a Direct agent: its title,
+status and choices, the edge color, the inbox, and the footer
+`claude · rary / Emacs-Toko · 4 min 12 s` (no tokens). When the
+terminal is idle for 2 minutes (`toko-herdr-agent-fallback`) and no
+file exists, toko takes the last answer of the session file of a local
+claude (`~/.claude/projects/FOLDER/`) or pi (`~/.pi/agent/sessions/`),
+else the screen text. A toast says "No reply file: used the session
+text" (or "the screen text"), with Details.
+
+**Needs you.** When the agent waits for you (status `blocked`, or
+`error`), the live node turns amber, `[needs you 3:02]`, and shows the
+question of the screen: its text, the options `[1] Yes`, `[2] ...`,
+and the tabs of a question of several parts, with a check on the tabs
+that have an answer. To answer:
+
+| Key or button | Action |
+|---|---|
+| `1` to `9` on the selected live node | Choose that option. |
+| Answer... | A panel next to the node: a click on an option chooses it; a text in the field and `RET` answers with the text. |
+| Esc | Press Esc in the terminal. |
+| Open terminal | Answer in the terminal itself. |
+
+A screen that toko cannot read shows its last lines with Answer...,
+Esc and Open terminal. When the board does not show, an item "claude
+needs you" goes to the inbox (amber), a toast "claude needs you:
+TITLE" with Answer shows on the board of the selected window, and a
+desktop notification shows when no frame has the focus (see
+[Notifications](#notifications)). `J` opens the board and selects the
+live node. The item goes when the agent works again.
+
+**Queue.** A terminal is busy while it works or needs you, or while a
+send of toko waits for its reply there. Now sends at once to a working
+terminal (the agent reads the text after its task), but a send waits in
+the queue of the terminal when the terminal needs you, has a send of
+toko, or when you choose When idle or Clear context first. The next
+queued send starts when the terminal is idle again and the send before
+it has its answer. The queue of a terminal is the queue of the agent
+name `herdr-core:ADDRESS`, for example `herdr-core:t2g` or
+`herdr-core:tower/t12`: [Tasks and inbox](#tasks-and-inbox) shows these
+sends with the other planned sends. At a time... is a scheduled send
+(see [Send later](#send-later)).
+
+**A reply to the answer.** The answer card keeps the agent
+`herdr-core:ADDRESS` and the session ADDRESS in its thread. Reply opens
+the Send dialog on the tab herdr-core with that terminal, so `RET`
+sends to the same session. A choice of the answer goes there too. Open
+in terminal attaches to the terminal. Review changes works for a
+terminal on this computer: toko takes the git tree of its folder before
+the send and after the answer.
+
+**Other machines.** A terminal of another machine has the address
+`MACHINE/tN`. hc reaches the machine itself: toko reads the reply file
+there (`hc file read --on MACHINE`), copies the images there, and
+attaches to the terminal as for a local one.
+
+**A restart.** The table `herdr_sends` keeps each send after its text
+went. A send that waits for its reply comes back when the database
+opens: its live node at its place, the watcher, the reads of the reply
+file. So a restart of Emacs does not lose a reply. The answered and the
+stopped sends stay in the table as history. A board that you close
+stops the sends of its live nodes, as for a Direct send.
+
+**Without hc.** The tab herdr-core says "hc is not installed", and the
+palette has no row for hc. No hc process runs while no send to hc runs
+or waits and the dialog does not show the tab.
+
+Limits:
+
+- The watcher (`hc events`) runs while a send to hc runs or waits in a
+  queue. A short "working" between two events is not lost: hc sends
+  each change.
+- The session text works only for a local claude or pi. The fallback
+  of a remote terminal is the screen text.
+- toko does not press `--force`: a send to a terminal that needs you
+  waits in the queue.
+- Now to a working agent types the text at once: the agent reads it
+  after its task.
 
 ### Variables of a run
 
@@ -1557,6 +1704,9 @@ Body in Markdown...
 - The import of the exchanges of a terminal (see
   [Open in terminal](#open-in-terminal)) reads the answers in the same
   way.
+- A herdr-core agent writes its reply to a file
+  (`toko-agent-reply-instructions` with the file): see
+  [herdr-core agents](#herdr-core-agents).
 
 For an agent that writes its reply to a file:
 
@@ -2026,7 +2176,7 @@ These functions give a dialog all the data of a send:
 
 | Function | Value |
 |----------|-------|
-| `(toko-agent-send NODE AGENT &key model context clear when)` | The one entry point of a send. `context` is `card`, `exchange` or `chain`; `when` is nil (now) or a float time. The Send dialog, `C-u a`, `A` and Run again call it. |
+| `(toko-agent-send NODE AGENT &key model context clear when)` | The one entry point of a send. `context` is `card`, `exchange` or `chain`; `when` is nil (now) or a float time. The Send dialog, `C-u a`, `A` and Run again call it. An AGENT `herdr-core:ADDRESS` is a terminal of hc (`toko-herdr-agent-send`): `when` can also be `idle`, and `model` does nothing. |
 | `(toko-agent-send-options NODE)` | A plist: `:card`, `:board-directory`, `:agents` (name, kind, program found, directory, models, session, state `idle`, `running` or `(queued N)`, source `custom` or `table`), `:contexts` (for each context: available, cards, characters, tokens, the first 6 lines of the prompt) and `:defaults`. |
 | `(toko-agent-send-defaults CARD)` | The remembered choices of a send of CARD. |
 | `(toko-agent-describe-command AGENT MODEL CONTEXT CLEAR &optional CARD)` | The command line as a string, for example `claude -p --output-format stream-json --verbose --include-partial-messages --resume c3039ab9 --model opus`. |

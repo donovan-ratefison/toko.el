@@ -14,7 +14,10 @@
 ;; it.  The field filters as you type, the arrows move, RET runs, Esc
 ;; closes.
 ;;
-;; The cards come from the FTS5 search of toko (`toko-search').
+;; The cards come from the FTS5 search of toko (`toko-search').  The
+;; agents are the agents of toko, then the agent terminals of hc
+;; ("Send to herdr-core · WHERE") of the last list of hc: the palette
+;; lists the terminals again in the background when it opens.
 
 ;;; Code:
 
@@ -24,6 +27,10 @@
 
 (declare-function toko-agent-list "toko-agent" ())
 (declare-function toko-agent-selected-cards "toko-agent" ())
+(declare-function toko-herdr-agent-terminals "toko-herdr-agent" ())
+(declare-function toko-herdr-agent-refresh "toko-herdr-agent" (&optional then))
+(declare-function toko-herdr-agent-key "toko-herdr-agent" (address))
+(declare-function toko-herdr-agent--where "toko-herdr-agent" (term))
 
 (defconst toko-palette-commands
   `((rary-new-node "New card")
@@ -74,7 +81,8 @@ For example \"tag li\" matches \"Tag list...\"."
 (defun toko-palette--rows (query)
   "Return the rows of the palette for QUERY: actions, agents, boards, cards.
 A row value is (action . COMMAND), (agent . NAME), (board . ID) or
-\(card . ID)."
+\(card . ID).  NAME can be the key of a terminal of hc (see
+toko-herdr-agent.el)."
   (let ((selected (length (toko-agent-selected-cards))))
     (append
      (cl-loop for (command title keys) in toko-palette-commands
@@ -86,6 +94,14 @@ A row value is (action . COMMAND), (agent . NAME), (board . ID) or
               when (toko-palette--match query title)
               collect (list :value (cons 'agent name) :title title
                             ;; No detail: the rows of the list stay one line high.
+                            :badge (if (> selected 0) (toko--count selected "card") "Select a card first")
+                            :disabled (= selected 0)))
+     ;; The agent terminals of the last list of hc: the palette never waits for hc.
+     (cl-loop for term in (toko-herdr-agent-terminals)
+              for title = (concat "Send to herdr-core · " (toko-herdr-agent--where term))
+              when (toko-palette--match query title)
+              collect (list :value (cons 'agent (toko-herdr-agent-key (plist-get term :address)))
+                            :title title
                             :badge (if (> selected 0) (toko--count selected "card") "Select a card first")
                             :disabled (= selected 0)))
      (cl-loop for (id name count) in (toko--board-counts)
@@ -168,6 +184,14 @@ closes."
   (toko-flush)
   (setq toko-palette--query "")
   (rary-show-panel (toko-palette--spec) #'toko-palette--callback)
+  ;; The terminals of hc come later: the rows change while the palette shows.
+  (let ((board (current-buffer)))
+    (toko-herdr-agent-refresh
+     (lambda ()
+       (when (buffer-live-p board)
+         (with-current-buffer board
+           (when (equal (plist-get (rary-panel) :title) "Command palette")
+             (rary-panel-update (toko-palette--spec))))))))
   (rary-panel-edit 'query))
 
 (provide 'toko-palette)

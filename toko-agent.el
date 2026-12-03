@@ -59,6 +59,9 @@
 (declare-function toko-stack--grow "toko-stack" (from new))
 (declare-function toko-capture--split "toko-capture" (text))
 (autoload 'toko-agent--terminal "toko-term")
+(autoload 'toko-herdr-agent-send "toko-herdr-agent")
+(autoload 'toko-herdr-agent--start "toko-herdr-agent")
+(autoload 'toko-herdr-agent-details "toko-herdr-agent")
 (declare-function server-start "server" (&optional leave-dead inhibit-prompt))
 (defvar server-process)
 (defvar server-name)
@@ -211,6 +214,16 @@ Each one is (BOARD . LIVE): the board buffer and the ID of the live node.")
 (defvar toko-agent-runs-changed-hook nil
   "Normal hook run after a run starts or ends, and after the queue changes.")
 
+(defvar toko-agent-busy-functions nil
+  "Abnormal hook run with an AGENT name before a queued send of AGENT starts.
+A function that returns non-nil keeps the send in the queue: AGENT is
+busy outside toko.  See `toko-agent--queue-changed'.")
+
+(defun toko-agent--herdr-p (agent)
+  "Return non-nil when AGENT is a terminal of hc: \"herdr-core:ADDRESS\".
+See toko-herdr-agent.el."
+  (and (stringp agent) (string-prefix-p "herdr-core:" agent)))
+
 (defun toko-agent--runs ()
   "Return the table of the runs of the current board."
   (or toko-agent--runs
@@ -220,10 +233,13 @@ Each one is (BOARD . LIVE): the board buffer and the ID of the live node.")
   "Return the prompt text of the CARD plist: its title, then its body."
   (string-trim (concat (plist-get card :title) "\n\n" (plist-get card :body))))
 
-(defun toko-agent--image-paths (text)
+(defun toko-agent--image-paths (text &optional fn)
   "Return TEXT with an absolute file name in each relative image link.
 A relative image name is relative to `toko-directory'.  An agent runs
-in another directory: it needs the absolute name to read the image."
+in another directory: it needs the absolute name to read the image.
+FN non-nil gets the absolute name of the file of each image link,
+relative or not, and returns the file name to put in the link: an
+agent on another machine gets the name of a copy there."
   (require 'ol)
   (dolist (format '(org markdown) text)
     (setq text
@@ -237,12 +253,13 @@ in another directory: it needs the absolute name to read the image."
                         (file (and (or (eq format 'markdown) (rary-text--image-link-p plain))
                                    (rary-text--image-file plain))))
                    (cond
-                    ((or (null file) (file-name-absolute-p file)) target)
+                    ((or (null file) (and (file-name-absolute-p file) (not fn))) target)
                     ((eq format 'org)
-                     (concat "file:" (org-link-escape (expand-file-name file toko-directory))))
+                     (concat "file:" (org-link-escape (funcall (or fn #'identity)
+                                                               (expand-file-name file toko-directory)))))
                     (t (replace-regexp-in-string
                         "[][ ()%<>]" (lambda (c) (format "%%%02X" (string-to-char c)))
-                        (expand-file-name file toko-directory) t t)))))))
+                        (funcall (or fn #'identity) (expand-file-name file toko-directory)) t t)))))))
            text t t 1))))
 
 ;;; Agent definitions, command line and output
@@ -1215,7 +1232,12 @@ The first run of a command in a directory asks first, and a dangerous
 preset asks each time.  When AGENT runs,
 the send waits in its queue.  Then the choices become the defaults of
 the next send: see `toko-agent-send-defaults'.  Return the ID of the
-live node, or the ID of the scheduled send."
+live node, or the ID of the scheduled send.
+An AGENT \"herdr-core:ADDRESS\" is a terminal of hc: see
+`toko-herdr-agent-send'.  WHEN can also be `idle' for it."
+  (when (toko-agent--herdr-p agent)
+    (cl-return-from toko-agent-send
+      (toko-herdr-agent-send node agent :context context :clear clear :when when :x x :y y)))
   (toko-agent--check-model model)
   (let ((cards (and (consp node) (cdr node) (mapcar #'toko--node-card node)))
         (node (if (consp node) (car node) node)))
@@ -1464,7 +1486,12 @@ from, and NEW is the new card.  The hook runs in the board buffer.")
 The options are the ones of `toko-agent-send'.  CARDS are the cards of
 a send of several cards.  When AGENT is busy, the send waits in its
 queue, unless NOW.  ASKED non-nil: the user accepted this send before.
-Return the ID of the live node."
+An AGENT \"herdr-core:ADDRESS\" is a terminal of hc: see
+`toko-herdr-agent--start'.  Return the ID of the live node."
+  (when (toko-agent--herdr-p agent)
+    (cl-return-from toko-agent--start
+      (toko-herdr-agent--start question agent :context context :clear clear :x x :y y :now now
+                               :asked asked :cards cards)))
   (toko-flush)
   (let* ((def (toko-agent--def agent))
          (kind (plist-get def :kind))
@@ -1577,8 +1604,12 @@ The buffer name is the title of the node: \"AGENT · MODEL\", or
 
 (defun toko-agent--show-time (live start)
   "Show the time since START in the status of the running LIVE node.
-A soft ring pulses on the node when the effects of rary are on."
-  (rary-live-set-status live (format-seconds "running %m:%02s" (- (float-time) start)))
+The word before the time is :word of the run, else \"running\".  A soft
+ring pulses on the node when the effects of rary are on."
+  (rary-live-set-status live (format-seconds (concat (or (plist-get (gethash live (toko-agent--runs)) :word)
+                                                         "running")
+                                                     " %m:%02s")
+                                             (- (float-time) start)))
   (when (and rary-fx (get-buffer-window (current-buffer) 'visible))
     (rary-fx-tween (cl-list* 'node live 'ring) 0.0 0.9 'out 0.7)))
 
@@ -1777,7 +1808,8 @@ new order, and the live nodes show their new places."
         (erase-buffer)
         ;; Two lines: the live node does not wrap a long line.
         (insert (propertize (format "Waiting for %s:\n%d %s before this one.\n"
-                                    (plist-get run :agent) n (if (= n 1) "send" "sends"))
+                                    (or (plist-get run :label) (plist-get run :agent))
+                                    n (if (= n 1) "send" "sends"))
                             'face 'shadow)))
       ;; The status also draws the node again, with the new text.
       (rary-live-set-status live (format "queued %d" n)))))
@@ -1834,7 +1866,8 @@ Then show the places in the queues and run `toko-agent-runs-changed-hook'."
     (dolist (entry (copy-sequence toko-agent--queue))
       (when-let* ((run (toko-agent--queued-run (car entry) (cdr entry)))
                   (agent (plist-get run :agent))
-                  ((not (member agent running))))
+                  ((not (member agent running)))
+                  ((not (run-hook-with-args-until-success 'toko-agent-busy-functions agent))))
         (setq toko-agent--queue (delete entry toko-agent--queue))
         (when (toko-agent--start-queued (car entry) (cdr entry))
           (push agent running)))))
@@ -2026,15 +2059,18 @@ then the node shows CODE and the last line of the error output."
     (run-hook-with-args 'toko-agent-fail-functions (plist-get run :card) agent
                         (or error (format "exit %s" code)))))
 
-(defun toko-agent-show-details (live)
+(cl-defun toko-agent-show-details (live)
   "Show the details of the run of the LIVE node in a buffer.
 The buffer has the command, the directory, the conversation, the error
-output and the output of the agent (the JSON lines of claude and pi)."
+output and the output of the agent (the JSON lines of claude and pi).
+A send to a terminal of hc shows `toko-herdr-agent-details'."
   (interactive (list (car (rary-selected-nodes))))
   (let ((run (or (gethash live (toko-agent--runs)) (user-error "Not an agent run")))
         (text (lambda (buf) (if (buffer-live-p buf) (with-current-buffer buf (buffer-string)) ""))))
     (when (plist-get run :queued)
       (user-error "The send waits in the queue: it has no details yet"))
+    (when (plist-get run :herdr)
+      (cl-return-from toko-agent-show-details (toko-herdr-agent-details live)))
     (with-current-buffer (get-buffer-create "*toko run details*")
       (let ((inhibit-read-only t)
             (session (plist-get run :session)))

@@ -1,6 +1,6 @@
 # Work with agents: a simple guide
 
-This guide shows eight things that an agent can do on your board, with
+This guide shows nine things that an agent can do on your board, with
 one short example for each.
 
 ## The picture: a cork board
@@ -582,6 +582,66 @@ knows what you said in the terminal.
 
 Details: [Open in terminal](../README.md#open-in-terminal).
 
+## Send to a session that you run
+
+**The problem.** You work with claude or pi in a terminal of Herdr
+(`hc`), maybe on another machine. You want to give it a card of the
+board and get its answer back as a card. But the session is yours:
+toko does not run it, and its screen is not an answer.
+
+**The idea.** The Send dialog has the tab herdr-core: the sessions of
+hc. toko pastes the card in the session, with one more sentence: write
+the final answer to a reply file. The agent writes the file when it is
+done. toko reads the file and makes the answer card, as for the other
+agents.
+
+```
+  Your board                      terminal t2g (claude)
+  +--------------------+  paste   +-------------------------------+
+  | Fix the login page | -------> | > Fix the login page          |
+  +--------------------+          |   ... When you finish, write  |
+            |                     |   your final answer to the    |
+            v                     |   file ~/.cache/toko/herdr/   |
+  +--------------------+  read    |   h1a2b3/reply.md             |
+  | Login page fixed   | <------- |                               |
+  | #answer            |  reply.md+-------------------------------+
+  +--------------------+
+```
+
+The reply file has the same format as the other answers (the front
+matter with title, status and choices): see
+[The agent asks, you click](#the-agent-asks-you-click). The file is
+`~/.cache/toko/herdr/SEND/reply.md` on the machine of the session (or
+`reply.json` with `toko-reply-format` set to `json`). The agent makes
+the folder. toko reads the file when the agent is idle or done, and
+every 15 seconds: an agent with background tasks can write it later.
+toko takes the file only when its size is the same in two reads in a
+row, so a file that the agent still writes does not become a card.
+
+When the agent asks a question (a permission, a choice), the live node
+turns amber and shows the question. Press `1` to `9` on the selected
+live node, or use Answer... in its action bar.
+
+**Try it.**
+
+1. Run claude in a terminal of hc, for example `hc run claude`.
+2. Select a card and press `a`. Click the tab herdr-core.
+3. Type a word of the session (its folder, its name), then `RET`.
+4. The live node shows the screen of the session. Work in the session
+   if you want: the send waits.
+5. When the agent writes its reply file, the answer card comes.
+   Reply on the answer goes to the same session.
+
+**What it does not do.**
+
+- An agent that does not write the file: after 2 minutes of idle,
+  toko takes the last answer of the session file (claude or pi on this
+  computer), else the screen text, and a toast says so. Use screen
+  reply in the action bar does it at once.
+- toko does not press Enter in a question for you: you choose.
+
+Details: [herdr-core agents](../README.md#herdr-core-agents).
+
 ## Which feature for which need
 
 | You want to | Feature | Key or phrase |
@@ -594,3 +654,4 @@ Details: [Open in terminal](../README.md#open-in-terminal).
 | Answer a permission request, or guide the agent step by step | [Continue in a terminal](#continue-in-a-terminal) | More actions, then Open in terminal |
 | Work in a project of another machine | [An agent on another machine](#an-agent-on-another-machine) | `:directory "/ssh:tower:..."` in `toko-agents` |
 | Show a bug on the screen to the agent | [A screenshot](#show-a-screenshot-to-the-agent) | `C-y` on the card, then `a` |
+| Send a card to a session of claude or pi that you run in Herdr | [A session that you run](#send-to-a-session-that-you-run) | `a`, then the tab herdr-core |
