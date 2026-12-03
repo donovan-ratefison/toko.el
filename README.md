@@ -362,6 +362,7 @@ above it.
 | `?` | `toko-help` | Show the welcome panel and the first keys. |
 | `s`, `/` | `toko-library` | Show the library panel on the board: search all cards and put one on the board (see [Library](#library)). |
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
+| `G` | `toko-goto-latest` | Select the newest card of the board and zoom to it. Press `G` again to go to the next older card. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
 | `F` | `toko-set-format` | Give the selected cards the other format: Org or Markdown (see [Card format](#card-format)). |
 | `#` | `toko-tags` | Show the tag list: order, color, style and favorite of each tag (see [Tag styles](#tag-styles)). |
@@ -469,6 +470,7 @@ The context menu of the background:
 | Row | Items |
 |---|---|
 | New card here, Paste here | A new card, or the copied cards, at the pointer. With an image on the clipboard, Paste here gives a new card with the image. |
+| Go to latest card | Select the newest card of the board and zoom to it (`G`). |
 | Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live, Card from a buffer..., Card from a file... (see [Capture](#capture)). |
 | Library..., Command palette..., Tag list... | The panels (`/`, `C-k`, `#`). |
 | Board look..., Tidy board | The look panel (`B`), and Tidy board (`Y`, see [Tidy the board](#tidy-the-board)). |

@@ -1099,5 +1099,29 @@ Cancel in the dialog goes back to the minibuffer with the same input."
                            (concat folder "board.json")))))
       (delete-directory dir t))))
 
+(ert-deftest toko-test-goto-latest ()
+  "`toko-goto-latest' selects the newest card, then the next older ones."
+  (toko-test--with-db
+    (with-current-buffer (toko-test--open "Dates")
+      (cl-loop for title in '("Old" "New" "Mid") for time in '(100 300 200)
+               do (let ((card (toko-card-create :title title)))
+                    (toko--exec "UPDATE cards SET created = ? WHERE id = ?" (list time card))
+                    (toko-place-card card)))
+      ;; A newer archived card that is not on the board does not count.
+      (toko-card-update (toko-card-create :title "Archived") :archived t)
+      (let (told)
+        (cl-letf (((symbol-function 'toko--tell) (lambda (text &rest _) (setq told text))))
+          (cl-flet ((go (last)
+                      (let ((last-command last))
+                        (toko-goto-latest))
+                      (list (plist-get (toko-card (toko--node-card (rary-node (car (rary-selected-nodes)))))
+                                       :title)
+                            told)))
+            (should (equal (go nil) '("New" "Latest card: New")))
+            (should (equal (go 'toko-goto-latest) '("Mid" "Card 2 of 3 by date: Mid")))
+            (should (equal (go 'toko-goto-latest) '("Old" "Card 3 of 3 by date: Old")))
+            (should (equal (go 'toko-goto-latest) '("New" "Latest card: New")))
+            (should (equal (go 'toko-find) '("New" "Latest card: New")))))))))
+
 (provide 'toko-test)
 ;;; toko-test.el ends here

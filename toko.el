@@ -1321,6 +1321,7 @@ A board in its kill has no canvas (`rary--free'): it is skipped too."
   "R" #'toko-runs
   "i" #'toko-tasks
   "J" #'toko-tasks-next
+  "G" #'toko-goto-latest
   "@" #'toko-remind
   "S" #'toko-scheduled
   "b" #'toko-boards-panel
@@ -1792,6 +1793,7 @@ VALUE.  The other items show KEYS."
       (add 'toko-tidy-board "Tidy board" 'toko-tidy-board)
       (add 'toko-tag-list "Tag list..." 'toko-tags)
       (add 'toko-legend "Legend..." 'toko-legend)
+      (add 'toko-goto-latest "Go to latest card" 'toko-goto-latest)
       (add 'toko-library "Library..." 'toko-library)
       (add 'toko-palette "Command palette..." 'toko-palette)
       (add 'toko-toggle-archived (if toko--show-archived "Hide archived cards" "Show archived cards")
@@ -1859,7 +1861,7 @@ the layout does not name goes to the submenu More: all actions stay
 reachable.  See `toko--menu-layout'.")
 
 (defconst toko--background-menu
-  '(new-node paste
+  '(new-node paste toko-goto-latest
     ("Add" paste-text rary-text-add-org-heading rary-text-add-file rary-insert-image
      rary-new-group rary-live toko-capture-buffer toko-capture-file)
     "--"
@@ -2836,6 +2838,35 @@ centers on the stack, and the editor of the card opens."
     (unless (get-buffer-window (current-buffer))
       (pop-to-buffer-same-window (current-buffer)))
     (toko-place-card card)))
+
+(defvar-local toko--latest-index 0
+  "The place of the card of the last `toko-goto-latest', 0 for the newest.")
+
+(defun toko-goto-latest ()
+  "Select the newest card of the board and move the view to it.
+The newest card has the latest creation time of the cards on the
+canvas.  Each new call just after this command goes to the next older
+card, then back to the newest after the oldest."
+  (interactive)
+  (toko--board-check)
+  (let* ((cards (delq nil (mapcar #'toko--node-card
+                                  (cl-remove-if-not #'toko--card-node-p (rary-nodes)))))
+         (rows (or (toko--select
+                    "SELECT id, title FROM cards WHERE id IN (SELECT value FROM json_each(?))
+                      ORDER BY created DESC"
+                    (list (json-serialize (vconcat cards))))
+                   (user-error "This board has no cards")))
+         (n (length rows)))
+    (setq toko--latest-index (if (eq last-command 'toko-goto-latest)
+                                 (% (1+ toko--latest-index) n)
+                               0))
+    (pcase-let* ((`(,card ,title) (nth toko--latest-index rows))
+                 (title (if (string-empty-p title) "(no title)" title)))
+      (rary-select (list (rary-node-id (toko--card-node card))))
+      (rary-zoom-to-selection)
+      (toko--tell (if (= toko--latest-index 0)
+                      (format "Latest card: %s" title)
+                    (format "Card %d of %d by date: %s" (1+ toko--latest-index) n title))))))
 
 (autoload 'toko-library "toko-library" "Show the library of the cards." t)
 (autoload 'toko-send-to-agent "toko-agent" "Send the selected card to an agent." t)

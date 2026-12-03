@@ -43,6 +43,7 @@
     (toko-legend "Tag legend")
     (toko-library "Library")
     (toko-find "Find a card...")
+    (toko-goto-latest "Go to latest card")
     (toko-boards-panel "Boards")
     (toko-look "Board look")
     (toko-tidy-board "Tidy board")
