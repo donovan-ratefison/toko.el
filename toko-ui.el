@@ -226,8 +226,16 @@ OPTS is the value of `toko-agent-send-options'."
                                      :disabled (not (plist-get (alist-get key (plist-get opts :contexts))
                                                                :available))))))
 
-(defconst toko-ui--tabs '((:value direct :label "Direct") (:value herdr :label "herdr-core"))
+(defconst toko-ui--tabs
+  `((:value direct :label "Direct" :icon ,(toko--icon "zap"))
+    (:value herdr :label "herdr-core" :icon ,(toko--icon "terminal")))
   "The tabs of the Send dialog: the agents of toko, and the terminals of hc.")
+
+(defun toko-ui--columns (more)
+  "Return the columns of the Send dialog, short or MORE.
+The two tabs have the same outer width: the short tab Direct has one
+column of this width (see `toko-ui--direct-spec')."
+  (if more '(460 440) '(400 392)))
 
 (defun toko-ui--send-spec ()
   "Return the panel spec of the Send dialog of `toko-ui--send', on its tab."
@@ -266,9 +274,11 @@ The short dialog has the agent, the model and Send.  The long one
               (format "Send \"%s\"" (truncate-string-to-width
                                       (plist-get (plist-get opts :card) :title) 48 nil nil "...")))
      :icon (toko--icon "send")
-     :width 600
+     ;; The outer width of the short tab herdr-core: the dialog does not
+     ;; jump when the tab changes.
+     :width 860
      ;; The long dialog: the agent at the left, the options and the context at the right.
-     :columns (and more '(460 440))
+     :columns (and more (toko-ui--columns t))
      :footer (cond (time (concat "Sends " (toko-ui--date time)))
                    (more nil)
                    ((not cards)
@@ -431,8 +441,9 @@ The short dialog does not show all items: the others keep their values."
 
 (defun toko-ui--send-show (&optional focus)
   "Show the Send dialog of `toko-ui--send', with the focus on the item FOCUS.
-An item that the short dialog does not have shows the long dialog."
-  (when (and focus (not (memq focus '(agent model custom-model))))
+An item that the short dialog does not have shows the long dialog.  The
+tab herdr-core has all its items in the short dialog."
+  (when (and focus (not (memq focus '(agent model custom-model search terminal hc-at))))
     (setf (plist-get toko-ui--send :more) t))
   (rary-show-panel (append (and focus (list :focus focus)) (toko-ui--send-spec))
                    #'toko-ui--send-callback)
@@ -515,6 +526,7 @@ More options and Fewer options show the dialog again, long or short."
     ('send (toko-ui--send-go (toko-ui--send-values values)))
     ('new-session (setf (plist-get toko-ui--send :values) (toko-ui--send-values values))
                   (toko-ui--session-panel))
+    ('refresh (toko-ui--herdr-refresh))
     ('more (setf (plist-get toko-ui--send :values) (toko-ui--send-values values))
            (setq toko-ui--send-more (not (plist-get toko-ui--send :more)))
            (setf (plist-get toko-ui--send :more) toko-ui--send-more)
@@ -639,45 +651,76 @@ machine."
                                      " "))))
     (cl-every (lambda (word) (string-search word text)) (split-string (downcase query) nil t))))
 
+;; Ready terminals first: the user sees at once where a send can go.
+(defconst toko-ui--statuses
+  '((idle 0 "#16a34a") (done 0 "#16a34a") (working 1 "#2563eb") (blocked 2 "#d97706"))
+  "The order and the dot color of the statuses of a terminal of hc.
+Idle and done are ready: done is a turn that ended.  Another status
+comes last, with a gray dot.")
+
+(defun toko-ui--herdr-row (term runs &optional machine)
+  "Return the choice row of the terminal TERM of hc.
+RUNS is the value of `toko-agent-runs'.  The dot and the badge show the
+status, the badge also the number of queued sends.  MACHINE non-nil
+shows the machine of TERM in the detail."
+  (let* ((address (plist-get term :address))
+         (key (toko-herdr-agent-key address))
+         (status (toko-herdr-agent--status address))
+         (queued (cl-count-if (lambda (r) (and (equal (plist-get r :agent) key) (plist-get r :queued)))
+                              runs))
+         (where (plist-get term :where))
+         (title (or (plist-get term :name) where address))
+         (cwd (plist-get term :cwd)))
+    (list :value address :title title
+          :color (or (nth 2 (assq status toko-ui--statuses)) "#9ca3af")
+          :detail (string-join
+                   (delq nil (list (toko-herdr-agent--program (plist-get term :agent))
+                                   (and machine (plist-get term :machine))
+                                   (and (not (equal where title)) where)
+                                   (and cwd (if (plist-get term :machine) cwd (abbreviate-file-name cwd)))))
+                   " · ")
+          :badge (concat (if (eq status 'blocked) "needs you" (symbol-name (or status 'unknown)))
+                         (and (> queued 0) (format " · %d queued" queued))))))
+
 (defun toko-ui--herdr-rows (query)
-  "Return the rows of the terminals of hc that match QUERY, by machine.
-This computer comes first, then each machine.  A machine is a dim row
-that cannot be selected; an unreachable machine shows its reason.  A
-terminal shows its status and the number of its queued sends."
+  "Return the rows of the terminals of hc that match QUERY.
+Recent comes first: the last 3 terminals of a send (the setting
+\"herdr-recent\").  Then this computer, then each machine, with its
+other terminals, ready ones first.  A group is a header row that
+cannot be selected, with its number of terminals; an unreachable
+machine shows its short reason."
   (let* ((list toko-herdr-agent--list)
          (terms (cl-remove-if-not (lambda (term) (toko-ui--herdr-match query term))
                                   (toko-herdr-agent-terminals)))
+         (recent (take 3 (delq nil (mapcar (lambda (address)
+                                             (cl-find address terms :key (lambda (term) (plist-get term :address))
+                                                      :test #'equal))
+                                           (toko-setting "herdr-recent")))))
+         (terms (cl-stable-sort (cl-remove-if (lambda (term) (memq term recent)) terms) #'<
+                                :key (lambda (term)
+                                       (or (nth 1 (assq (toko-herdr-agent--status (plist-get term :address))
+                                                        toko-ui--statuses))
+                                           3))))
          (runs (toko-agent-runs)))
-    (cl-loop
-     for machine in (delete-dups (append (list nil)
-                                         (mapcar (lambda (m) (plist-get m :name)) (plist-get list :machines))
-                                         (mapcar (lambda (term) (plist-get term :machine)) terms)))
-     for mine = (cl-remove-if-not (lambda (term) (equal (plist-get term :machine) machine)) terms)
-     for info = (cl-find machine (plist-get list :machines) :key (lambda (m) (plist-get m :name))
-                         :test #'equal)
-     for down = (and info (not (equal (plist-get info :state) "connected")))
-     when (or mine (and down (toko-ui--herdr-match query (list :machine machine))))
-     collect (list :value (cons 'machine machine) :title (or machine "this computer") :disabled t
-                   :detail (and down (string-join (delq nil (list (plist-get info :state) (plist-get info :why)))
-                                                  ": ")))
-     and append (mapcar
-                 (lambda (term)
-                   (let* ((address (plist-get term :address))
-                          (key (toko-herdr-agent-key address))
-                          (queued (cl-count-if (lambda (r) (and (equal (plist-get r :agent) key)
-                                                                (plist-get r :queued)))
-                                               runs))
-                          (cwd (plist-get term :cwd)))
-                     (list :value address
-                           :title (or (plist-get term :name) (plist-get term :where) address)
-                           :detail (string-join
-                                    (delq nil (list (toko-herdr-agent--program (plist-get term :agent))
-                                                    (plist-get term :where)
-                                                    (and cwd (if machine cwd (abbreviate-file-name cwd)))))
-                                    " · ")
-                           :badge (concat (symbol-name (or (toko-herdr-agent--status address) 'unknown))
-                                          (and (> queued 0) (format " · %d queued" queued))))))
-                 mine))))
+    (append
+     (and recent
+          (cons '(:value recent :title "Recent" :disabled t)
+                (mapcar (lambda (term) (toko-ui--herdr-row term runs t)) recent)))
+     (cl-loop
+      for machine in (delete-dups (append (list nil)
+                                          (mapcar (lambda (m) (plist-get m :name)) (plist-get list :machines))
+                                          (mapcar (lambda (term) (plist-get term :machine)) terms)))
+      for mine = (cl-remove-if-not (lambda (term) (equal (plist-get term :machine) machine)) terms)
+      for info = (cl-find machine (plist-get list :machines) :key (lambda (m) (plist-get m :name))
+                          :test #'equal)
+      for down = (and info (not (equal (plist-get info :state) "connected")))
+      when (or mine (and down (toko-ui--herdr-match query (list :machine machine))))
+      collect (list :value (cons 'machine machine) :disabled t
+                    :title (format "%s · %s" (or machine "This computer")
+                                   (if down (string-replace "_" " " (plist-get info :state)) (length mine)))
+                    :detail (and down (plist-get info :why)
+                                 (car (last (split-string (plist-get info :why) ": ")))))
+      and append (mapcar (lambda (term) (toko-ui--herdr-row term runs)) mine)))))
 
 (defun toko-ui--herdr-time (values)
   "Return the float time of the tab herdr-core VALUES, or nil.
@@ -687,11 +730,12 @@ Signal a `user-error' when the field Send at is bad."
 
 (defun toko-ui--herdr-spec ()
   "Return the panel spec of the tab herdr-core of the Send dialog.
-The tab has a search field over the agent terminals of hc (name, place,
-folder, agent and machine), the list of the terminals by machine, and
-the options When (Now, When idle, At a time...), Clear context first
-and the context.  Without hc, it says so.  New session... starts claude
-or pi in a new terminal, then sends."
+Two columns.  At the left: a search field over the agent terminals of
+hc (name, place, folder, agent and machine), the list of the terminals
+\(see `toko-ui--herdr-rows'), and the buttons New session... (claude or
+pi in a new terminal, then the send) and Refresh.  At
+the right: When (Now, When idle, At a time...), the context and Clear
+context first.  Without hc, it says so."
   (let* ((opts (plist-get toko-ui--send :options))
          (values (plist-get toko-ui--send :values))
          (cards (plist-get opts :cards))
@@ -712,7 +756,7 @@ or pi in a new terminal, then sends."
               (format "Send \"%s\"" (truncate-string-to-width
                                      (plist-get (plist-get opts :card) :title) 48 nil nil "...")))
      :icon (toko--icon "send")
-     :width 600
+     :columns (toko-ui--columns (plist-get toko-ui--send :more))
      :footer (cond ((not term) nil)
                    (time (format "To %s · %s" (toko-herdr-agent-label term) (toko-ui--date time)))
                    (t (format "To %s" (toko-herdr-agent-label term))))
@@ -732,19 +776,21 @@ or pi in a new terminal, then sends."
                   :text ,(cond (error (format "hc failed: %s" error))
                                ((not toko-herdr-agent--list) "Reading the terminals of hc...")
                                ((not (string-empty-p query)) "Nothing matches.")
-                               (t "No agent runs in a terminal of hc. Use New session...")))))))
-       (:label "Options"
+                               (t "No agent runs in a terminal of hc. Use New session..."))))
+             (:type buttons :buttons ((:key new-session :label "New session...")
+                                      (:key refresh :label "Refresh"))))))
+       (:label "When" :column 2
         :items ((:type chips :key hc-when :value ,when
                  :options ((:value now :label "Now") (:value idle :label "When idle")
                            (:value pick :label "At a time...")))
                 ,@(and (eq when 'pick)
                        `((:type field :key hc-at :prompt "Send at" :value ,(alist-get 'hc-at values)
                           :placeholder "+1h, 18:00, tomorrow 9:00"
-                          :error ,(toko-ui--error #'toko-ui--parse-time (alist-get 'hc-at values)))))
-                (:type toggle :key hc-clear :label "Clear context first" :value ,(alist-get 'hc-clear values))
-                ,@(and (not cards) (list (toko-ui--context-item context opts))))))
-     :buttons `((:key new-session :label "New session...")
-                (:key cancel-button :label "Cancel" :hint "Esc")
+                          :error ,(toko-ui--error #'toko-ui--parse-time (alist-get 'hc-at values)))))))
+       (:label "Context" :column 2
+        :items (,@(and (not cards) (list (toko-ui--context-item context opts)))
+                (:type toggle :key hc-clear :label "Clear context first" :value ,(alist-get 'hc-clear values)))))
+     :buttons `((:key cancel-button :label "Cancel" :hint "Esc")
                 (:key send :label ,(if (eq when 'pick) "Schedule" "Send") :hint "RET" :primary t)))))
 
 (defun toko-ui--herdr-go (values)

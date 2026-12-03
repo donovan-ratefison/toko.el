@@ -27,6 +27,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- The tab herdr-core of the Send dialog has two columns: Terminal at the left (the search, the list, and the buttons New session... and Refresh), When and Context at the right. The group Recent shows the last 3 terminals of a send (the new setting `herdr-recent`). In each group, the ready terminals come first. A row has a status dot (green idle or done, blue working, amber needs you, gray unknown) and its title (the name, else the place, else the address) is not repeated in its detail. A group header gives the number of its terminals ("This computer · 5"); a machine that hc cannot reach shows its state and its short reason only. The tabs Direct and herdr-core have an icon and the same width: the short dialog is 860 pixels wide, the long one 968. New session... moved from the footer to the list.
 - `toko-agent-reply-hint` (the old name `toko-agent-choices-hint` still works) asks claude and pi for the front matter: a title of 6 words or less, a status, and 2 to 5 choices only when the agent needs a choice. The old format still works: a first line `# TITLE` gives the title, and a `toko-choices` block at the end gives the choices. The import of the exchanges of a terminal reads the answers with `toko-agent-read-reply` too: title, choices and status.
 
 ### Fixed

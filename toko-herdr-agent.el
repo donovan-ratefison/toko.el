@@ -902,7 +902,8 @@ their cards.  WHEN nil sends now, `idle' waits in the queue of the
 terminal until it is idle, a float time schedules the send
 \(`toko-queue-schedule').  CONTEXT, CLEAR, X and Y are the options of
 `toko-agent-send'.  The terminal becomes the default of the next Send
-dialog.  Return the ID of the live node, or of the scheduled send."
+dialog, and the first of its group Recent.  Return the ID of the live
+node, or of the scheduled send."
   (let ((cards (and (consp node) (cdr node) (mapcar #'toko--node-card node)))
         (node (if (consp node) (car node) node)))
     (prog1 (if (numberp when)
@@ -910,7 +911,10 @@ dialog.  Return the ID of the live node, or of the scheduled send."
                       (toko-queue-schedule (toko--node-card node) key when nil context clear nil cards))
              (toko-herdr-agent--start (rary-node-id node) key :context context :clear clear :x x :y y
                                       :cards cards :idle (eq when 'idle)))
-      (toko-set-setting "herdr-terminal" (toko-herdr-agent--address key)))))
+      (let ((address (toko-herdr-agent--address key)))
+        (toko-set-setting "herdr-terminal" address)
+        (toko-set-setting "herdr-recent"
+                          (vconcat (take 8 (cons address (remove address (toko-setting "herdr-recent"))))))))))
 
 ;;; Persistence
 

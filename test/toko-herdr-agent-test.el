@@ -96,20 +96,30 @@ the waits are short."
     (let ((rows (plist-get (toko-ui-test--item 'terminal) :rows)))
       ;; This computer, then tower, then the machine that cannot be reached.
       (should (equal (mapcar (lambda (r) (plist-get r :title)) rows)
-                     '("this computer" "rary / Emacs-Toko" "agent-pi" "tower" "tower/t14" "192.168.43.78")))
-      (should (equal (plist-get (nth 1 rows) :detail) "claude · rary / Emacs-Toko · /home/u/app"))
-      (should (equal (plist-get (nth 1 rows) :badge) "idle"))
-      (should (equal (plist-get (nth 2 rows) :badge) "blocked"))
+                     '("This computer · 2" "rary / Emacs-Toko" "agent-pi" "tower · 1" "tower/t14"
+                       "192.168.43.78 · unreachable")))
+      ;; The title is the place: the detail does not repeat it.
+      (should (equal (plist-get (nth 1 rows) :detail) "claude · /home/u/app"))
+      (should (equal (mapcar (lambda (r) (plist-get r :badge)) rows)
+                     '(nil "idle" "needs you" nil "working" nil)))
+      (should (equal (mapcar (lambda (r) (plist-get r :color)) rows)
+                     '(nil "#16a34a" "#d97706" nil "#2563eb" nil)))
       (should (plist-get (car rows) :disabled))
-      (should (equal (plist-get (car (last rows)) :detail) "unreachable: cannot reach donovan@192.168.43.78")))
+      (should (equal (plist-get (car (last rows)) :detail) "cannot reach donovan@192.168.43.78")))
     (should (equal (toko-ui-test--value 'terminal) "t2g"))
     (should (equal (plist-get (rary-panel) :footer) "To claude · rary / Emacs-Toko"))
+    ;; Two columns; the buttons of the list; Send and Cancel in the footer.
+    (should (equal (plist-get (rary-panel) :columns) '(400 392)))
+    (should (equal (mapcar (lambda (b) (plist-get b :key)) (plist-get (rary-panel) :buttons))
+                   '(cancel-button send)))
+    (should (equal (mapcar (lambda (s) (plist-get s :label)) (plist-get (rary-panel) :sections))
+                   '(nil "Terminal" "When" "Context")))
     ;; The search: a word of the folder, then of the machine.
     (rary-panel--set 'search "mx")
-    (should (equal (toko-ui-test--labels 'terminal) '("this computer" "agent-pi")))
+    (should (equal (toko-ui-test--labels 'terminal) '("This computer · 1" "agent-pi")))
     (should (equal (toko-ui-test--value 'terminal) "t13"))
     (rary-panel--set 'search "tower")
-    (should (equal (toko-ui-test--labels 'terminal) '("tower" "tower/t14")))
+    (should (equal (toko-ui-test--labels 'terminal) '("tower · 1" "tower/t14")))
     (rary-panel--set 'search "zzz")
     (should-not (toko-ui-test--item 'terminal))
     (rary-panel--set 'search "")
@@ -126,13 +136,16 @@ the waits are short."
     (rary-panel-cancel)
     (toko-agent-send (rary-node q) "herdr-core:t2g")
     (toko-send-dialog (rary-node q))
-    (should (equal (plist-get (nth 1 (plist-get (toko-ui-test--item 'terminal) :rows)) :badge)
-                   "idle · 1 queued"))
+    (let ((rows (plist-get (toko-ui-test--item 'terminal) :rows)))
+      ;; The last terminal of a send is in the group Recent, not in its machine.
+      (should (equal (mapcar (lambda (r) (plist-get r :title)) (take 4 rows))
+                     '("Recent" "rary / Emacs-Toko" "This computer · 1" "agent-pi")))
+      (should (equal (plist-get (nth 1 rows) :badge) "idle · 1 queued")))
     (rary-panel-cancel)
     ;; New session...: hc runs claude in a new terminal, and the send
     ;; waits there until the new agent is idle.
     (toko-send-dialog (rary-node q))
-    (rary-panel--press 'new-session)
+    (rary-panel--action 'new-session)
     (should (equal (plist-get (rary-panel) :title) "New session"))
     (rary-panel--press 'start)
     (should (toko-test--wait (lambda () (cl-find "herdr-core:t9" (toko-agent-runs)
@@ -143,6 +156,38 @@ the waits are short."
     ;; The palette has a row per agent terminal.
     (should (member "Send to herdr-core · rary / Emacs-Toko"
                     (mapcar (lambda (r) (plist-get r :title)) (toko-palette--rows "herdr"))))))
+
+(ert-deftest toko-herdr-agent-test-dialog-order ()
+  "The tab herdr-core: Recent, ready terminals first, the same width as Direct."
+  (toko-herdr-agent-test--with
+    (rary-select (list q))
+    (toko-set-setting "send-tab" "herdr")
+    ;; Ready (idle, done), then working, then blocked.  The statuses of
+    ;; the watcher, without its hook: no queued send of another test starts.
+    (puthash "t13" 'done toko-herdr--statuses)
+    (puthash "t2g" 'working toko-herdr--statuses)
+    (toko-send-dialog (rary-node q))
+    (should (equal (toko-ui-test--labels 'terminal)
+                   '("This computer · 2" "agent-pi" "rary / Emacs-Toko" "tower · 1" "tower/t14"
+                     "192.168.43.78 · unreachable")))
+    (should (equal (plist-get (cadr (plist-get (toko-ui-test--item 'terminal) :rows)) :badge) "done"))
+    ;; Recent: 3 terminals at most, the ones that are listed; the
+    ;; machine of a terminal of another machine is in its detail.
+    (rary-panel-cancel)
+    (toko-set-setting "herdr-recent" ["gone" "tower/t14" "t13" "t2g"])
+    (toko-send-dialog (rary-node q))
+    (let ((rows (plist-get (toko-ui-test--item 'terminal) :rows)))
+      (should (equal (mapcar (lambda (r) (plist-get r :title)) rows)
+                     '("Recent" "tower/t14" "agent-pi" "rary / Emacs-Toko" "192.168.43.78 · unreachable")))
+      (should (equal (plist-get (nth 1 rows) :detail) "claude · tower · /home/u/web")))
+    (rary-panel--set 'search "pi")
+    (should (equal (toko-ui-test--labels 'terminal) '("Recent" "agent-pi")))
+    ;; The two tabs have the same outer width: the columns, their gap
+    ;; (28) and the padding (2 x 20) of rary.
+    (let ((columns (plist-get (rary-panel) :columns)))
+      (rary-panel--set 'tab 'direct)
+      (should (= (plist-get (rary-panel) :width) (+ (apply #'+ columns) 28 40)))
+      (should-not (plist-get (rary-panel) :columns)))))
 
 (ert-deftest toko-herdr-agent-test-send-text ()
   "The text of a send: the prompt, the reply file; /clear first; images on a machine."

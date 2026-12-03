@@ -1338,27 +1338,40 @@ agent of the kind herdr-core. A Direct agent is a program that toko
 runs for one send; a herdr-core agent is a session that you run.
 
 **Send dialog.** The Send dialog has two tabs: Direct (the agents of
-toko) and herdr-core. It opens on the tab of your last choice. The tab
-herdr-core has:
+toko) and herdr-core. It opens on the tab of your last choice. The two
+tabs have the same width, so the dialog does not move when you change
+the tab. The tab herdr-core has two columns. At the left, Terminal:
 
 - A search field. Type words of the name, the place (for example
   `rary / Emacs-Toko`), the folder, the agent or the machine. The
   arrows select a terminal, `RET` sends.
-- The agent terminals of `hc ls`, by machine: "this computer" first,
-  then each machine. A row shows the name or the place, then
-  `claude · PLACE · FOLDER`, and a badge with the status (`idle`,
-  `working`, `blocked`, `done`) and the number of queued sends, for
-  example `working · 2 queued`. A machine that hc cannot reach is a
-  dim line with its reason.
-- When: Now, When idle, or At a time... (the field Send at, as in the
-  tab Direct).
-- Clear context first: toko sends `/clear` (claude) or `/new` (pi),
-  waits until the agent does not work, then sends the card.
-- The context: This card, Last exchange or Whole chain, as for a
-  Direct agent. Several selected cards go in one prompt.
+- The agent terminals of `hc ls`. Recent comes first: the last 3
+  terminals that you sent to and that are still in the list. Then
+  "This computer · N", then each machine (`tower · N`), with its other
+  terminals. In a group, the ready terminals come first (idle, done),
+  then the working ones, then the ones that need you.
+- A row shows the name of the terminal (else its place, else its
+  address), then the program, the place when the title is not the
+  place, and the folder: `claude · ~/dev/app`. A dot and a badge give
+  the status: green `idle` or `done` (the terminal takes a send), blue
+  `working`, amber `needs you`, gray `unknown`. The badge also counts
+  the queued sends, for example `working · 2 queued`.
+- A machine that hc cannot reach is a dim line with its state and its
+  short reason, for example "192.168.43.78 · unreachable" and "No route
+  to host".
 - New session...: a name, a folder, the program (claude or pi) and the
   machine. toko starts the program in a new terminal (`hc run`), then
   sends the card when the new agent is idle.
+- Refresh: list the terminals of hc again.
+
+At the right:
+
+- When: Now, When idle, or At a time... (the field Send at, as in the
+  tab Direct).
+- Context: This card, Last exchange or Whole chain, as for a Direct
+  agent (several selected cards go in one prompt), and Clear context
+  first: toko sends `/clear` (claude) or `/new` (pi), waits until the
+  agent does not work, then sends the card.
 
 The dialog runs `hc ls` in the background when it shows the tab. The
 command palette (`C-k`) has a row "Send to herdr-core · PLACE" for each
