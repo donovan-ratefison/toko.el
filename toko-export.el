@@ -108,7 +108,7 @@ CARDS are alists with the key body.  Each element is (NAME . BASE64)."
 The default is ~/NAME.toko.json.  Ask before a file is overwritten."
   (let* ((name (concat (replace-regexp-in-string "[^[:alnum:]_.-]" "-" (toko-board-name board))
                        ".toko.json"))
-         (file (read-file-name "Export board to: " "~/" (expand-file-name name "~/") nil name)))
+         (file (toko-read-path "Export board to: " "~/" nil nil (expand-file-name name "~/") name)))
     (when (and (file-exists-p file)
                (not (yes-or-no-p (format "Overwrite %s? " (abbreviate-file-name file)))))
       (user-error "Export canceled"))

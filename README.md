@@ -2632,6 +2632,15 @@ user. Import the file to get the board back.
   Toko app (see [Import from Toko](#import-from-toko)). The new board
   opens, and a toast gives its number of cards.
 
+All the file and folder prompts of toko (Export board to, Import board,
+Capture file, Export to of a thread, Agent directory of this board)
+read the name in the minibuffer with completion, and show the key
+`C-c C-o`. `C-c C-o` opens the file dialog of the system in the folder
+of the name that you typed, and the file that you choose there is the
+answer. Cancel in the dialog goes back to the minibuffer. In the
+dialog, `C-l` shows a field where you can type a path. A command that
+you start from a menu with the mouse shows the dialog at once.
+
 The file is JSON (`app` "toko.el", `version` 1). It has the board (name,
 view, look, agent directory), its cards (the archived cards too), their
 places, sizes and groups, the edges, the thread links of the cards, the

@@ -10,6 +10,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'ert-x)
 (require 'toko)
 (require 'toko-library)
 (require 'toko-agent)
@@ -1075,6 +1076,28 @@ an editor saves, closes and shows the dialog once."
                        '(edit toko-send toko-copy-text toko-format toko-more)))
         (should (equal (rary-image-directory)
                        (file-name-as-directory (expand-file-name "assets" toko-directory))))))))
+
+(ert-deftest toko-test-read-path-browse ()
+  "C-c C-o in the minibuffer opens the file dialog; its path is the result.
+Cancel in the dialog goes back to the minibuffer with the same input."
+  (let* ((dir (make-temp-file "toko-test-" t))
+         (folder (file-name-as-directory dir))
+         (file (expand-file-name "board.json" dir))
+         calls)
+    (unwind-protect
+        (cl-letf (((symbol-function 'toko-browse-path)
+                   (lambda (&rest args) (push args calls) file)))
+          (should (equal (ert-simulate-keys (kbd "b o a r d C-c C-o")
+                           (toko-read-path "Import board: " folder nil t))
+                         file))
+          (should (equal calls (list (list "Import board: " (concat folder "board")
+                                           nil nil))))
+          ;; Cancel: the read goes on with the input "board".
+          (cl-letf (((symbol-function 'toko-browse-path) #'ignore))
+            (should (equal (ert-simulate-keys (kbd "C-c C-o . j s o n RET")
+                             (toko-read-path "Export to: " folder nil nil nil "board"))
+                           (concat folder "board.json")))))
+      (delete-directory dir t))))
 
 (provide 'toko-test)
 ;;; toko-test.el ends here

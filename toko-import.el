@@ -529,7 +529,7 @@ same Toko file makes no duplicates: a card changes only when it is
 newer in FILE.  Show a summary in the buffer *toko import* and return
 the result of `toko-import-file'.  The file does not change."
   (interactive
-   (list (read-file-name "Import board (toko.el or Toko app): " "~/Documents/" nil t nil
+   (list (toko-read-path "Import board (toko.el or Toko app): " "~/Documents/" nil t nil nil
                          (lambda (f) (or (file-directory-p f) (string-suffix-p ".json" f))))))
   (if-let* ((data (toko-export--read file)))
       (let ((board (toko-export--import data)))

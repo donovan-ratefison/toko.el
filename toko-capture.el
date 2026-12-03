@@ -279,7 +279,7 @@ point, else read a file.  BOARD, AGENT and the prefix argument are as
 in `toko-capture'."
   (interactive (list (if (derived-mode-p 'dired-mode)
                          (cl-remove-if #'file-directory-p (dired-get-marked-files))
-                       (list (read-file-name "Capture file: " nil buffer-file-name t)))
+                       (list (toko-read-path "Capture file: " nil nil t buffer-file-name)))
                      (toko-capture--board-arg)))
   (let* ((files (cl-remove-if-not
                  (lambda (file)

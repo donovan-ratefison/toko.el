@@ -1597,23 +1597,72 @@ With CONFIRM non-nil (always for an interactive call), ask first."
 
 (defvar x-gtk-file-dialog-help-text)
 
-(defun toko-browse-path (prompt dir &optional directory-p)
+(defun toko-browse-path (prompt dir &optional directory-p new)
   "Return a file chosen in the file dialog of the system, or nil.
-PROMPT is the dialog title and DIR the folder where it opens.  With
-DIRECTORY-P non-nil, choose a folder.  Without a graphic display, read
-the name in the minibuffer.  Cancel returns nil."
-  (let ((use-dialog-box-override (display-graphic-p))
+PROMPT is the dialog title and DIR the folder where it opens.  A file
+name at the end of DIR is the name that the dialog shows first.  With
+DIRECTORY-P non-nil, choose a folder.  With NEW non-nil, the file can
+be a new file.  Without a graphic display, read the name in the
+minibuffer.  Cancel returns nil."
+  ;; `read-file-name' opens the dialog only when `last-nonmenu-event'
+  ;; is nil or a mouse event (see `next-read-file-uses-dialog-p'), and
+  ;; only on a graphic display.
+  (let ((last-nonmenu-event nil)
+        (use-dialog-box t)
+        (use-file-dialog t)
         (x-gtk-file-dialog-help-text nil))
     (ignore-error quit
       (if directory-p
           (read-directory-name prompt dir nil t)
-        (read-file-name prompt dir nil t)))))
+        (read-file-name prompt dir nil (not new))))))
+
+(defun toko-read-path--browse ()
+  "Stop the minibuffer read of `toko-read-path' and open the file dialog."
+  (interactive)
+  (throw 'toko-read-path (list 'browse (minibuffer-contents))))
+
+(defvar-keymap toko-read-path-map
+  :doc "Keys of the minibuffer in `toko-read-path'."
+  "C-c C-o" #'toko-read-path--browse)
+
+(defun toko-read-path (prompt dir &optional directory-p mustmatch default initial predicate)
+  "Read a file name in the minibuffer with PROMPT, or in the file dialog.
+The arguments DIR, MUSTMATCH, DEFAULT, INITIAL and PREDICATE are as in
+`read-file-name'.  With DIRECTORY-P non-nil, read a folder name as
+`read-directory-name' does.  The prompt shows the key \\`C-c C-o': it
+opens the file dialog of `toko-browse-path' in the folder of the
+input.  The path chosen in the dialog is the result.  Cancel in the
+dialog goes back to the minibuffer with the same input."
+  (let ((shown (replace-regexp-in-string ": *\\'" " (C-c C-o: browse): " prompt))
+        result back)
+    (while (not result)
+      (let ((value (catch 'toko-read-path
+                     (minibuffer-with-setup-hook
+                         (lambda ()
+                           (use-local-map (make-composed-keymap toko-read-path-map
+                                                                (current-local-map)))
+                           ;; Back from the dialog: the point is at the end of the input.
+                           (when back
+                             (goto-char (point-max))))
+                       (if directory-p
+                           (read-directory-name shown dir default mustmatch initial)
+                         (read-file-name shown dir default mustmatch initial predicate))))))
+        (if (stringp value)
+            (setq result value)
+          (let* ((input (expand-file-name (substitute-in-file-name (cadr value)) dir))
+                 (folder (file-name-directory input)))
+            (setq result (toko-browse-path prompt (if (file-directory-p folder) input dir)
+                                           directory-p (not mustmatch))
+                  back t
+                  dir folder
+                  initial (file-name-nondirectory input))))))
+    result))
 
 (defun toko-set-board-directory (dir)
   "Set the working directory DIR of the agents of the current board."
   (interactive (progn (toko--board-check)
-                      (list (read-directory-name "Agent directory of this board: "
-                                                 (toko-board-directory) nil t))))
+                      (list (toko-read-path "Agent directory of this board: "
+                                            (toko-board-directory) t t))))
   (toko--board-check)
   (toko--exec "UPDATE boards SET directory = ? WHERE id = ?"
                 (list (abbreviate-file-name (file-name-as-directory dir)) toko--board)))

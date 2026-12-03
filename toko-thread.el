@@ -1173,7 +1173,7 @@ a new buffer."
            (unless current-prefix-arg
              (let* ((dir (if (file-in-directory-p default-directory toko-directory)
                              "~/" default-directory))
-                    (file (read-file-name "Export to: " dir nil nil
+                    (file (toko-read-path "Export to: " dir nil nil nil
                                           (toko-thread--file-name format))))
                (when (and (file-exists-p file)
                           (not (yes-or-no-p (format "Overwrite %s? " file))))
