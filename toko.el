@@ -205,7 +205,10 @@ A link to rary.el (for example in a build directory) leads to its target."
         dir TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, files INTEGER NOT NULL)")
     ;; 13: the reminders of the cards, one per card (toko-remind.el).
     ("CREATE TABLE reminders (card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
-        at REAL NOT NULL)"))
+        at REAL NOT NULL)")
+    ;; 14: the status of an answer, `needs-input' or `failed'; NULL is
+    ;; `done' (toko-agent.el).
+    ("ALTER TABLE threads ADD COLUMN status TEXT"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 

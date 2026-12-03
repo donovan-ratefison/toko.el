@@ -118,12 +118,25 @@ TOKO_DB."
   :type 'boolean
   :group 'toko)
 
-(defcustom toko-agent-choices-hint
-  "When you need a choice of the user before you continue, end your answer with a fenced code block with the language toko-choices. Put each choice on its own line, after \"- \". Give 2 to 5 short choices, and use this block only to ask for a choice."
+(define-obsolete-variable-alias 'toko-agent-choices-hint 'toko-agent-reply-hint "0.3.0")
+
+(defcustom toko-agent-reply-hint
+  "Start your answer with this front matter:
+---
+title: TITLE
+status: done
+---
+TITLE has 6 words or less. Use status: needs-input when you need an answer from the user before you continue, and status: failed when you cannot do the task. When the user must choose, add the line \"choices:\" before the last \"---\" line, then 2 to 5 short choices, each on its own line after \"  - \". Write your answer under the front matter."
   "Text that toko adds at the end of the prompt of a send to claude or pi.
-It tells the agent how to ask for a choice: see `toko-agent-choices'.
+It tells the agent how to write its reply: see `toko-agent-read-reply'.
 nil adds nothing.  A `plain' agent never gets it."
   :type '(choice (string :tag "Text") (const :tag "None" nil))
+  :group 'toko)
+
+(defcustom toko-reply-format 'markdown
+  "Format of the reply file of an agent: `markdown' or `json'.
+See `toko-agent-reply-instructions' and `toko-agent-reply-file'."
+  :type '(choice (const markdown) (const json))
   :group 'toko)
 
 (defcustom toko-agent-status-colors t
@@ -401,7 +414,7 @@ KIND `claude' reads the last {\"type\":\"result\"} object.  KIND `pi'
 reads the ID of the {\"type\":\"session\"} event and the text parts of
 the last `message_end' of the assistant; its stopReason \"error\" or
 \"aborted\" is an error, and `toko-agent--answer-text' adds the text of
-the messages before it when it has only a toko-choices block.  A line
+the messages before it when it has no body.  A line
 that is not JSON is skipped.  KIND `plain' returns OUTPUT as the text."
   (let ((lines (if (stringp output) (toko-agent--json-lines output) output)))
     (pcase kind
@@ -519,17 +532,117 @@ normal text: then the value is (nil . TEXT)."
       (cons choices (string-trim-right (substring text 0 start)))
     (cons nil text)))
 
+(defun toko-agent--unquote (s)
+  "Return S trimmed, without one pair of quotes around it."
+  (let ((s (string-trim s)))
+    (if (string-match "\\`\\([\"']\\)\\(.*\\)\\1\\'" s) (string-trim (match-string 2 s)) s)))
+
+(defun toko-agent--reply (title status choices body)
+  "Return the plist of `toko-agent-read-reply' of the raw values.
+TITLE, STATUS and BODY are strings or other values, CHOICES a list."
+  (list :title (and (stringp title)
+                    (let ((title (toko-agent--unquote title)))
+                      (and (not (string-empty-p title)) title)))
+        :status (if (member status '("needs-input" "failed")) (intern status) 'done)
+        :choices (take 5 (delete "" (mapcar #'toko-agent--unquote
+                                            (cl-remove-if-not #'stringp (and (listp choices) choices)))))
+        :body (string-trim body)))
+
+(defun toko-agent--front-matter (text)
+  "Return the reply plist of TEXT when it starts with a front matter, else nil.
+The front matter starts with a line \"---\" (blank lines can come
+before it) and ends with the next line \"---\", in the 30 lines after
+the first one.  Its lines \"KEY: VALUE\" give title and status, and
+the lines \"- CHOICE\" under the line \"choices:\" give the choices.
+Other keys do not count.  The body is the text after the front matter."
+  (let ((lines (split-string text "\n"))
+        (bar (lambda (line) (equal (string-trim-right line) "---"))))
+    (while (and lines (string-blank-p (car lines)))
+      (pop lines))
+    (when-let* (((and lines (funcall bar (car lines))))
+                (end (cl-position-if bar (take 30 (cdr lines)))))
+      (let (fields key choices)
+        (dolist (line (take end (cdr lines)))
+          (cond ((string-match "\\`\\([[:alpha:]][[:alnum:]_-]*\\):[ \t]*\\(.*\\)\\'" line)
+                 (setq key (match-string 1 line))
+                 (push (cons key (match-string 2 line)) fields))
+                ((and (equal key "choices") (string-match "\\`[ \t]*-\\(?:[ \t]+\\(.*\\)\\)?\\'" line))
+                 (push (or (match-string 1 line) "") choices))))
+        (toko-agent--reply (cdr (assoc "title" fields)) (cdr (assoc "status" fields)) (nreverse choices)
+                           (string-join (nthcdr (1+ end) (cdr lines)) "\n"))))))
+
+(defun toko-agent-read-reply (text)
+  "Return the reply of an agent in TEXT as a plist.
+The keys are :title (a string or nil), :status (`done', `needs-input'
+or `failed'), :choices (a list of 5 strings at most) and :body.
+TEXT can start with a front matter (`toko-agent--front-matter'):
+---
+title: Toast fixed, tests green
+status: done
+choices:
+  - Push now
+  - Add a test first
+---
+Body in Markdown...
+A status that is not `needs-input' or `failed' is `done'.  Without a
+front matter, a first line \"# TITLE\" gives the title, and the choices
+come from a toko-choices block at the end (`toko-agent-choices').  The
+block leaves the body also after a front matter, but the choices of the
+front matter win.  A JSON object with a string \"body\" gives its keys
+title, status, choices (an array of strings) and body.  Else all TEXT
+is the body."
+  (let ((json (and (string-prefix-p "{" (string-trim-left text))
+                   (ignore-errors (json-parse-string text :object-type 'plist :array-type 'list
+                                                     :null-object nil :false-object nil)))))
+    (if (stringp (plist-get json :body))
+        (toko-agent--reply (plist-get json :title) (plist-get json :status) (plist-get json :choices)
+                           (plist-get json :body))
+      (let* ((front (toko-agent--front-matter text))
+             (title (and (not front)
+                         (string-match "\\`\\(?:[ \t]*\n\\)*#[ \t]+\\(.*[^ \t\n].*\\)\\(?:\n\\|\\'\\)" text)
+                         (prog1 (match-string 1 text)
+                           (setq text (substring text (match-end 0))))))
+             (block (toko-agent-choices (if front (plist-get front :body) text))))
+        (if front
+            (plist-put front :body (string-trim (cdr block)))
+          (toko-agent--reply title nil (car block) (cdr block)))))))
+
 (defun toko-agent--answer-text (texts)
   "Return the answer from TEXTS, the texts of an agent turn, the last first.
-The answer is the last text.  When it is blank or only a toko-choices
-block (`toko-agent-choices'), the texts before it are added, back to
-the last text with other content: some models send the answer, use a
-tool, then send the block alone."
+The answer is the last text.  When it has no body (blank, only a
+toko-choices block or only a front matter, see `toko-agent-read-reply'),
+the texts before it are added, back to the last text with other
+content: some models send the answer, use a tool, then send the block
+alone.  A last text with a title goes first, so its front matter stays
+at the start."
   (let (out)
     (cl-loop for text in texts
              unless (string-blank-p text) do (push text out)
-             until (not (string-blank-p (cdr (toko-agent-choices text)))))
+             until (not (string-blank-p (plist-get (toko-agent-read-reply text) :body))))
+    (let ((last (car (last out))))
+      (when (and (cdr out) (plist-get (toko-agent-read-reply last) :title))
+        (setq out (cons last (butlast out)))))
     (string-join out "\n\n")))
+
+(defun toko-agent-reply-file (file)
+  "Return FILE with the extension of `toko-reply-format': .md or .json."
+  (concat (file-name-sans-extension file) (if (eq toko-reply-format 'json) ".json" ".md")))
+
+(defun toko-agent-reply-instructions (&optional file)
+  "Return the text that tells an agent how to write its reply, or nil.
+Without FILE, it is `toko-agent-reply-hint', for an agent that gives
+its reply on its output.  With FILE, the text also asks the agent to
+write its final answer to `toko-agent-reply-file' of FILE, without a
+log of its tools, after all its background agents and tasks end.  With
+`toko-reply-format' `json', the text describes the keys of the JSON
+object, else it ends with `toko-agent-reply-hint'."
+  (if (not file)
+      toko-agent-reply-hint
+    (concat (format "When you finish, write your final answer to the file %s. Write only the answer: no log of your tools. Write the file only after all your background agents and tasks end."
+                    (toko-agent-reply-file file))
+            (if (eq toko-reply-format 'json)
+                " Write one JSON object with these keys: \"title\" (6 words or less), \"status\" (\"done\", or \"needs-input\" when you need an answer from the user, or \"failed\" when you cannot do the task), \"choices\" (only when the user must choose: an array of 2 to 5 short strings) and \"body\" (your answer in Markdown)."
+              (and toko-agent-reply-hint (concat "\n\n" toko-agent-reply-hint))))))
 
 (defun toko-agent--choices-list (choices format)
   "Return the list of CHOICES that ends the body of an answer in FORMAT."
@@ -538,9 +651,15 @@ tool, then send the block alone."
 
 (defun toko-agent-card-choices (card)
   "Return the choices of the answer CARD (an ID), or nil.
-See `toko-agent-choices'."
+See `toko-agent-read-reply'."
   (when-let* ((json (caar (toko--select "SELECT choices FROM threads WHERE card = ?" (list card)))))
     (json-parse-string json :array-type 'list)))
+
+(defun toko-agent-card-status (card)
+  "Return the status of the answer CARD (an ID): `done', `needs-input' or `failed'.
+See `toko-agent-read-reply'.  A card without a status is `done'."
+  (let ((status (caar (toko--select "SELECT status FROM threads WHERE card = ?" (list card)))))
+    (if status (intern status) 'done)))
 
 (defun toko-agent-answer-stats (card)
   "Return the statistics of the answer CARD (an ID), or nil.
@@ -1366,8 +1485,9 @@ Return the ID of the live node."
                         ;; remote agent cannot read them: its links stay.
                         (concat (let ((text (toko-agent-context-prompt card context cards)))
                                   (if (file-remote-p dir) text (toko-agent--image-paths text)))
-                                (and (not (eq kind 'plain)) toko-agent-choices-hint
-                                     (concat "\n\n" toko-agent-choices-hint))))))
+                                (when-let* (((not (eq kind 'plain)))
+                                            (hint (toko-agent-reply-instructions)))
+                                  (concat "\n\n" hint))))))
     (when (and (not now) (toko-agent--busy-p agent))
       (cl-return-from toko-agent--start
         (toko-agent--enqueue question agent model context clear x y extra cards)))
@@ -1497,7 +1617,8 @@ The node shows the buffer VIEW at X, Y, or at the place of the answer
     (choose nil "amber") (failed dashed "rose"))
   "The look of the edge of a send in each state: (STATE KIND COLOR).
 STATE is `running', `queued', `answered', `choose' (an answer with
-choices and without a reply) or `failed'.  KIND is the edge kind, or
+choices or the status needs-input, and without a reply) or `failed' (a
+failed run, or an answer with the status failed).  KIND is the edge kind, or
 nil to keep it.  COLOR is a key of `toko-look-colors' or a name of
 `toko-tag-palette': the light or the dark color of the Toko look.")
 
@@ -1509,8 +1630,9 @@ nil to keep it.  COLOR is a key of `toko-look-colors' or a name of
 
 (defun toko-agent--edge-state (edge)
   "Return the state of the send that EDGE shows, or nil.
-The edge from a question to its answer is `choose' when the answer has
-choices and no reply.  See `toko-agent--status-looks'."
+The edge from a question to its answer is `failed' when the answer has
+the status failed, and `choose' when it has choices or the status
+needs-input, and no reply.  See `toko-agent--status-looks'."
   (let ((to (rary-edge-to edge)))
     (if-let* ((run (and toko-agent--runs (gethash to toko-agent--runs))))
         (cond ((plist-get run :queued) 'queued)
@@ -1520,9 +1642,12 @@ choices and no reply.  See `toko-agent--status-looks'."
                   (row (toko-thread-row card))
                   ((equal (plist-get row :role) "answer"))
                   ((equal (toko--node-card (rary-node (rary-edge-from edge))) (plist-get row :parent))))
-        (if (and (toko-agent-card-choices card) (not (toko-thread-children card)))
-            'choose
-          'answered)))))
+        (let ((status (toko-agent-card-status card)))
+          (cond ((eq status 'failed) 'failed)
+                ((and (or (eq status 'needs-input) (toko-agent-card-choices card))
+                      (not (toko-thread-children card)))
+                 'choose)
+                (t 'answered)))))))
 
 (defun toko-agent--color-edges (&optional node-id)
   "Give the edges of the node NODE-ID, or of the board, the look of their state.
@@ -1777,34 +1902,45 @@ goes down until it overlaps no node but the node IGNORE (an ID)."
       (rary-move-node id x (toko-agent--free-below x y (rary-node-w n) (rary-node-h n) (list ignore id))))
     id))
 
+(defun toko-agent--answer-card (reply question agent session)
+  "Make the answer card of REPLY, a plist of `toko-agent-read-reply'.
+The card follows the card QUESTION in its thread, with AGENT and
+SESSION.  Its title is the title of REPLY, else \"Answer: \" and the
+title of QUESTION.  The choices show at the end of the body as a list.
+The table threads keeps the choices and a status that is not `done'.
+Return the ID of the card."
+  (let* ((choices (plist-get reply :choices))
+         (status (plist-get reply :status))
+         (card (toko-card-create
+                :title (or (plist-get reply :title) (format "Answer: %s" (plist-get (toko-card question) :title)))
+                :body (if choices
+                          (string-trim (concat (plist-get reply :body) "\n\n"
+                                               (toko-agent--choices-list choices toko-agent-answer-format)))
+                        (plist-get reply :body))
+                :format toko-agent-answer-format :tags '("answer"))))
+    (toko-thread-add card question "answer" agent session)
+    (toko--exec "UPDATE threads SET choices = ?, status = ? WHERE card = ?"
+                (list (and choices (json-serialize (vconcat choices)))
+                      (and (not (eq status 'done)) (symbol-name status))
+                      card))
+    card))
+
 (defun toko-agent--answer (live run parsed &optional stats)
   "Make the answer card of RUN in place of the LIVE node.  Return its node ID.
 PARSED and STATS are the values of `toko-agent-parse' and
 `toko-agent--stats'.  A new session becomes the current session of the
 agent.  On an error, the run goes, and the card too when it has no node."
-  (let* ((choices (toko-agent-choices (string-trim (ansi-color-filter-apply (plist-get parsed :text)))))
-         ;; The choices show at the end of the body as a list.
-         (text (if (car choices)
-                   (string-trim (concat (cdr choices) "\n\n"
-                                        (toko-agent--choices-list (car choices) toko-agent-answer-format)))
-                 (cdr choices)))
+  (let* ((reply (toko-agent-read-reply (string-trim (ansi-color-filter-apply (plist-get parsed :text)))))
          (agent (plist-get run :agent))
          (session (or (plist-get parsed :session) (plist-get run :session)))
          (lnode (rary-node live))
          (question (plist-get run :question))
-         (qcard (toko-card (plist-get run :card)))
          (rary-inhibit-undo t)
          card id)
     (unwind-protect
         (progn
-          (setq card (toko-card-create :title (format "Answer: %s" (plist-get qcard :title))
-                                       :body text :format toko-agent-answer-format
-                                       :tags '("answer")))
-          (toko-thread-add card (plist-get run :card) "answer" agent session)
+          (setq card (toko-agent--answer-card reply (plist-get run :card) agent session))
           (toko-agent--save-stats card run stats)
-          (when (car choices)
-            (toko--exec "UPDATE threads SET choices = ? WHERE card = ?"
-                        (list (json-serialize (vconcat (car choices))) card)))
           (when (plist-get parsed :session)
             (toko-agent-set-session agent (plist-get parsed :session)))
           ;; The place of the live node, lower when the answer is taller.

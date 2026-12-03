@@ -91,9 +91,9 @@ CARDS are alists with the key body.  Each element is (NAME . BASE64)."
                  '(id src dst label kind color data)
                  "SELECT id, src, dst, label, kind, color, data FROM edges WHERE board = ?" board))
       (threads . ,(toko-export--objects
-                   '(card parent role agent session created stats choices)
+                   '(card parent role agent session created stats choices status)
                    (format "SELECT card, CASE WHEN parent %s THEN parent END,
-                                   role, agent, session, created, stats, choices
+                                   role, agent, session, created, stats, choices, status
                               FROM threads WHERE card %s" in in)
                    board board))
       (tags . ,(toko-export--objects
@@ -205,8 +205,8 @@ Return the ID of the new board."
           (dolist (th (alist-get 'threads data))
             (let-alist th
               (toko--exec "INSERT OR IGNORE INTO threads (card, parent, role, agent, session,
-                             created, stats, choices) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                          (list .card .parent .role .agent .session .created .stats .choices))))
+                             created, stats, choices, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                          (list .card .parent .role .agent .session .created .stats .choices .status))))
           ;; An image file that exists stays: never overwrite a file.
           (pcase-dolist (`(,name . ,base64) (alist-get 'images data))
             (let ((file (toko-export--asset-file (symbol-name name))))

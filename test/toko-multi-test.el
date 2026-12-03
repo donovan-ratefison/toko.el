@@ -49,7 +49,7 @@ list is (A B C)."
 
 (defun toko-multi-test--sent ()
   "Return the prompt that the agent gets: `toko-multi-test--prompt', then the hint."
-  (concat toko-multi-test--prompt "\n\n" toko-agent-choices-hint))
+  (concat toko-multi-test--prompt "\n\n" toko-agent-reply-hint))
 
 (ert-deftest toko-multi-test-together ()
   "Together: the prompt in reading order, one run, an edge from each card."

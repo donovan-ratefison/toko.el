@@ -818,13 +818,16 @@ waits, else it opens the current board and shows CARD there.  See
 
 (defun toko-queue--answered (question answer)
   "Tell that the ANSWER of QUESTION came (`toko-tasks--report'), and notify.
-This is in `toko-agent-answer-functions'."
-  (let ((agent (plist-get (toko-thread-row answer) :agent)))
+An answer with the status failed is a `failed' item.  This is in
+`toko-agent-answer-functions'."
+  (let* ((agent (plist-get (toko-thread-row answer) :agent))
+         (failed (eq (toko-agent-card-status answer) 'failed))
+         (what (format (if failed "%s failed" "%s answered") agent)))
     (toko-queue--notify
-     (format "%s answered" agent) question answer
-     (toko-tasks--report (list :kind 'answer :card answer :agent agent
+     what question answer
+     (toko-tasks--report (list :kind (if failed 'failed 'answer) :card answer :agent agent
                                :title (toko-queue--title question))
-                         (format "%s answered" agent) "Show"
+                         what "Show"
                          (lambda () (when (toko--card-node answer)
                                       (toko-place-card answer)))))))
 

@@ -52,6 +52,27 @@
         (should (eql (rary-edge-color edge) (toko-tidy-test--color 'answered)))
         (should (toko-send-test--wait-answers reply 1))))))
 
+(ert-deftest toko-tidy-test-reply-status-color ()
+  "Status needs-input is amber without choices; status failed has the failed look, also after a reopen."
+  (toko-send-test--with-reply "---\nstatus: needs-input\n---\nWhich folder?"
+    (let ((edge (toko-tidy-test--edge-to answer)))
+      (should (equal (plist-get (toko-card (toko--node-card (rary-node answer))) :title)
+                     "Answer: Refactor the parser"))
+      (should (eql (rary-edge-color edge) (toko-tidy-test--color 'choose)))
+      (should (eq (plist-get (toko--context-button (rary-node answer)) :key) 'toko-reply))))
+  (toko-send-test--with-reply "---\ntitle: No tests\nstatus: failed\n---\nThe tests do not run."
+    (let ((edge (toko-tidy-test--edge-to answer))
+          (card (toko--node-card (rary-node answer)))
+          (board toko--board))
+      (should (eq (toko-agent-card-status card) 'failed))
+      (should (eql (rary-edge-color edge) (toko-tidy-test--color 'failed)))
+      (should (eq (rary-edge-kind edge) 'dashed))
+      (toko-flush)
+      (kill-buffer)
+      (with-current-buffer (toko-open-board board)
+        (should (eql (rary-edge-color (toko-tidy-test--edge-to (rary-node-id (toko--card-node card))))
+                     (toko-tidy-test--color 'failed)))))))
+
 (ert-deftest toko-tidy-test-failed-color ()
   "A failed send has a red dashed edge."
   (toko-test--with-db

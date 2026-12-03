@@ -607,7 +607,7 @@ The output is parsed one time: each call reads one line at most."
     (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
       (toko-test--with-fake-claude
         (let ((toko-agent-notify 'never)
-              (hint (concat "\n\n" toko-agent-choices-hint)))
+              (hint (concat "\n\n" toko-agent-reply-hint)))
           (with-current-buffer buf
             (dolist (kind '(claude pi plain))
               (let* ((toko-agents `(("fake" :kind ,kind :program ,toko-test--fake-agent)))
@@ -620,7 +620,7 @@ The output is parsed one time: each call reads one line at most."
                 (should (string-prefix-p "Refactor the parser\n\nSplit it." prompt))
                 (should (eq (string-suffix-p hint prompt) (not (eq kind 'plain))))
                 (should (toko-send-test--wait-answers q (1+ n)))))
-            (let ((toko-agent-choices-hint nil))
+            (let ((toko-agent-reply-hint nil))
               (toko-test--with-prompts
                 (toko-send-to-agent (rary-node q) "fake" nil t)
                 (should (toko-test--wait (lambda () prompts)))
@@ -640,7 +640,7 @@ The output is parsed one time: each call reads one line at most."
     (pcase-let ((`(,buf ,_) (toko-test--agent-board)))
       (toko-test--with-fake-claude
         (let ((toko-agent-notify 'never)
-              (toko-agent-choices-hint nil))
+              (toko-agent-reply-hint nil))
           (with-current-buffer buf
             (let ((q (toko-place-card (toko-card-create :title "Look" :body "[[file:assets/shot.png]]"))))
               (toko-test--with-prompts
@@ -747,6 +747,100 @@ the answer node.  The agent \"choice\" is the agent of the answer."
     (let ((reply (car (toko-thread-children (toko--node-card (rary-node answer))))))
       (should (equal (plist-get (toko-card reply) :title) "Clean fix, 1 day"))
       (should (toko-test--wait (lambda () (toko-thread-children reply)))))))
+
+;;; Reply contract
+
+(ert-deftest toko-send-test-read-reply ()
+  "The reader: a front matter, the old title and block, JSON, and plain text."
+  (should (equal (toko-agent-read-reply
+                  "\n---\ntitle: \"Toast fixed, tests green\"\nstatus: needs-input\nother: x\nchoices:\n  - Push now\n  -\n  - ' Add a test first '\n---\nBody *here*.\n")
+                 '(:title "Toast fixed, tests green" :status needs-input
+                   :choices ("Push now" "Add a test first") :body "Body *here*.")))
+  ;; A bad status or no status is done.  A front matter can have no body.
+  (should (equal (toko-agent-read-reply "---\ntitle: T\nstatus: maybe\n---\n")
+                 '(:title "T" :status done :choices nil :body "")))
+  (should (eq (plist-get (toko-agent-read-reply "---\nstatus: failed\n---\nNo.") :status) 'failed))
+  ;; More than 5 choices: the first 5.
+  (should (equal (plist-get (toko-agent-read-reply "---\nchoices:\n- 1\n- 2\n- 3\n- 4\n- 5\n- 6\n---\nB")
+                            :choices)
+                 '("1" "2" "3" "4" "5")))
+  ;; The choices of the front matter win; the block leaves the body anyway.
+  (should (equal (toko-agent-read-reply "---\nchoices:\n  - A\n---\nText.\n\n```toko-choices\n- B\n```")
+                 '(:title nil :status done :choices ("A") :body "Text.")))
+  ;; No front matter: the title of a first line "# TITLE", the block.
+  (should (equal (toko-agent-read-reply "\n# Plan of the fix \nText.\n\n```toko-choices\n- Go\n- Stop\n```")
+                 '(:title "Plan of the fix" :status done :choices ("Go" "Stop") :body "Text.")))
+  (should (equal (toko-agent-read-reply "Text.\n# Not a title")
+                 '(:title nil :status done :choices nil :body "Text.\n# Not a title")))
+  ;; Without its closing line, or with it after line 30, it is plain text.
+  (dolist (text (list "---\ntitle: T\nBody." (concat "---\n" (make-string 30 ?\n) "---\nBody.")))
+    (should (equal (toko-agent-read-reply text)
+                   (list :title nil :status 'done :choices nil :body (string-trim text)))))
+  ;; JSON: an object with a string body.
+  (should (equal (toko-agent-read-reply
+                  "{\"title\":\" Done \",\"status\":\"failed\",\"choices\":[\"A\",\" \",7,\"B\"],\"body\":\"No tests.\\n\"}")
+                 '(:title "Done" :status failed :choices ("A" "B") :body "No tests.")))
+  (should (equal (toko-agent-read-reply "{\"title\":3,\"status\":null,\"choices\":\"x\",\"body\":\"B\"}")
+                 '(:title nil :status done :choices nil :body "B")))
+  (dolist (text '("{\"title\":\"T\"}" "{not json"))
+    (should (equal (plist-get (toko-agent-read-reply text) :body) text))))
+
+(ert-deftest toko-send-test-answer-text-front-matter ()
+  "A last text with only a front matter goes back to the answer before it, first."
+  (should (equal (toko-agent--answer-text '("---\ntitle: T\n---\n" "It is a board." "Let me look."))
+                 "---\ntitle: T\n---\n\n\nIt is a board."))
+  (should (equal (plist-get (toko-agent-read-reply
+                             (toko-agent--answer-text '("---\ntitle: T\n---\n" "It is a board.")))
+                            :body)
+                 "It is a board.")))
+
+(ert-deftest toko-send-test-reply-instructions ()
+  "The hint of a direct agent, the text of a reply file in Markdown and in JSON."
+  (should (equal (toko-agent-reply-instructions) toko-agent-reply-hint))
+  (should (string-match-p "^title: " toko-agent-reply-hint))
+  (should (eq (indirect-variable 'toko-agent-choices-hint) 'toko-agent-reply-hint))
+  (let ((text (toko-agent-reply-instructions "/tmp/x/reply.md")))
+    (should (string-match-p "/tmp/x/reply\\.md" text))
+    (should (string-match-p "background" text))
+    (should (string-suffix-p toko-agent-reply-hint text)))
+  (let ((toko-reply-format 'json))
+    (should (equal (toko-agent-reply-file "/tmp/x/reply.md") "/tmp/x/reply.json"))
+    (let ((text (toko-agent-reply-instructions "/tmp/x/reply.md")))
+      (should (string-match-p "/tmp/x/reply\\.json" text))
+      (should-not (string-match-p "reply\\.md" text))
+      (dolist (key '("title" "status" "choices" "body"))
+        (should (string-match-p (regexp-quote key) text)))))
+  (let ((toko-agent-reply-hint nil))
+    (should-not (toko-agent-reply-instructions))))
+
+(defmacro toko-send-test--with-reply (reply &rest body)
+  "Run BODY on a board with the answer of a plain agent that writes REPLY.
+BODY runs in the board buffer with `q' the question node and `answer'
+the answer node."
+  (declare (indent 1) (debug t))
+  `(toko-test--with-db
+     (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+       (toko-test--with-fake-claude
+         (let ((toko-agents '(("reply" :kind plain :program "sh"
+                                :args ("-c" "cat >/dev/null; printf %s \"$TOKO_TEST_REPLY\""))))
+               (process-environment (cons (concat "TOKO_TEST_REPLY=" ,reply) process-environment))
+               (toko-agent-notify 'never))
+           (with-current-buffer buf
+             (toko-send-to-agent (rary-node q) "reply")
+             (should (toko-send-test--wait-answers q 1))
+             (let ((answer (rary-node-id (toko--card-node (toko-send-test--answer q)))))
+               ,@body)))))))
+
+(ert-deftest toko-send-test-reply-title ()
+  "The title of the reply is the title of the answer card; the front matter leaves the body."
+  (toko-send-test--with-reply "---\ntitle: Toast fixed\nchoices:\n  - Push now\n---\nAll green."
+    (let ((card (toko--node-card (rary-node answer))))
+      (should (equal (plist-get (toko-card card) :title) "Toast fixed"))
+      (should (equal (plist-get (toko-card card) :body) "All green.\n\n**Choose:**\n\n- Push now"))
+      (should (equal (plist-get (toko-card card) :tags) ":answer:"))
+      (should (equal (toko-agent-card-choices card) '("Push now")))
+      (should (eq (toko-agent-card-status card) 'done))
+      (should (toko-agent-answer-p (rary-node answer))))))
 
 (provide 'toko-send-test)
 ;;; toko-send-test.el ends here

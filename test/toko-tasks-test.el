@@ -12,6 +12,7 @@
 
 (require 'ert)
 (require 'toko-queue-test (expand-file-name "toko-queue-test" (file-name-directory (macroexp-file-name))))
+(require 'toko-send-test (expand-file-name "toko-send-test" (file-name-directory (macroexp-file-name))))
 
 (defun toko-tasks-test--button ()
   "Return the tasks button of the toolbar of this board, or nil."
@@ -146,6 +147,18 @@
         (toko-tasks-open item)
         (should (equal (rary-selected-nodes) (list live)))
         (should-not toko-tasks--items)))))
+
+(ert-deftest toko-tasks-test-failed-reply ()
+  "An answer with the status failed adds a failed item; its open selects the answer card."
+  (toko-send-test--with-reply "---\nstatus: failed\n---\nThe tests do not run."
+    (let ((item (car toko-tasks--items)))
+      (should (= (length toko-tasks--items) 1))
+      (should (eq (plist-get item :kind) 'failed))
+      (should (equal (plist-get item :card) (toko--node-card (rary-node answer))))
+      (rary-select nil)
+      (toko-tasks-open item)
+      (should (equal (rary-selected-nodes) (list answer)))
+      (should-not toko-tasks--items))))
 
 (ert-deftest toko-tasks-test-panel ()
   "The panel: the empty text, then the rows of the items and Mark all seen."

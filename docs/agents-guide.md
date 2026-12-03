@@ -77,13 +77,36 @@ machine, a screenshot for the agent) need no skill.
 **The problem.** Sometimes the agent needs a decision before it
 continues. Then you must write a reply card and send it.
 
-**The idea.** The agent ends its answer with a short list of choices.
-You click one choice. toko writes the reply card and sends it for you.
+**The idea.** All agents reply in one format: Markdown that starts
+with a short front matter. The front matter gives a title for the
+answer card, a status, and, when the agent needs a decision, a short
+list of choices. You click one choice. toko writes the reply card and
+sends it for you.
+
+```markdown
+---
+title: Two ways to fix it
+status: needs-input
+choices:
+  - Fast fix, small
+  - Clean fix, 1 day
+  - Stop
+---
+I found two ways to fix it. Which one do you want?
+```
+
+- `title` becomes the title of the answer card (6 words or less).
+  Without it, the title is "Answer: " and the title of your card.
+- `status` is `done`, `needs-input` (the agent waits for you: amber
+  edge) or `failed` (the agent could not do the task: red dashed edge,
+  and a failure in the inbox).
+- `choices` has 2 to 5 short choices, only when the agent needs your
+  choice.
 
 ```
        [Edit] [Send to agent] [Copy text] [Choose] [MD] [More actions]
   +-------------------+ claude +-----------------------------------+
-  | The board opens   | -----> | Answer: The board opens slowly    |
+  | The board opens   | -----> | Two ways to fix it                |
   | slowly            |        | I found two ways to fix it. Which |
   +-------------------+        | one do you want?                  |
                                |                                   |
@@ -129,11 +152,14 @@ with the agent of the answer. `RET` sends the reply.
 
 **What it does not do.**
 
-- toko tells only claude and pi how to write the list. Another agent
-  does not know it.
+- toko tells only claude and pi the format (`toko-agent-reply-hint`).
+  Another agent does not know it.
+- The live node shows the front matter while the answer comes. The
+  answer card does not show it.
 - An answer shows 5 choices at most.
 
-Details: [Choices](../README.md#choices).
+Details: [Reply contract](../README.md#reply-contract) and
+[Choices](../README.md#choices).
 
 ## See what the agent changed
 

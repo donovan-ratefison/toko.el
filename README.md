@@ -1031,10 +1031,13 @@ cannot read the files of this computer.
    details (action bar or context menu of the node) opens a buffer with
    the command, the directory, the conversation, the status, the error
    output and the output of the agent.
-2. At the end of a good run, the answer becomes a new card "Answer:
-   TITLE" (Markdown, `toko-agent-answer-format`), at the place of the
-   live node, with an edge from the question card. The answers of a
-   conversation make a column (see [Tidy a chain](#tidy-a-chain)).
+2. At the end of a good run, the answer becomes a new card
+   (Markdown, `toko-agent-answer-format`), at the place of the live
+   node. Its title is the title of the reply (see
+   [Reply contract](#reply-contract)), else "Answer: TITLE" with the
+   title of the question. The card has the tag `answer` and an edge
+   from the question card. The answers of a conversation make a
+   column (see [Tidy a chain](#tidy-a-chain)).
    The label of the edge is the agent name. The live node fades out,
    the card pops in and its edge draws itself from the question. The footer of the card
    gives the model, the duration, the tokens and the cost of the answer
@@ -1061,8 +1064,8 @@ color has a light and a dark tone, for the light and the dark look:
 | Running | `flow`, the accent stone of the Toko look |
 | Queued (see [Queue](#queue)) | dashed, gray |
 | Answered | green |
-| Waits for your choice: an answer with choices and no reply | amber |
-| Failed | dashed, red |
+| Waits for you: an answer with choices or the status `needs-input`, and no reply | amber |
+| Failed: a failed run, or an answer with the status `failed` | dashed, red |
 
 The color changes with the state: when the answer comes, when you
 reply to an answer with choices (a choice or Reply), when a board
@@ -1497,31 +1500,96 @@ after Cancel (`C-c C-k`), or when the reply has an answer or a run.
 
 ![A reply continues the conversation of its answer](docs/agent-reply.png)
 
+### Reply contract
+
+All agents give their reply in one format: Markdown that starts with
+a front matter.
+
+```markdown
+---
+title: Toast fixed, tests green
+status: done
+choices:
+  - Push now
+  - Add a test first
+---
+Body in Markdown...
+```
+
+- toko adds the text of `toko-agent-reply-hint` at the end of each
+  prompt to claude and pi: it asks for this front matter. A `plain`
+  agent does not get it. Set the option to nil to remove the text.
+  The old name `toko-agent-choices-hint` still works.
+- The front matter counts only when the text starts with a line `---`
+  (blank lines can come before it) and the next line `---` comes in
+  the first 30 lines. Else all the text is the body.
+- `title`: the title of the answer card. Without a title, the card is
+  "Answer: TITLE" with the title of the question.
+- `status`: `done`, `needs-input` (the agent waits for you) or
+  `failed` (the agent could not do the task). Another value, or no
+  value, is `done`. The table `threads` keeps the status. See
+  [Status of an answer](#status-of-an-answer).
+- `choices`: one choice on each line after `- `, under the line
+  `choices:`. toko keeps the first 5 that are not empty. See
+  [Choices](#choices).
+- Other keys do not count. The front matter does not show on the card.
+  The live node shows the stream of the agent as it comes, front
+  matter included.
+- The old format still works. Without a front matter, a first line
+  `# TITLE` gives the title (the line leaves the body), and a
+  `toko-choices` block at the end gives the choices. When a front
+  matter and a block are both there, the choices of the front matter
+  win, and the block leaves the body.
+- A reply can also be a JSON object with a string `body`, and the
+  keys `title`, `status` and `choices` (an array of strings).
+- The import of the exchanges of a terminal (see
+  [Open in terminal](#open-in-terminal)) reads the answers in the same
+  way.
+
+For an agent that writes its reply to a file:
+
+| Name | Meaning |
+|------|---------|
+| `(toko-agent-read-reply TEXT)` | Read a reply. The value is a plist `(:title STRING-OR-NIL :status SYMBOL :choices LIST :body STRING)`. |
+| `(toko-agent-reply-instructions &optional FILE)` | Without FILE, `toko-agent-reply-hint`. With FILE, the text also asks the agent to write only its final answer to that file, with no log of its tools, after all its background agents and tasks end. |
+| `(toko-agent-reply-file FILE)` | FILE with the extension of `toko-reply-format`: `.md` or `.json`. |
+| `toko-reply-format` | `markdown` (the default) or `json`: the format that `toko-agent-reply-instructions` asks for in a reply file. |
+
+### Status of an answer
+
+- `needs-input`: the edge of the answer is amber until you reply, as
+  an answer with choices. The contextual button is Reply.
+- `failed`: toko makes the answer card (its body tells why), and its
+  edge is dashed red. When no frame with the focus shows the board,
+  the inbox gets a failure item "AGENT failed" for the answer card.
+  Run again needs the live node of the run, and the live node goes
+  when the answer comes: use Reply to ask again.
+
 ### Choices
 
 New to this? Read [the guide](docs/agents-guide.md#the-agent-asks-you-click).
 
-An agent can ask you to choose before it continues. It ends its
-answer with a fenced code block with the language `toko-choices`, one
-choice on each line after `- `:
+An agent can ask you to choose before it continues. It puts the
+choices in the front matter of its reply (see
+[Reply contract](#reply-contract)), 2 to 5 short choices:
 
-````markdown
-```toko-choices
-- Fast fix, small
-- Clean fix, 1 day
-- Stop
+```markdown
+---
+title: Two ways to fix it
+status: needs-input
+choices:
+  - Fast fix, small
+  - Clean fix, 1 day
+  - Stop
+---
 ```
-````
 
-- Only a block at the end of the answer counts (blank lines can follow
-  it). A block at another place is normal text. toko keeps the first 5
-  choices that are not empty.
-- The answer card shows the text without the block, then the list
-  **Choose:** with the choices. The table `threads` keeps the choices.
-- toko adds the text of `toko-agent-choices-hint` at the end of each
-  prompt to claude and pi: it tells the agent how to write the block.
-  A `plain` agent does not get it. Set the option to nil to remove the
-  text.
+- The old block still works: a fenced code block with the language
+  `toko-choices` at the end of the answer (blank lines can follow it),
+  one choice on each line after `- `. A block at another place is
+  normal text.
+- The answer card shows the text, then the list **Choose:** with the
+  choices. The table `threads` keeps the choices.
 - On an answer with choices and no reply, the contextual button of the
   action bar is Choose in place of Reply. It shows the panel Choose
   next to the card: one row for each choice. A click on a row, its key
@@ -1618,7 +1686,8 @@ by step, or for a long task that you want to watch.
   `$PI_CODING_AGENT_DIR/sessions/...`) for pi. At the close, it reads
   the new lines. Each message that you wrote becomes a reply card with
   the tags `reply` and `terminal`. The last text of the agent in that
-  turn (after its last tool use) becomes its answer card: same agent,
+  turn (after its last tool use) becomes its answer card, with the
+  title and the choices of its reply (see [Reply contract](#reply-contract)): same agent,
   same session, an arrow with the color of its state. The cards follow
   the newest answer of the session in its thread, in the column of the
   answers. Tool uses, tool results, commands (`/clear`, `/exit`),
@@ -1783,7 +1852,9 @@ run starts or ends.
 ### Tasks and inbox
 
 The inbox keeps the answers and the failures that you did not see: they
-came while no frame with the focus showed their board. The due
+came while no frame with the focus showed their board. An answer with
+the status `failed` is a failure item (see
+[Status of an answer](#status-of-an-answer)). The due
 reminders go to the inbox too (see [Reminders](#reminders)). A stop is
 not a failure.
 
@@ -2469,7 +2540,9 @@ A second import of the same file makes no duplicates:
 - The table `agent_sessions` has the current session of each agent
   (NULL: the next send starts a new conversation). The table `threads`
   has one row per question or answer card: its role, the card that it
-  follows, and for an answer the agent and the session of the run.
+  follows, and for an answer the agent and the session of the run, its
+  statistics, its choices and its status (`needs-input`, `failed`, or
+  NULL for `done`).
 - The table `scheduled` has one row per send at a later time: the card,
   the board, the agent, the model, the context, the clear choice, the
   time, the extra arguments (presets included, a JSON list, or NULL)

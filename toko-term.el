@@ -161,15 +161,16 @@ as /exit.")
 (defun toko-agent--exchanges (kind objects)
   "Return the exchanges in OBJECTS, the entries of a session file of KIND.
 The value is a list of (PROMPT . ANSWER), the oldest first.  ANSWER is
-the text of the agent after its last tool use in the turn; when it is
-only a toko-choices block, `toko-agent--answer-text' goes back to the
+the text of the agent after its last tool use in the turn; when it has
+no body (only a toko-choices block or a front matter, see
+`toko-agent-read-reply'), `toko-agent--answer-text' goes back to the
 answer before the tool use.  A meta entry, a tool result or a command
 \(`toko-agent--command-regexp') is not a prompt.  A turn without answer
 text is not an exchange."
   (let (out prompt texts all)
     (cl-flet ((done ()
                 (let ((answer (string-join (reverse texts) "\n\n")))
-                  (when (string-blank-p (cdr (toko-agent-choices answer)))
+                  (when (string-blank-p (plist-get (toko-agent-read-reply answer) :body))
                     (setq answer (toko-agent--answer-text all)))
                   (when (and prompt (not (string-empty-p answer)))
                     (push (cons prompt answer) out)))
@@ -208,7 +209,8 @@ text is not an exchange."
   "Add the new exchanges of the session of a closed terminal to the board.
 STATE is the plist of `toko-agent-open-terminal'.  Each exchange becomes
 a reply card with the tag terminal and an answer card, after the newest
-answer of the session.  Return the message for the user."
+answer of the session.  The answer card has the title, the choices and
+the status of `toko-agent-read-reply'.  Return the message for the user."
   (let* ((agent (plist-get state :agent))
          (session (plist-get state :session))
          (file (plist-get state :file))
@@ -233,11 +235,9 @@ answer of the session.  Return the message for the user."
                  (let* ((split (toko-capture--split prompt))
                         (title (car split))
                         (reply (toko-stack-follow-up from from title (cdr split)))
-                        (card (toko-card-create :title (format "Answer: %s" title) :body text
-                                                :format toko-agent-answer-format :tags '("answer"))))
+                        (card (toko-agent--answer-card (toko-agent-read-reply text) reply agent session)))
                    (toko-card-update reply :tags '("reply" "terminal"))
                    (toko--show-card reply)
-                   (toko-thread-add card reply "answer" agent session)
                    (toko-stack-send-from reply (lambda (node)
                                                  (let ((id (apply #'toko-agent--answer-node card
                                                                   (toko-agent--answer-spot node 360 120))))

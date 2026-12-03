@@ -330,13 +330,15 @@ continues the session."
              (funcall msg "assistant" '(:type "thinking" :thinking "First the files.")
                       '(:type "text" :text "I look at the files.") '(:type "toolCall" :id "c1" :name "read"))
              (funcall msg "toolResult" '(:type "text" :text "(ert-deftest a ())"))
-             (funcall msg "assistant" '(:type "text" :text "One test, and it passes."))
+             (funcall msg "assistant" '(:type "text" :text "---\ntitle: Tests pass\nchoices:\n  - Push\n---\nOne test, and it passes."))
              (funcall msg "user" '(:type "text" :text "/clear"))
              (list :type "message" :message '(:role "system" :content "The context is new.")))
             (should (equal (toko-agent--terminal-import state) "1 exchange of the terminal added to the board"))
             (pcase-let ((`(,r ,b) (toko-term-test--chain card)))
               (should (equal (plist-get (toko-card r) :title) "Check the tests"))
-              (should (equal (plist-get (toko-card b) :body) "One test, and it passes."))
+              (should (equal (plist-get (toko-card b) :title) "Tests pass"))
+              (should (equal (plist-get (toko-card b) :body) "One test, and it passes.\n\n**Choose:**\n\n- Push"))
+              (should (equal (toko-agent-card-choices b) '("Push")))
               (should (equal (plist-get (toko-thread-row b) :session) "s-pi"))
               (should (equal (plist-get (toko-thread-row b) :agent) "pi-a"))
               (should-not (toko-thread-children b)))
@@ -353,7 +355,14 @@ continues the session."
                                        '((type . "toolCall") (name . "bash")))
                               (funcall msg "toolResult" '((type . "text") (text . "(no output)")))
                               (funcall msg "assistant" '((type . "text") (text . "```toko-choices\n- More\n```")))))
-                   '(("Describe it" . "It is a board.\n\n```toko-choices\n- More\n```"))))))
+                   '(("Describe it" . "It is a board.\n\n```toko-choices\n- More\n```"))))
+    ;; A front matter alone after a tool use goes before the answer.
+    (should (equal (toko-agent--exchanges
+                    'pi (list (funcall msg "user" '((type . "text") (text . "Describe it")))
+                              (funcall msg "assistant" '((type . "text") (text . "It is a board."))
+                                       '((type . "toolCall") (name . "bash")))
+                              (funcall msg "assistant" '((type . "text") (text . "---\ntitle: A board\n---")))))
+                   '(("Describe it" . "---\ntitle: A board\n---\n\nIt is a board."))))))
 
 (ert-deftest toko-term-test-import-no-file ()
   "No session file, a file that is not there, a remote terminal: a message, no card."
