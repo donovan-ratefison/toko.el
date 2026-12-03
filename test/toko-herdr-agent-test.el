@@ -274,6 +274,7 @@ the waits are short."
       (should (eql (rary-node-color (rary-node live)) (cdr (assoc "Yellow" rary-colors))))
       ;; The question shows from its top.
       (should (equal (plist-get (rary-node-data (rary-node live)) :live-view) "top"))
+      (should (>= (rary-node-h (rary-node live)) 400))
       (should (toko-test--wait (lambda () (plist-get run :ask))))
       (should (string-search "Do you want to proceed?\n\n[1] Yes\n[2] Yes, and don't ask"
                              (plist-get run :shown)))
@@ -301,6 +302,7 @@ the waits are short."
       (toko-herdr--set-status "t2g" 'working)
       (should-not (plist-get run :needs-you))
       (should (equal (plist-get (rary-node-data (rary-node live)) :live-view) "tail"))
+      (should (= (rary-node-h (rary-node live)) (plist-get run :height)))
       (should-not toko-tasks--items)
       (should-not (rary-node-color (rary-node live)))
       ;; error is blocked, as in Toko.

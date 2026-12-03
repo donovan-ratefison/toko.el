@@ -92,6 +92,9 @@ pi, else the text of the screen."
 
 (defconst toko-herdr-agent--lines 10 "The number of screen lines of a live node.")
 
+(defconst toko-herdr-agent--question-height 400
+  "The height of a live node while its agent asks a question, in world units.")
+
 (defconst toko-herdr-agent--folder ".cache/toko/herdr/"
   "The folder of the reply files, from the home folder of the machine.")
 
@@ -666,8 +669,14 @@ desktop notification shows (`toko-queue--notify').  Off: the item goes."
         (let ((live (plist-get run :live))
               (rary-inhibit-undo t))
           (when-let* ((node (rary-node live)))
-            ;; A question shows from its top; the work shows its last lines.
+            ;; A question shows from its top, in a taller node; the work
+            ;; shows its last lines.
+            (when on
+              (plist-put run :height (rary-node-h node)))
             (rary-update-node live :color (and on (cdr (assoc "Yellow" rary-colors)))
+                              :h (if on
+                                     (max (rary-node-h node) toko-herdr-agent--question-height)
+                                   (or (plist-get run :height) (rary-node-h node)))
                               :data (plist-put (copy-sequence (rary-node-data node))
                                                :live-view (if on "top" "tail")))
             (toko-agent--show-time live (plist-get run :time)))
