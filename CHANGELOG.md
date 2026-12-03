@@ -15,6 +15,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Delete a card for good: `D` (`toko-delete-card`), Delete for good... in the More panel, the More submenu of the context menu and the command palette, and Delete... in the library panel. After a question, the cards leave the database, all boards and the library, with their history, thread links, scheduled sends and the edges of their nodes. A card with a running or a queued send does not go. The boards that had the cards lose their undo history, so no undo makes a card again.
 - New card from a section, a buffer or a file: `toko-capture-section` (the region, else the Org subtree, the Markdown or outline section, the function in code, or the paragraph at point), `toko-capture-buffer` (all the buffer; the title is the Org `#+title:`, the buffer name for code, else the first line) and `toko-capture-file` (one card per file, the marked files in Dired; a large file asks first, an image or a binary file gives an error). On a board, Card from a buffer... and Card from a file... in the Add submenu of the background and the command palette put the card on that board. A capture command started on a board puts its card on that board. The title of an Org heading has no Org tags.
 
+### Fixed
+
+- The answer card of pi shows the answer again when the model sends the answer, uses a tool, then sends the toko-choices block alone: the card had only the choices. The answer of a send and the import of a terminal go back to the last text before the block (`toko-agent--answer-text`).
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

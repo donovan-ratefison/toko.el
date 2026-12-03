@@ -400,8 +400,9 @@ The value is a plist: :text is the answer (\"\" when there is none),
 KIND `claude' reads the last {\"type\":\"result\"} object.  KIND `pi'
 reads the ID of the {\"type\":\"session\"} event and the text parts of
 the last `message_end' of the assistant; its stopReason \"error\" or
-\"aborted\" is an error.  A line that is not JSON is skipped.  KIND
-`plain' returns OUTPUT as the text."
+\"aborted\" is an error, and `toko-agent--answer-text' adds the text of
+the messages before it when it has only a toko-choices block.  A line
+that is not JSON is skipped.  KIND `plain' returns OUTPUT as the text."
   (let ((lines (if (stringp output) (toko-agent--json-lines output) output)))
     (pcase kind
       ('plain (list :text output :session nil :error nil))
@@ -417,13 +418,18 @@ the last `message_end' of the assistant; its stopReason \"error\" or
                                         ((stringp subtype) subtype)
                                         (t "claude failed"))))))
       (_
-       (let* ((msg (car (last (toko-agent--pi-messages lines))))
-              (content (alist-get 'content msg))
-              (reply (string-join (cl-loop for part in (and (listp content) content)
-                                           when (and (consp part) (equal (alist-get 'type part) "text")
-                                                     (stringp (alist-get 'text part)))
-                                           collect (alist-get 'text part))
-                                  "\n\n"))
+       (let* ((messages (reverse (toko-agent--pi-messages lines)))
+              (msg (car messages))
+              (reply (toko-agent--answer-text
+                      (mapcar (lambda (m)
+                                (let ((content (alist-get 'content m)))
+                                  (string-join
+                                   (cl-loop for part in (and (listp content) content)
+                                            when (and (consp part) (equal (alist-get 'type part) "text")
+                                                      (stringp (alist-get 'text part)))
+                                            collect (alist-get 'text part))
+                                   "\n\n")))
+                              messages)))
               (stop (alist-get 'stopReason msg))
               (error (and (member stop '("error" "aborted"))
                           (let ((m (alist-get 'errorMessage msg)))
@@ -512,6 +518,18 @@ normal text: then the value is (nil . TEXT)."
                                       collect choice))))
       (cons choices (string-trim-right (substring text 0 start)))
     (cons nil text)))
+
+(defun toko-agent--answer-text (texts)
+  "Return the answer from TEXTS, the texts of an agent turn, the last first.
+The answer is the last text.  When it is blank or only a toko-choices
+block (`toko-agent-choices'), the texts before it are added, back to
+the last text with other content: some models send the answer, use a
+tool, then send the block alone."
+  (let (out)
+    (cl-loop for text in texts
+             unless (string-blank-p text) do (push text out)
+             until (not (string-blank-p (cdr (toko-agent-choices text)))))
+    (string-join out "\n\n")))
 
 (defun toko-agent--choices-list (choices format)
   "Return the list of CHOICES that ends the body of an answer in FORMAT."

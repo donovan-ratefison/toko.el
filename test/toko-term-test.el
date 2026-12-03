@@ -342,6 +342,19 @@ continues the session."
               (should-not (toko-thread-children b)))
             (should (equal (toko-agent-session "pi-a") "s-pi"))))))))
 
+(ert-deftest toko-term-test-exchanges-choices-alone ()
+  "A toko-choices block alone after a tool use keeps the answer before the tool."
+  (let ((msg (lambda (role &rest content)
+               `((type . "message") (message (role . ,role) (content . ,content))))))
+    (should (equal (toko-agent--exchanges
+                    'pi (list (funcall msg "user" '((type . "text") (text . "Describe it")))
+                              (funcall msg "assistant" '((type . "toolCall") (name . "read")))
+                              (funcall msg "assistant" '((type . "text") (text . "It is a board."))
+                                       '((type . "toolCall") (name . "bash")))
+                              (funcall msg "toolResult" '((type . "text") (text . "(no output)")))
+                              (funcall msg "assistant" '((type . "text") (text . "```toko-choices\n- More\n```")))))
+                   '(("Describe it" . "It is a board.\n\n```toko-choices\n- More\n```"))))))
+
 (ert-deftest toko-term-test-import-no-file ()
   "No session file, a file that is not there, a remote terminal: a message, no card."
   (toko-test--with-db

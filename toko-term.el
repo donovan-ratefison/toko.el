@@ -161,14 +161,19 @@ as /exit.")
 (defun toko-agent--exchanges (kind objects)
   "Return the exchanges in OBJECTS, the entries of a session file of KIND.
 The value is a list of (PROMPT . ANSWER), the oldest first.  ANSWER is
-the text of the agent after its last tool use in the turn.  A meta entry,
-a tool result or a command (`toko-agent--command-regexp') is not a
-prompt.  A turn without answer text is not an exchange."
-  (let (out prompt texts)
+the text of the agent after its last tool use in the turn; when it is
+only a toko-choices block, `toko-agent--answer-text' goes back to the
+answer before the tool use.  A meta entry, a tool result or a command
+\(`toko-agent--command-regexp') is not a prompt.  A turn without answer
+text is not an exchange."
+  (let (out prompt texts all)
     (cl-flet ((done ()
-                (when (and prompt texts)
-                  (push (cons prompt (string-join (reverse texts) "\n\n")) out))
-                (setq prompt nil texts nil)))
+                (let ((answer (string-join (reverse texts) "\n\n")))
+                  (when (string-blank-p (cdr (toko-agent-choices answer)))
+                    (setq answer (toko-agent--answer-text all)))
+                  (when (and prompt (not (string-empty-p answer)))
+                    (push (cons prompt answer) out)))
+                (setq prompt nil texts nil all nil)))
       (dolist (o objects)
         (let* ((msg (alist-get 'message o))
                (role (and (consp msg)
@@ -191,7 +196,8 @@ prompt.  A turn without answer text is not an exchange."
                       (done)
                       (unless (string-match-p toko-agent--command-regexp text)
                         (setq prompt text))))
-            ("assistant" (cond ((cl-some (lambda (p) (member (alist-get 'type p) '("tool_use" "toolCall")))
+            ("assistant" (unless (string-empty-p text) (push text all))
+                         (cond ((cl-some (lambda (p) (member (alist-get 'type p) '("tool_use" "toolCall")))
                                          parts)
                                 (setq texts nil))
                                ((not (string-empty-p text)) (push text texts)))))))

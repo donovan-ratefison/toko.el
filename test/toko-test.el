@@ -644,6 +644,21 @@ An empty new card goes with its last placement."
                                                           :stopReason "error"
                                                           :errorMessage "No API key")))))
                  '(:text "" :session "s2" :error "No API key")))
+  ;; The answer, a tool, then the toko-choices block alone (a real glm run).
+  (let ((end (lambda (&rest parts)
+               (json-serialize `(:type "message_end"
+                                 :message (:role "assistant" :stopReason "stop"
+                                           :content ,(vconcat (mapcar (lambda (p) `(:type "text" :text ,p)) parts))))))))
+    (should (equal (plist-get (toko-agent-parse
+                               'pi (string-join (list (funcall end "Let me look.") (funcall end)
+                                                      (funcall end "It is a board.")
+                                                      (funcall end "```toko-choices\n- More\n- Stop\n```"))
+                                                "\n"))
+                              :text)
+                   "It is a board.\n\n```toko-choices\n- More\n- Stop\n```"))
+    (should (equal (plist-get (toko-agent-parse 'pi (concat (funcall end "Old.") "\n" (funcall end "New.")))
+                              :text)
+                   "New.")))
   (should (equal (toko-agent-parse 'pi "not json") '(:text "" :session nil :error nil)))
   (should (equal (toko-agent-parse 'claude "not json\n{broken") '(:text "" :session nil :error nil)))
   (should (equal (toko-agent-parse 'plain "## Answer\n") '(:text "## Answer\n" :session nil :error nil))))
