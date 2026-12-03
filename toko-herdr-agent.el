@@ -665,8 +665,11 @@ desktop notification shows (`toko-queue--notify').  Off: the item goes."
       (with-current-buffer (plist-get run :board)
         (let ((live (plist-get run :live))
               (rary-inhibit-undo t))
-          (when (rary-node live)
-            (rary-update-node live :color (and on (cdr (assoc "Yellow" rary-colors))))
+          (when-let* ((node (rary-node live)))
+            ;; A question shows from its top; the work shows its last lines.
+            (rary-update-node live :color (and on (cdr (assoc "Yellow" rary-colors)))
+                              :data (plist-put (copy-sequence (rary-node-data node))
+                                               :live-view (if on "top" "tail")))
             (toko-agent--show-time live (plist-get run :time)))
           (if (not on)
               (plist-put run :ask nil)

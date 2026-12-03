@@ -272,6 +272,8 @@ the waits are short."
       (toko-herdr--set-status "t2g" 'blocked)
       (should (equal (plist-get run :word) "needs you"))
       (should (eql (rary-node-color (rary-node live)) (cdr (assoc "Yellow" rary-colors))))
+      ;; The question shows from its top.
+      (should (equal (plist-get (rary-node-data (rary-node live)) :live-view) "top"))
       (should (toko-test--wait (lambda () (plist-get run :ask))))
       (should (string-search "Do you want to proceed?\n\n[1] Yes\n[2] Yes, and don't ask"
                              (plist-get run :shown)))
@@ -298,6 +300,7 @@ the waits are short."
       ;; The agent works again: the item and the color go.
       (toko-herdr--set-status "t2g" 'working)
       (should-not (plist-get run :needs-you))
+      (should (equal (plist-get (rary-node-data (rary-node live)) :live-view) "tail"))
       (should-not toko-tasks--items)
       (should-not (rary-node-color (rary-node live)))
       ;; error is blocked, as in Toko.

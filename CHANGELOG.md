@@ -29,7 +29,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
-- herdr-core: the board, the toasts, the Tasks rows and `toko-runs` show the label of the session (`claude · rary / Emacs-Toko`), not the key `herdr-core:t2g` (`toko-agent-display-name`). The question of a claude permission prompt shows its command: the dashed rules around it are skipped.
+- herdr-core: the board, the toasts, the Tasks rows and `toko-runs` show the label of the session (`claude · rary / Emacs-Toko`), not the key `herdr-core:t2g` (`toko-agent-display-name`). The question of a claude permission prompt shows its command (the dashed rules around it are skipped), and the live node shows the question from its top.
 - The answer card of pi shows the answer again when the model sends the answer, uses a tool, then sends the toko-choices block alone: the card had only the choices. The answer of a send and the import of a terminal go back to the last text before the block (`toko-agent--answer-text`).
 
 ## [0.2.0] - 2026-12-02
