@@ -1122,6 +1122,7 @@ the program or the directory in the file dialog."
              :items ((:type keys
                       :rows (,@(rows '((toko-boards-panel . "Boards")
                                        (toko-library . "Library: find a card")
+                                       (toko-goto-latest . "Go to the latest card")
                                        (toko-tags . "Tag list: color, style and order")
                                        (toko-palette . "Command palette")
                                        (toko-tasks . "Tasks: running and planned sends, answers")
