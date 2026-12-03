@@ -31,6 +31,7 @@
 ;; `toko-herdr-put'        (ADDRESS FILE CALLBACK): the remote path.
 ;; `toko-herdr-start'      (NAME DIR ARGV MACHINE CALLBACK): the address.
 ;; `toko-herdr-answer'     (ADDRESS ANSWER CALLBACK): t.
+;; `toko-herdr-machine-add' (TARGET NAME CALLBACK): the machine name.
 ;;
 ;; A terminal is the plist (:address :machine :agent :name :status
 ;; :where :cwd :state :agent-p).  :machine is nil on this computer.
@@ -279,6 +280,18 @@ machine, a folder without a leading \"/\" starts at its home folder."
                      (lambda (stdout) (or (plist-get (toko-herdr--json stdout) :address)
                                           (error "No address")))
                      toko-herdr-long-timeout)))
+
+(defun toko-herdr-machine-add (target name callback)
+  "Add the machine that ssh reaches with TARGET to hc, then call CALLBACK.
+TARGET is a Host of ~/.ssh/config, \"user@10.0.0.7\" or
+\"user@host:2222\".  NAME nil is the host name of the machine.  hc
+copies itself to the machine when it has no hc.  CALLBACK gets the
+name of the machine."
+  (toko-herdr--run `("machine" "add" "--install" "--json" ,@(and name (list "--name" name)) "--" ,target)
+                   callback
+                   (lambda (stdout) (or (plist-get (toko-herdr--json stdout) :name)
+                                        (error "No name")))
+                   toko-herdr-long-timeout))
 
 ;;;; Watcher
 

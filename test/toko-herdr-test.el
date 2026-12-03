@@ -147,6 +147,19 @@ in a real session: a callback of hc must not need the board buffer."
     (let ((toko-herdr-timeout 0.3))
       (should (equal (plist-get (toko-herdr-test--sync #'toko-herdr-list) :kind) "timeout")))))
 
+(ert-deftest toko-herdr-test-machine-add ()
+  "A machine add: --install, the name, a \"--\" before the target; the error of hc."
+  (toko-herdr-test--with-fake
+    (should (equal (toko-herdr-test--sync (lambda (cb) (toko-herdr-machine-add "u@box" nil cb))) "box"))
+    (should (equal (toko-herdr-test--sync (lambda (cb) (toko-herdr-machine-add "tower" "lab" cb))) "lab"))
+    (should (equal (toko-herdr-test--log)
+                   '("machine add --install --json -- u@box"
+                     "machine add --install --json --name lab -- tower")))
+    (toko-herdr-test--file "machine-error"
+                           "{\"error\":{\"kind\":\"unreachable\",\"message\":\"cannot reach u@box\"}}")
+    (should (equal (toko-herdr-test--sync (lambda (cb) (toko-herdr-machine-add "u@box" nil cb)))
+                   '(:error "cannot reach u@box" :kind "unreachable")))))
+
 ;;;; Watcher
 
 (ert-deftest toko-herdr-test-watch-stop ()

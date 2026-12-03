@@ -527,6 +527,8 @@ More options and Fewer options show the dialog again, long or short."
     ('new-session (setf (plist-get toko-ui--send :values) (toko-ui--send-values values))
                   (toko-ui--session-panel))
     ('refresh (toko-ui--herdr-refresh))
+    ('add-machine (setf (plist-get toko-ui--send :values) (toko-ui--send-values values))
+                  (toko-ui--machine-panel))
     ('more (setf (plist-get toko-ui--send :values) (toko-ui--send-values values))
            (setq toko-ui--send-more (not (plist-get toko-ui--send :more)))
            (setf (plist-get toko-ui--send :more) toko-ui--send-more)
@@ -733,7 +735,8 @@ Signal a `user-error' when the field Send at is bad."
 Two columns.  At the left: a search field over the agent terminals of
 hc (name, place, folder, agent and machine), the list of the terminals
 \(see `toko-ui--herdr-rows'), and the buttons New session... (claude or
-pi in a new terminal, then the send) and Refresh.  At
+pi in a new terminal, then the send), Add a machine... (see
+`toko-ui--machine-panel') and Refresh.  At
 the right: When (Now, When idle, At a time...), the context and Clear
 context first.  Without hc, it says so."
   (let* ((opts (plist-get toko-ui--send :options))
@@ -778,6 +781,7 @@ context first.  Without hc, it says so."
                                ((not (string-empty-p query)) "Nothing matches.")
                                (t "No agent runs in a terminal of hc. Use New session..."))))
              (:type buttons :buttons ((:key new-session :label "New session...")
+                                      (:key add-machine :label "Add a machine...")
                                       (:key refresh :label "Refresh"))))))
        (:label "When" :column 2
         :items ((:type chips :key hc-when :value ,when
@@ -878,6 +882,72 @@ dialog.  The send waits until the new agent is idle, or until its time."
                                                 (cons 'hc-when (if (eq (alist-get 'hc-when values) 'pick)
                                                                    'pick 'idle)))
                                           values))))))))))
+
+;;; Add a machine
+
+(defun toko-ui--ssh-hosts ()
+  "Return the Host names of ~/.ssh/config, without the patterns."
+  (when (file-readable-p "~/.ssh/config")
+    (with-temp-buffer
+      (insert-file-contents "~/.ssh/config")
+      (let ((case-fold-search t) (hosts nil))
+        (while (re-search-forward "^[ \t]*Host[ \t]+\\(.+\\)" nil t)
+          (dolist (host (split-string (match-string 1)))
+            (unless (string-match-p "[*?!]" host)
+              (push host hosts))))
+        (nreverse hosts)))))
+
+(defun toko-ui--machine-spec (values &optional error)
+  "Return the panel spec of Add a machine, with its VALUES.
+ERROR non-nil is the error of the field SSH target."
+  (list :title "Add a machine" :icon (toko--icon "terminal") :width 460
+        :sections
+        `((:items ((:type field :key target :label "SSH target" :value ,(alist-get 'target values)
+                    :placeholder "tower, user@10.0.0.7, user@host:2222" :submit t
+                    :completions ,(toko-ui--ssh-hosts) :error ,error)
+                   (:type field :key name :label "Name" :value ,(alist-get 'name values)
+                    :placeholder "the host name" :submit t)
+                   (:type text :face dim
+                    :text "hc reaches the machine with ssh. The ssh key must work without a password. hc copies itself to the machine when it has no hc."))))
+        :buttons '((:key cancel-button :label "Cancel" :hint "Esc")
+                   (:key add :label "Add" :hint "RET" :primary t))))
+
+(defun toko-ui--machine-panel (&optional values error)
+  "Show the panel Add a machine in place of the Send dialog.
+VALUES are its values, ERROR the error of its field SSH target.  Add
+runs \"hc machine add\"; Cancel goes back to the Send dialog."
+  (rary-show-panel
+   (toko-ui--machine-spec values error)
+   (lambda (action values)
+     (pcase action
+       ('change (rary-panel-update (toko-ui--machine-spec values)))
+       ('add (toko-ui--machine-add values))
+       (_ (toko-ui--send-show))))))
+
+(defun toko-ui--machine-add (values)
+  "Add the machine of VALUES of the panel Add a machine to hc.
+Then list the terminals again and show the Send dialog on the tab
+herdr-core.  A failure shows the panel again with the error of hc."
+  (let ((target (string-trim (alist-get 'target values "")))
+        (name (string-trim (alist-get 'name values "")))
+        (board (current-buffer)))
+    (if (string-empty-p target)
+        (toko-ui--machine-panel values "Type the ssh target of the machine")
+      (message "Adding %s..." target)
+      (toko-herdr-machine-add
+       target (and (not (string-empty-p name)) name)
+       (lambda (result)
+         (when (buffer-live-p board)
+           (with-current-buffer board
+             ;; The dialog shows again only when no other panel came.
+             (let ((back (and toko-ui--send (not (rary-panel)))))
+               (cond ((not (toko-herdr-error-p result))
+                      (message "Machine %s added" result)
+                      (when back
+                        (toko-ui--send-show))
+                      (toko-ui--herdr-refresh))
+                     (back (toko-ui--machine-panel values (plist-get result :error)))
+                     (t (message "toko: %s was not added: %s" target (plist-get result :error))))))))))))
 
 ;;; Add an agent
 

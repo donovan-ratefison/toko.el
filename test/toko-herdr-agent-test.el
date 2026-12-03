@@ -189,6 +189,50 @@ the waits are short."
       (should (= (plist-get (rary-panel) :width) (+ (apply #'+ columns) 28 40)))
       (should-not (plist-get (rary-panel) :columns)))))
 
+(ert-deftest toko-herdr-agent-test-machine-add ()
+  "Add a machine...: an empty target, a failure of hc, then a machine added."
+  (toko-herdr-agent-test--with
+    (rary-select (list q))
+    (toko-set-setting "send-tab" "herdr")
+    (toko-send-dialog (rary-node q))
+    (rary-panel--action 'add-machine)
+    (should (equal (plist-get (rary-panel) :title) "Add a machine"))
+    (rary-panel--press 'add)
+    (should (equal (plist-get (toko-ui-test--item 'target) :error) "Type the ssh target of the machine"))
+    ;; hc fails: the panel shows again with its error and the values.
+    (toko-herdr-test--file "machine-error"
+                           "{\"error\":{\"kind\":\"unreachable\",\"message\":\"cannot reach u@box\"}}")
+    (rary-panel--set 'target "u@box")
+    (rary-panel--press 'add)
+    (should-not (rary-panel))
+    (should (toko-test--wait (lambda () (rary-panel))))
+    (should (equal (plist-get (toko-ui-test--item 'target) :error) "cannot reach u@box"))
+    (should (equal (toko-ui-test--value 'target) "u@box"))
+    ;; Cancel goes back to the Send dialog.
+    (rary-panel--press 'cancel-button)
+    (should (eq (toko-ui-test--value 'tab) 'herdr))
+    ;; hc adds the machine: the Send dialog shows again on the tab herdr-core.
+    (delete-file (expand-file-name "machine-error" toko-herdr-test--state))
+    (rary-panel--action 'add-machine)
+    (rary-panel--set 'target "u@box")
+    (rary-panel--set 'name "lab")
+    (rary-panel--press 'add)
+    (should (toko-test--wait (lambda () (rary-panel))))
+    (should (eq (toko-ui-test--value 'tab) 'herdr))
+    (should (string-search "machine add --install --json --name lab -- u@box" (toko-herdr-agent-test--log)))))
+
+(ert-deftest toko-herdr-agent-test-ssh-hosts ()
+  "The completions of the field SSH target: the Host names, not the patterns."
+  (let* ((home (make-temp-file "toko-home-" t))
+         (process-environment (cons (concat "HOME=" home) process-environment)))
+    (unwind-protect
+        (progn
+          (make-directory (expand-file-name ".ssh" home))
+          (with-temp-file (expand-file-name ".ssh/config" home)
+            (insert "Host tower lab\n  HostName 10.0.0.7\nHost *.corp !x\nhost gitlab.com\nMatch all\n"))
+          (should (equal (toko-ui--ssh-hosts) '("tower" "lab" "gitlab.com"))))
+      (delete-directory home t))))
+
 (ert-deftest toko-herdr-agent-test-send-text ()
   "The text of a send: the prompt, the reply file; /clear first; images on a machine."
   (toko-herdr-agent-test--with

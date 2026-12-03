@@ -1362,6 +1362,7 @@ the tab. The tab herdr-core has two columns. At the left, Terminal:
 - New session...: a name, a folder, the program (claude or pi) and the
   machine. toko starts the program in a new terminal (`hc run`), then
   sends the card when the new agent is idle.
+- Add a machine...: add a machine to hc (see below).
 - Refresh: list the terminals of hc again.
 
 At the right:
@@ -1459,6 +1460,21 @@ the send and after the answer.
 `MACHINE/tN`. hc reaches the machine itself: toko reads the reply file
 there (`hc file read --on MACHINE`), copies the images there, and
 attaches to the terminal as for a local one.
+
+To add a machine, use Add a machine... under the list of the tab
+herdr-core (or `hc machine add TARGET` in a shell). The panel has:
+
+- SSH target: how ssh reaches the machine, for example `tower` (a Host
+  of `~/.ssh/config`: `TAB` completes these names), `user@10.0.0.7` or
+  `user@host:2222`.
+- Name: the name of the machine in the addresses (`NAME/t7`). Empty:
+  the host name.
+
+Add runs `hc machine add --install TARGET`. hc reaches the machine
+with ssh, so the ssh key must work without a password. When the
+machine has no hc (or an old one), hc copies itself there. Then the
+list shows the machine and its terminals. When hc fails, the panel
+shows its error under the field SSH target.
 
 **A restart.** The table `herdr_sends` keeps each send after its text
 went. A send that waits for its reply comes back when the database

@@ -40,6 +40,12 @@ case $1 in
     cat "$s/events"
     [ -e "$s/events-exit" ] && exit 0
     exec sleep 60 ;;
+  machine)
+    echo "$*" >> "$s/log"
+    if [ -e "$s/machine-error" ]; then cat "$s/machine-error" >&2; exit 1; fi
+    name=$last
+    case $* in *--name\ *) name=$(echo "$*" | sed 's/.*--name \([^ ]*\).*/\1/') ;; esac
+    echo "{\"name\":\"${name#*@}\",\"target\":\"$last\"}" ;;
   *)
     echo "{\"error\":{\"kind\":\"usage\",\"message\":\"unknown command $1\"}}" >&2
     exit 2 ;;
