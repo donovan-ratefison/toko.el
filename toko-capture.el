@@ -66,10 +66,10 @@ The capture makes the board when it does not exist."
 
 ;;; Text of the card
 
-(defun toko-capture--title (line)
+(defun toko-capture--title (line &optional whole)
   "Return the title of the first LINE of a capture.
 Remove the Org or Markdown heading mark, the Org TODO keyword and the
-Org tags.  Cut the title at 80 characters."
+Org tags.  Cut the title at 80 characters, unless WHOLE is non-nil."
   (let ((title (string-trim line))
         (case-fold-search nil))
     (when (string-match "\\`\\(\\*+\\|#+\\)[ \t]+" title)
@@ -82,7 +82,7 @@ Org tags.  Cut the title at 80 characters."
           (setq title (substring title (match-end 0))))
         (when (and org (string-match "[ \t]+:\\(?:[[:alnum:]_@#%]+:\\)+\\'" title))
           (setq title (substring title 0 (match-beginning 0))))))
-    (string-trim-right (substring title 0 (min 80 (length title))))))
+    (string-trim-right (if whole title (substring title 0 (min 80 (length title)))))))
 
 (defun toko-capture--trim (text)
   "Return TEXT without its first and last empty lines.
@@ -91,11 +91,16 @@ The indentation of the first line stays."
 
 (defun toko-capture--split (text)
   "Return (TITLE . BODY) of TEXT, or nil when TEXT has no visible character.
-TITLE comes from the first non-empty line, BODY is the lines after it."
+TITLE comes from the first non-empty line, BODY is the lines after it.
+A first line longer than a title stays whole at the top of BODY: no
+text is lost."
   (when (string-match "^[ \t]*\\S-.*$" text)
-    (let ((line (match-string 0 text))
-          (rest (substring text (match-end 0))))
-      (cons (toko-capture--title line) (toko-capture--trim rest)))))
+    (let* ((line (match-string 0 text))
+           (rest (substring text (match-end 0)))
+           (title (toko-capture--title line)))
+      (cons title (toko-capture--trim (if (equal title (toko-capture--title line t))
+                                          rest
+                                        (concat line rest)))))))
 
 (defun toko-capture--format ()
   "Return the card format of the current buffer: `org' or `markdown'."

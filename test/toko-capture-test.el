@@ -86,6 +86,10 @@ Kill the buffer at the end."
   (should (equal (toko-capture--split "#+TITLE: Notes") '("#+TITLE: Notes" . "")))
   (should (equal (toko-capture--split "TODO later") '("TODO later" . "")))
   (should (= (length (car (toko-capture--split (make-string 100 ?a)))) 80))
+  ;; A long first line is cut in the title and stays whole in the body.
+  (let ((line (concat "c'est bon. " (make-string 90 ?x) " fin")))
+    (should (equal (toko-capture--split (concat line "\nmore"))
+                   (cons (substring line 0 80) (concat line "\nmore")))))
   (should-not (toko-capture--split " \n\t\n")))
 
 (ert-deftest toko-capture-test-code-region ()
