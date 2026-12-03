@@ -1595,6 +1595,20 @@ With CONFIRM non-nil (always for an interactive call), ask first."
     (toko--exec "DELETE FROM boards WHERE id = ?" (list board))
     (run-hooks 'toko-cards-changed-hook)))
 
+(defvar x-gtk-file-dialog-help-text)
+
+(defun toko-browse-path (prompt dir &optional directory-p)
+  "Return a file chosen in the file dialog of the system, or nil.
+PROMPT is the dialog title and DIR the folder where it opens.  With
+DIRECTORY-P non-nil, choose a folder.  Without a graphic display, read
+the name in the minibuffer.  Cancel returns nil."
+  (let ((use-dialog-box-override (display-graphic-p))
+        (x-gtk-file-dialog-help-text nil))
+    (ignore-error quit
+      (if directory-p
+          (read-directory-name prompt dir nil t)
+        (read-file-name prompt dir nil t)))))
+
 (defun toko-set-board-directory (dir)
   "Set the working directory DIR of the agents of the current board."
   (interactive (progn (toko--board-check)
