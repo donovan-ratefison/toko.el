@@ -365,5 +365,13 @@ the waits are short."
                               (toko-palette--rows "")))
       (should-not (cl-find-if (lambda (p) (string-prefix-p "toko-herdr" (process-name p))) (process-list))))))
 
+(ert-deftest toko-herdr-agent-test-list-name ()
+  "The lists of planned sends name a herdr-core agent by its terminal label."
+  (let ((toko-herdr-agent--list
+         '(:terminals ((:address "t2g" :agent "claude-code" :where "rary / Emacs-Toko" :agent-p t)))))
+    (should (equal (toko-queue--agent-name "herdr-core:t2g") "claude · rary / Emacs-Toko"))
+    (should (equal (toko-queue--agent-name "herdr-core:t99") "herdr-core:t99"))
+    (should (equal (toko-queue--agent-name "claude") "claude"))))
+
 (provide 'toko-herdr-agent-test)
 ;;; toko-herdr-agent-test.el ends here
