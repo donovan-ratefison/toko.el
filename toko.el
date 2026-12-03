@@ -91,6 +91,13 @@ the value of a board that has none."
   "Seconds without a board change before the changes go to the database."
   :type 'number)
 
+(defcustom toko-backup-count 7
+  "Number of daily backups of the database to keep.
+The first open of the database in a day copies it to
+backups/toko-YYYY-MM-DD.db of `toko-directory', and deletes the older
+backups.  0 makes no daily backup."
+  :type 'natnum)
+
 (defconst toko--history-limit 50 "Number of old bodies that a card keeps.")
 (defconst toko--new-title "New card" "Title of a new card.")
 
@@ -240,6 +247,10 @@ Add a new step at the end; never change an old one.")
       (make-directory toko-directory t)
       (let ((db (or (sqlite-open file) (error "Cannot open %s" file))))
         (sqlite-pragma db "foreign_keys = ON")
+        ;; Before the migration: the backup has the old schema.  A
+        ;; database of 20 MB takes about 0.3 s.
+        (when (> toko-backup-count 0)
+          (toko--backup db))
         (toko--migrate db)
         (setq toko--db db
               toko--db-file file)
@@ -261,6 +272,38 @@ Add a new step at the end; never change an old one.")
         (toko-scheduled-restore)
         (toko-remind-restore)))
     toko--db))
+
+(defun toko--backup (db &optional again)
+  "Copy DB to backups/toko-YYYY-MM-DD.db of `toko-directory' and return the file.
+Do nothing when the backup of today exists, unless AGAIN.  Keep the
+`toko-backup-count' newest backups, at least one.  A failure only
+shows a message and returns nil."
+  (let* ((dir (expand-file-name "backups" toko-directory))
+         (file (expand-file-name (format-time-string "toko-%F.db") dir))
+         (part (concat file ".part")))
+    (when (or again (not (file-exists-p file)))
+      (condition-case err
+          (progn
+            (make-directory dir t)
+            ;; A copy that stops leaves no file of today.
+            (sqlite-execute db "VACUUM INTO ?" (list part))
+            (rename-file part file t)
+            (dolist (old (nthcdr (max 1 toko-backup-count)
+                                 (nreverse (directory-files dir t "\\`toko-[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]\\.db\\'"))))
+              (delete-file old))
+            file)
+        (error (ignore-errors (delete-file part))
+               (message "toko: backup failed: %s" (error-message-string err))
+               nil)))))
+
+(defun toko-backup-now ()
+  "Copy the database to backups/ of `toko-directory' now and say where.
+The copy replaces the backup of today."
+  (interactive)
+  (dolist (buf (toko--boards))
+    (with-current-buffer buf (toko-flush)))
+  (when-let* ((file (toko--backup (toko-db) t)))
+    (message "Backup in %s" (abbreviate-file-name file))))
 
 (defun toko-close ()
   "Close the database."

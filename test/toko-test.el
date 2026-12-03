@@ -152,6 +152,55 @@ Kill the board buffers and delete the directory at the end."
     (should (= (caar (toko--select "SELECT count(*) FROM cards")) 1))
     (should (equal (plist-get (car (toko-search "it")) :title) "It's a \"quoted\" title"))))
 
+;;; Backups
+
+(ert-deftest toko-test-backup ()
+  "The first open of a day makes a backup; old backups go; 0 makes none."
+  (toko-test--with-db
+    (let* ((dir (expand-file-name "backups" toko-directory))
+           (today (expand-file-name (format-time-string "toko-%F.db") dir))
+           (read (lambda (file) (with-temp-buffer (insert-file-contents file) (buffer-string)))))
+      (toko-card-create :title "Kept")
+      (should (file-exists-p today))
+      ;; A second open of the same day makes no new copy.
+      (toko-close)
+      (with-temp-file today (insert "old"))
+      (toko-db)
+      (should (equal (funcall read today) "old"))
+      ;; Back up now replaces the backup of today.
+      (toko-backup-now)
+      (let ((db (sqlite-open today)))
+        (should (equal (caar (sqlite-select db "SELECT title FROM cards")) "Kept"))
+        (sqlite-close db))
+      ;; The new backup keeps the newest files of the count; other files stay.
+      (toko-close)
+      (delete-file today)
+      (dotimes (i 9)
+        (with-temp-file (expand-file-name (format "toko-2020-01-%02d.db" (1+ i)) dir)))
+      (with-temp-file (expand-file-name "notes.db" dir))
+      (let ((toko-backup-count 3))
+        (toko-db))
+      (should (equal (directory-files dir nil "\\.db\\'")
+                     (list "notes.db" "toko-2020-01-08.db" "toko-2020-01-09.db"
+                           (file-name-nondirectory today))))
+      ;; 0 makes no backup.
+      (toko-close)
+      (delete-directory dir t)
+      (let ((toko-backup-count 0))
+        (toko-db))
+      (should-not (file-exists-p dir))
+      ;; A failure gives a message, and the database opens.
+      (toko-close)
+      (with-temp-file dir)
+      (let (messages)
+        (cl-letf (((symbol-function 'message)
+                   (lambda (format &rest args) (push (apply #'format-message format args) messages))))
+          (should (toko-db)))
+        (should (cl-find "toko: backup failed: " messages :test #'string-prefix-p)))
+      (should (equal (caar (toko--select "SELECT title FROM cards")) "Kept"))
+      (should (equal (directory-files toko-directory nil "\\`[^.]")
+                     '("backups" "toko.db"))))))
+
 ;;; Boards
 
 (ert-deftest toko-test-new-node-makes-card ()

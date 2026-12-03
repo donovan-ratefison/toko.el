@@ -53,6 +53,7 @@
     (toko-capture-file "New card from a file...")
     (toko-import "Import board (toko.el or Toko app)...")
     (toko-export-board "Export this board...")
+    (toko-backup-now "Back up the database now")
     (toko-set-board-directory "Agent directory of this board...")
     (toko-help "Help")
     (toko-agent-guide "Open the agent guide"))

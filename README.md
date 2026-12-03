@@ -2564,6 +2564,17 @@ A second import of the same file makes no duplicates:
 - `toko-directory` (default `~/.local/share/toko.el/`, or
   `$XDG_DATA_HOME/toko.el/`) has the database `toko.db` and the
   directory `assets/` for the images that you insert or paste in cards.
+- Backups: the first open of the database in a day copies it to
+  `backups/toko-YYYY-MM-DD.db` of `toko-directory` (SQLite
+  `VACUUM INTO`). Toko keeps the `toko-backup-count` newest backups
+  (7 by default) and deletes the older `toko-YYYY-MM-DD.db` files of
+  that folder. 0 makes no daily backup. `M-x toko-backup-now` (also in
+  the command palette) makes a backup now: it replaces the backup of
+  today and says where it is. A failed backup shows the message
+  `toko: backup failed: REASON`, and toko opens the database. A copy
+  of a database of 20 MB takes about 0.3 s.
+- To restore a backup, close Emacs, then copy the backup file to
+  `toko.db` of `toko-directory`.
 - The database has the tables `cards` (with an FTS5 index that triggers
   keep in sync), `history` (the last 50 old texts of each card),
   `boards`, `placements` (a card or a group on a board, with its box)
