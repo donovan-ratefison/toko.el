@@ -149,6 +149,23 @@ in a real session: a callback of hc must not need the board buffer."
 
 ;;;; Watcher
 
+(ert-deftest toko-herdr-test-watch-stop ()
+  "A stop does not lose a watcher that a sentinel starts during the stop."
+  (toko-herdr-test--with-fake
+    (toko-herdr-test--file "events" "")
+    (toko-herdr-watch-start)
+    ;; A process that ended: `delete-process' runs its sentinel, which
+    ;; starts the watcher again.
+    (let ((done (make-process :name "toko-test-done" :command '("true") :noquery t
+                              :sentinel (lambda (&rest _) (toko-herdr-watch-start))))
+          (end (+ (float-time) 5)))
+      (while (and (process-live-p done) (< (float-time) end)))
+      (toko-herdr-watch-stop)
+      (should (process-live-p toko-herdr--watch))
+      (toko-herdr-watch-stop)
+      (should-not (cl-find-if (lambda (p) (string-prefix-p "toko-herdr-events" (process-name p)))
+                              (process-list))))))
+
 (ert-deftest toko-herdr-test-watch ()
   "The watcher: the snapshot, then the status changes only; a restart after a stop."
   (toko-herdr-test--with-fake

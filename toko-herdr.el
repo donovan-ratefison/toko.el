@@ -366,9 +366,11 @@ The hook gets the status of each terminal first, then each change."
   (when toko-herdr--watch-timer
     (cancel-timer toko-herdr--watch-timer)
     (setq toko-herdr--watch-timer nil))
-  (when toko-herdr--watch
-    (delete-process toko-herdr--watch)
-    (setq toko-herdr--watch nil))
+  ;; Forget the process first: `delete-process' runs the sentinels of
+  ;; the other processes, and one of them can start a new watcher.
+  (when-let* ((process toko-herdr--watch))
+    (setq toko-herdr--watch nil)
+    (delete-process process))
   (clrhash toko-herdr--statuses))
 
 ;;;; The question of a blocked agent
