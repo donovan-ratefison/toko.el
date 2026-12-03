@@ -208,7 +208,11 @@ A link to rary.el (for example in a build directory) leads to its target."
         at REAL NOT NULL)")
     ;; 14: the status of an answer, `needs-input' or `failed'; NULL is
     ;; `done' (toko-agent.el).
-    ("ALTER TABLE threads ADD COLUMN status TEXT"))
+    ("ALTER TABLE threads ADD COLUMN status TEXT")
+    ;; 15: the order of the queued sends, which the user can change
+    ;; (toko-agent.el).
+    ("ALTER TABLE queued ADD COLUMN place INTEGER"
+     "UPDATE queued SET place = id"))
   "Schema steps.  Step N brings the database to `user_version' N.
 Add a new step at the end; never change an old one.")
 
@@ -1206,10 +1210,11 @@ Then show the changed cards on the other boards."
 The library uses it to show the new state.")
 
 (defun toko--show-card (card &optional except)
-  "Show the database state of CARD on all boards, except the buffer EXCEPT."
+  "Show the database state of CARD on all boards, except the buffer EXCEPT.
+A board in its kill has no canvas (`rary--free'): it is skipped too."
   (when-let* ((row (toko-card card)))
     (dolist (buf (toko--boards))
-      (unless (eq buf except)
+      (unless (or (eq buf except) (not (buffer-local-value 'rary--board buf)))
         (with-current-buffer buf
           (when-let* ((node (toko--card-node card)))
             (let ((rary-inhibit-change-hooks t)

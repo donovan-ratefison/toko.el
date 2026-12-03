@@ -13,6 +13,7 @@
 (require 'ert)
 (require 'toko-queue-test (expand-file-name "toko-queue-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-send-test (expand-file-name "toko-send-test" (file-name-directory (macroexp-file-name))))
+(require 'toko-ui-test (expand-file-name "toko-ui-test" (file-name-directory (macroexp-file-name))))
 
 (defun toko-tasks-test--button ()
   "Return the tasks button of the toolbar of this board, or nil."
@@ -183,6 +184,251 @@
       (should toko-tasks--items)
       (toko-delete-cards (list answer))
       (should-not toko-tasks--items))))
+
+;;; Planned sends
+
+(defmacro toko-tasks-test--with-queue (&rest body)
+  "Run BODY as `toko-queue-test--with-agent', with a running send of `q'.
+The fake agent waits 30 seconds: the queue does not move by itself.
+`q2' and `q3' are the nodes of two more cards, `c2' and `c3' their
+cards, and `l1' the live node of the running send."
+  (declare (indent 0) (debug t))
+  `(toko-queue-test--with-agent
+     (let* ((process-environment (cons "FAKE_AGENT_DELAY=30" process-environment))
+            (rary-animate nil)
+            (q2 (toko-queue-test--card "Second card"))
+            (q3 (toko-queue-test--card "Third card"))
+            (c2 (toko--node-card (rary-node q2)))
+            (c3 (toko--node-card (rary-node q3)))
+            (l1 (toko-send-to-agent (rary-node q) "fake")))
+       (ignore c2 c3 l1)
+       ,@body)))
+
+(defun toko-tasks-test--planned ()
+  "Return the rows of the section Planned of the Tasks panel: (TITLE BADGE)."
+  (let ((section (cl-find "Planned" (plist-get (toko-tasks--spec) :sections)
+                          :key (lambda (s) (plist-get s :label)) :test #'equal)))
+    (mapcar (lambda (r) (list (plist-get r :title) (plist-get r :badge)))
+            (plist-get (car (plist-get section :items)) :rows))))
+
+(defun toko-tasks-test--queue ()
+  "Return the queued sends: (CARD PLACE MODEL), in the order of `toko-agent-runs'."
+  (cl-loop for p in (toko-queue-planned)
+           when (plist-get p :queued)
+           collect (list (plist-get p :card) (plist-get p :queued) (plist-get p :model))))
+
+(defun toko-tasks-test--key (key)
+  "Press the one-character KEY of the panel that shows."
+  (let ((last-command-event key))
+    (rary-panel-hint-key)))
+
+(defun toko-tasks-test--open (node)
+  "Select NODE and show the Tasks panel."
+  (rary-select (list node))
+  (toko-tasks)
+  (should (equal (plist-get (rary-panel) :title) "Tasks")))
+
+(ert-deftest toko-tasks-test-planned-rows ()
+  "The section Planned: the queued sends of each queue, then the scheduled sends."
+  (toko-tasks-test--with-queue
+    (toko-send-to-agent (rary-node q2) "fake")
+    (toko-send-to-agent (rary-node q3) "fake")
+    (let ((soon (+ (float-time) 60))
+          (days (+ (float-time) (* 3 86400)))
+          (far (+ (float-time) (* 10 86400))))
+      (toko-send-later (rary-node q) "fake" far)
+      (toko-send-later (rary-node q2) "fake" soon)
+      (toko-send-later (rary-node q3) "fake" days)
+      (let ((rows (toko-tasks-test--planned))
+            (system-time-locale "C"))
+        (should (equal (mapcar #'car rows)
+                       '("Second card" "Third card" "Second card" "Third card" "Refactor the parser")))
+        (should (equal (mapcar #'cadr rows)
+                       (list "when idle #1" "when idle #2"
+                             (format-time-string "at %-H:%M" soon)
+                             (format-time-string "at %a %-H:%M" days)
+                             (format-time-string "at %-e %b %-H:%M" far)))))
+      (let* ((spec (toko-tasks--spec))
+             (row (car (plist-get (car (plist-get (nth 1 (plist-get spec :sections)) :items)) :rows))))
+        (should (equal (mapcar (lambda (s) (plist-get s :label)) (plist-get spec :sections))
+                       '("Running" "Planned")))
+        (should (equal (plist-get row :detail)
+                       (concat "fake · " (abbreviate-file-name (toko-board-directory)))))))))
+
+(ert-deftest toko-tasks-test-label ()
+  "The card of a queued send shows \"when idle #N\"; the label follows the queue."
+  (toko-tasks-test--with-queue
+    (let ((l2 (toko-send-to-agent (rary-node q2) "fake")))
+      (toko-send-to-agent (rary-node q3) "fake")
+      (should (equal (gethash c2 toko--card-labels) '("when idle #1")))
+      (should (equal (gethash c3 toko--card-labels) '("when idle #2")))
+      (should (string-match-p "<i>when idle #2</i>" (toko--format (rary-node q3))))
+      (toko-agent-stop l2)
+      (should-not (gethash c2 toko--card-labels))
+      (should (equal (gethash c3 toko--card-labels) '("when idle #1")))
+      ;; A queued and a scheduled send of one card.
+      (let ((at (+ (float-time) 3600)))
+        (toko-send-later (rary-node q3) "fake" at)
+        (should (equal (gethash c3 toko--card-labels) (list "when idle #1" (toko-queue--label at))))))))
+
+(ert-deftest toko-tasks-test-order ()
+  "M-<up> and M-<down> move a queued send; the order survives a restart."
+  (toko-tasks-test--with-queue
+    (let ((board toko--board)
+          (l3 (progn (toko-send-to-agent (rary-node q2) "fake")
+                     (toko-send-to-agent (rary-node q3) "fake"))))
+      ;; The selected card has a planned send: its row is selected.
+      (toko-tasks-test--open q3)
+      (should (equal (alist-get 'planned (rary-panel-values)) (cl-list* 'queued buf l3)))
+      (should (equal (toko-ui-test--button 'open) "Edit"))
+      (funcall (lookup-key (alist-get 'rary-panel--mode minor-mode-overriding-map-alist) (kbd "M-<up>")))
+      (should (equal (toko-tasks-test--queue) `((,c3 1 nil) (,c2 2 nil))))
+      (should (string-prefix-p "[queued 1] fake" (toko-queue-test--title l3)))
+      (should (equal (gethash c3 toko--card-labels) '("when idle #1")))
+      ;; The panel follows, and the row stays selected.
+      (should (equal (mapcar #'car (toko-tasks-test--planned)) '("Third card" "Second card")))
+      (should (equal (alist-get 'planned (rary-panel-values)) (cl-list* 'queued buf l3)))
+      (should (equal (mapcar #'car (toko--select "SELECT card FROM queued ORDER BY place"))
+                     (list c3 c2)))
+      (toko-tasks-down)
+      (should (equal (toko-tasks-test--queue) `((,c2 1 nil) (,c3 2 nil))))
+      (toko-tasks-up)
+      (should (equal (toko-tasks-test--queue) `((,c3 1 nil) (,c2 2 nil))))
+      ;; A restart: the first send of the saved order starts.
+      (rary-panel-cancel)
+      (toko-queue-test--restart buf)
+      (with-current-buffer (toko--board-buffer board)
+        (should (equal (mapcar (lambda (r) (list (plist-get r :card) (plist-get r :queued))) (toko-agent-runs))
+                       `((,c3 nil) (,c2 1))))))))
+
+(ert-deftest toko-tasks-test-send-now ()
+  "Send now: a queued send goes to the head; with its agent idle it starts."
+  (toko-tasks-test--with-queue
+    (toko-send-to-agent (rary-node q2) "fake")
+    (toko-send-to-agent (rary-node q3) "fake")
+    (toko-tasks-test--open q3)
+    (toko-tasks-test--key ?N)
+    (should (equal (toko-tasks-test--queue) `((,c3 1 nil) (,c2 2 nil))))
+    (rary-panel-cancel)
+    ;; The agent does not run: Send now (N in `toko-runs') starts the send.
+    (toko-agent--forget l1)
+    (with-current-buffer (save-window-excursion (toko-runs) (get-buffer "*toko runs*"))
+      (toko-queue-test--goto 1)
+      (should (equal (aref (tabulated-list-get-entry) 1) "Second card"))
+      (toko-runs-send-now))
+    (should (toko-queue-test--running q2))
+    (should (equal (toko-tasks-test--queue) `((,c3 1 nil))))))
+
+(ert-deftest toko-tasks-test-send-now-scheduled ()
+  "Send now of a scheduled send: it goes through the queue of its agent."
+  (toko-tasks-test--with-queue
+    (toko-send-later (rary-node q2) "fake" (+ (float-time) 3600))
+    (toko-send-later (rary-node q3) "fake" (+ (float-time) 7200))
+    (toko-tasks-test--open q2)
+    (should (equal (car (alist-get 'planned (rary-panel-values))) 'scheduled))
+    (toko-tasks-test--key ?N)
+    ;; The agent runs: the send waits in its queue.
+    (should (equal (toko-tasks-test--queue) `((,c2 1 nil))))
+    (should (equal (mapcar #'car (toko--select "SELECT card FROM scheduled")) (list c3)))
+    (should (equal (gethash c2 toko--card-labels) '("when idle #1")))
+    (should (equal (mapcar #'car (toko-tasks-test--planned)) '("Second card" "Third card")))
+    (rary-panel-cancel)
+    ;; N in `toko-scheduled'.
+    (with-current-buffer (save-window-excursion (toko-scheduled) (get-buffer "*toko scheduled*"))
+      (toko-queue-test--goto 0)
+      (toko-scheduled-send-now)
+      (should-not tabulated-list-entries))
+    (should (equal (toko-tasks-test--queue) `((,c2 1 nil) (,c3 2 nil))))))
+
+(ert-deftest toko-tasks-test-cancel ()
+  "Cancel (k) removes a queued or a scheduled send, its node and its label."
+  (toko-tasks-test--with-queue
+    (let ((l2 (toko-send-to-agent (rary-node q2) "fake")))
+      (toko-send-later (rary-node q3) "fake" (+ (float-time) 3600))
+      (toko-tasks-test--open q2)
+      (toko-tasks-test--key ?k)
+      (should-not (rary-node l2))
+      (should-not (toko-tasks-test--queue))
+      (should-not (gethash c2 toko--card-labels))
+      (should-not (toko--select "SELECT 1 FROM queued"))
+      ;; No row is selected: the buttons do nothing.
+      (should (plist-get (car (plist-get (cadr (plist-get (nth 1 (plist-get (rary-panel) :sections)) :items))
+                                         :buttons))
+                         :disabled))
+      (rary-panel--set 'planned (cons 'scheduled (caar (toko--select "SELECT id FROM scheduled"))))
+      (toko-tasks-test--key ?k)
+      (should-not (toko--select "SELECT 1 FROM scheduled"))
+      (should-not (gethash c3 toko--card-labels))
+      ;; The section Planned goes.
+      (should (equal (mapcar (lambda (s) (plist-get s :label)) (plist-get (rary-panel) :sections))
+                     '("Running"))))))
+
+(ert-deftest toko-tasks-test-edit ()
+  "Edit (RET) shows the Send dialog with the planned choices; Send replaces the send."
+  (toko-tasks-test--with-queue
+    (let ((toko-ui--send-more nil))
+      (toko-send-to-agent (rary-node q2) "fake")
+      (toko-agent-send (rary-node q3) "fake" :model "opus" :clear t :extra '("--effort" "high"))
+      ;; Cancel in the dialog keeps the send.
+      (toko-tasks-test--open q3)
+      (rary-panel-accept)
+      (should (equal (plist-get (rary-panel) :title) "Send \"Third card\""))
+      (should (equal (toko-ui-test--value 'model) "opus"))
+      (should (eq (toko-ui-test--value 'clear) t))
+      (should (equal (toko-ui-test--value 'flag:High\ effort) t))
+      (should (eq (toko-ui-test--value 'when) 'now))
+      (rary-panel-cancel)
+      (should (equal (toko-tasks-test--queue) `((,c2 1 nil) (,c3 2 "opus"))))
+      ;; Send: the new send takes the place of the old one.
+      (toko-tasks-test--open q2)
+      (rary-panel-accept)
+      (rary-panel--set 'model "sonnet")
+      (rary-panel-accept)
+      (should (equal (toko-tasks-test--queue) `((,c2 1 "sonnet") (,c3 2 "opus"))))
+      (should (= (length toko-agent--queue) 2))
+      ;; A send at a time in place of a queued send.
+      (toko-tasks-test--open q3)
+      (rary-panel-accept)
+      (rary-panel--set 'when 'hour)
+      (rary-panel-accept)
+      (should (equal (toko-tasks-test--queue) `((,c2 1 "sonnet"))))
+      (should (equal (toko--select "SELECT card, model, clear, extra FROM scheduled")
+                     `((,c3 "opus" 1 "[\"--effort\",\"high\"]"))))
+      ;; The dialog of a scheduled send has its time; Send now replaces it.
+      (toko-tasks-test--open q3)
+      (rary-panel-accept)
+      (should (eq (toko-ui-test--value 'when) 'pick))
+      (should (equal (toko-ui-test--value 'at)
+                     (format-time-string "%F %H:%M" (caar (toko--select "SELECT at FROM scheduled")))))
+      (rary-panel--set 'when 'now)
+      (rary-panel-accept)
+      (should-not (toko--select "SELECT 1 FROM scheduled"))
+      (should (equal (toko-tasks-test--queue) `((,c2 1 "sonnet") (,c3 2 "opus")))))))
+
+(ert-deftest toko-tasks-test-edit-text ()
+  "Edit text (e) opens the card in its editor; the send reads the text at its start."
+  (toko-queue-test--with-agent
+    (toko-test--with-prompts
+      (let* ((q2 (toko-queue-test--card "Second card"))
+             (q3 (toko-queue-test--card "Third card"))
+             (c2 (toko--node-card (rary-node q2)))
+             (c3 (toko--node-card (rary-node q3)))
+             (rary-animate nil)
+             (edited nil))
+        (toko-send-to-agent (rary-node q) "fake")
+        (toko-send-to-agent (rary-node q2) "fake")
+        (toko-send-later (rary-node q3) "fake" (+ (float-time) 2))
+        (toko-tasks-test--open q2)
+        (cl-letf (((symbol-function 'rary-text-edit) (lambda (id) (push id edited))))
+          (toko-tasks-test--key ?e))
+        (should (equal edited (list q2)))
+        (should-not (rary-panel))
+        (toko-card-update c2 :body "New text of the second card.")
+        (toko-card-update c3 :body "New text of the third card.")
+        (should (toko-test--wait (lambda () (and (toko-queue-test--answers q2) (toko-queue-test--answers q3)))
+                                 30))
+        (should (cl-find-if (lambda (p) (string-match-p "New text of the second card" p)) prompts))
+        (should (cl-find-if (lambda (p) (string-match-p "New text of the third card" p)) prompts))))))
 
 (provide 'toko-tasks-test)
 ;;; toko-tasks-test.el ends here

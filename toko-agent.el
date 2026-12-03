@@ -1727,8 +1727,8 @@ keeps it.  Return the ID of the live node."
   (let* ((card (toko--node-card (rary-node question)))
          (view (toko-agent--view-buffer agent model))
          (live (toko-agent--live-node question view agent x y)))
-    (toko--exec "INSERT INTO queued (card, board, agent, model, context, clear, extra, cards, created)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    (toko--exec "INSERT INTO queued (card, board, agent, model, context, clear, extra, cards, created, place)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM queued))"
                 (list card toko--board agent model (symbol-name (or context 'card)) (if clear 1 0)
                       (toko-agent--json extra) (toko-agent--json cards) (float-time)))
     (puthash live (list :agent agent :question question :card card
@@ -1740,6 +1740,33 @@ keeps it.  Return the ID of the live node."
     (setq toko-agent--queue (append toko-agent--queue (list (cons (current-buffer) live))))
     (toko-agent--queue-changed)
     live))
+
+(defun toko-agent--queue-save ()
+  "Save the order of `toko-agent--queue' in the column place of the table queued."
+  (cl-loop for (board . live) in toko-agent--queue
+           for i from 1
+           for row = (plist-get (toko-agent--queued-run board live) :row)
+           when row do (toko--exec "UPDATE queued SET place = ? WHERE id = ?" (list i row))))
+
+(defun toko-agent-queue-move (board live n)
+  "Move the queued send LIVE of BOARD to the place N in the queue of its agent.
+N 1 is the head: the send starts next, or at once when its agent does
+not run.  An N after the end is the end.  The table queued keeps the
+new order, and the live nodes show their new places."
+  (let* ((agent (plist-get (or (toko-agent--queued-run board live)
+                               (user-error "This send does not wait in the queue"))
+                           :agent))
+         (entry (cl-find-if (lambda (e) (and (eq (car e) board) (equal (cdr e) live))) toko-agent--queue))
+         (rest (remq entry toko-agent--queue))
+         (next (nth (1- (max n 1))
+                    (cl-remove-if-not (lambda (e) (equal (plist-get (toko-agent--queued-run (car e) (cdr e))
+                                                                    :agent)
+                                                         agent))
+                                      rest)))
+         (i (if next (cl-position next rest) (length rest))))
+    (setq toko-agent--queue (append (take i rest) (list entry) (nthcdr i rest)))
+    (toko-agent--queue-save)
+    (toko-agent--queue-changed)))
 
 (defun toko-agent--show-place (live n)
   "Show the place N in the queue of the queued live node LIVE."

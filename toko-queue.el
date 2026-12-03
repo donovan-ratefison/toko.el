@@ -23,10 +23,12 @@
 ;;   came while no frame with the focus showed their board, and the due
 ;;   reminders of toko-remind.el.  A selection of the card, or
 ;;   `toko-tasks-open', removes an item.
-;; - `toko-tasks' (i on a board): a panel with the running and queued
-;;   sends and the inbox.  The first toolbar button of each board shows
-;;   while a send runs or waits, or while the inbox has items.
-;;   `toko-tasks-next' (J) opens the oldest item.
+;; - `toko-tasks' (i on a board): a panel with the running sends, the
+;;   planned sends (`toko-queue-planned': queued and scheduled) and the
+;;   inbox.  A planned send can change there: edit its choices, send it
+;;   now, move it in its queue or cancel it.  The first toolbar button of
+;;   each board shows while a send runs or waits, or while the inbox has
+;;   items.  `toko-tasks-next' (J) opens the oldest item.
 ;; - `toko-agent-mode-line-mode': the number of running and queued
 ;;   sends and of items in the mode line, with a spinner while a send
 ;;   runs.  `toko-runs' lists the sends, then the items.
@@ -43,7 +45,7 @@
 (require 'toko-capture)
 
 (declare-function toko-stack-send-from "toko-stack" (cards fn))
-(declare-function toko-send-dialog "toko-ui" (node &optional later))
+(declare-function toko-send-dialog "toko-ui" (node &optional later planned))
 (declare-function notifications-notify "notifications" (&rest params))
 (declare-function toko-remind--due "toko-remind" (file card &optional quiet))
 
@@ -66,10 +68,14 @@ also shows the date."
                       at))
 
 (defun toko-queue--labels (card)
-  "Return the labels of CARD: its scheduled sends, then its reminder.
-A reminder shows \"remind 18:00\", and \"reminder due\" after its time
-\(toko-remind.el)."
-  (append (mapcar (lambda (row) (toko-queue--label (car row)))
+  "Return the labels of CARD: its queued and scheduled sends, then its reminder.
+A queued send shows \"when idle #2\" (its place in the queue of its
+agent).  A reminder shows \"remind 18:00\", and \"reminder due\" after
+its time \(toko-remind.el)."
+  (append (cl-loop for r in (toko-agent-runs)
+                   when (and (plist-get r :queued) (equal (plist-get r :card) card))
+                   collect (format "when idle #%d" (plist-get r :queued)))
+          (mapcar (lambda (row) (toko-queue--label (car row)))
                   (toko--select "SELECT at FROM scheduled WHERE card = ? ORDER BY at" (list card)))
           (mapcar (lambda (row) (if (<= (car row) (float-time)) "reminder due"
                                   (toko-queue--label (car row) "remind")))
@@ -215,19 +221,24 @@ a message says it."
 
 (defun toko-queue--due (file id)
   "Start the scheduled send ID of the database FILE, and the earlier ones.
-Timers with the same time do not run in their order.  A send leaves the
-table scheduled after its start, or after it fails to start."
+Timers with the same time do not run in their order."
   (remhash (cons file id) toko-queue--timers)
   (when (equal file (toko-queue--file))
-    (pcase-dolist (`(,row ,card ,board ,agent ,model ,context ,clear ,extra ,cards)
-                   (toko--select "SELECT id, card, board, agent, model, context, clear, extra, cards
-                                    FROM scheduled
-                                   WHERE at <= (SELECT at FROM scheduled WHERE id = ?)
-                                   ORDER BY at, id" (list id)))
+    (pcase-dolist (`(,row) (toko--select "SELECT id FROM scheduled
+                                          WHERE at <= (SELECT at FROM scheduled WHERE id = ?)
+                                          ORDER BY at, id" (list id)))
+      (toko-queue-send-now row))))
+
+(defun toko-queue-send-now (id)
+  "Start the scheduled send ID now, through the queue of its agent.
+The send leaves the table scheduled after its start, or after it fails
+to start."
+  (pcase-let ((`(,card ,board ,agent ,model ,context ,clear ,extra ,cards)
+               (car (toko--select "SELECT card, board, agent, model, context, clear, extra, cards
+                                     FROM scheduled WHERE id = ?" (list id)))))
+    (when card
       (toko-queue--start card board agent model context clear extra cards)
-      (toko--exec "DELETE FROM scheduled WHERE id = ?" (list row))
-      (toko-queue--show-labels card)
-      (toko-queue--scheduled-changed))))
+      (toko-queue-cancel id))))
 
 (defun toko-queue-resume (file &optional held)
   "Bring back the queued sends of the table queued of the database FILE.
@@ -247,7 +258,7 @@ with a message.  The database calls this function when it opens."
           (waiting (toko-queue--waiting)))
       (pcase-dolist (`(,id ,card ,board ,agent ,model ,context ,clear ,extra ,cards)
                      (toko--select "SELECT id, card, board, agent, model, context, clear, extra, cards
-                                      FROM queued ORDER BY id"))
+                                      FROM queued ORDER BY place, id"))
         (unless (memql id waiting)
           (when (toko-queue--start card board agent model context clear extra cards)
             (cl-incf n))
@@ -271,14 +282,16 @@ with a message.  The database calls this function when it opens."
 ;;; The list of the scheduled sends
 
 (defun toko-queue--scheduled-changed ()
-  "Show the new state in the buffer of `toko-scheduled'."
+  "Show the new state in the buffer of `toko-scheduled' and in the Tasks panels."
   (when-let* ((buf (get-buffer "*toko scheduled*")))
     (with-current-buffer buf
-      (toko-scheduled-refresh))))
+      (toko-scheduled-refresh)))
+  (toko-tasks--changed))
 
 (defvar-keymap toko-scheduled-mode-map
   :parent tabulated-list-mode-map
   "RET" #'toko-scheduled-show
+  "N" #'toko-scheduled-send-now
   "k" #'toko-scheduled-cancel
   "g" #'toko-scheduled-refresh)
 
@@ -291,6 +304,8 @@ with a message.  The database calls this function when it opens."
         tabulated-list-use-header-line nil
         header-line-format
         (concat " " (toko-capture--button "Show" #'toko-scheduled-show "Show the card on its board (RET)")
+                " " (toko-capture--button "Send now" #'toko-scheduled-send-now
+                                          "Start the send at point now, through the queue of its agent (N)")
                 " " (toko-capture--button "Cancel" #'toko-scheduled-cancel "Cancel the send at point (k)")
                 " " (toko-capture--button "Refresh" #'toko-scheduled-refresh "Read the list again (g)")
                 " " (toko-capture--button "Quit" #'quit-window "Quit the window (q)")))
@@ -329,6 +344,11 @@ with a message.  The database calls this function when it opens."
                                                   (list (toko-scheduled--id))))))
     (with-current-buffer (toko-open-board board)
       (toko-place-card card))))
+
+(defun toko-scheduled-send-now ()
+  "Start the scheduled send at point now (`toko-queue-send-now')."
+  (interactive)
+  (toko-queue-send-now (toko-scheduled--id)))
 
 (defun toko-scheduled-cancel ()
   "Cancel the scheduled send at point, after a confirmation."
@@ -503,6 +523,24 @@ sends run or wait come from `toko-tasks--look'."
                                     'toko-tasks))
               (toko-tasks--look runs toko-tasks--items)))))
 
+;; ponytail: the label hook and the Tasks panel read all runs at each
+;; change of the queue; a cache when the queues get long.
+(defvar toko-queue--queued-cards nil
+  "The cards that show the label of a queued send.")
+
+(defun toko-queue--queued-labels ()
+  "Show the label \"when idle #N\" on the cards of the queued sends.
+A card that left the queue loses it.  This is in
+`toko-agent-runs-changed-hook'."
+  (let ((cards (delete-dups (cl-loop for r in (toko-agent-runs)
+                                     when (plist-get r :queued) collect (plist-get r :card)))))
+    (dolist (card (delete-dups (append cards toko-queue--queued-cards)))
+      (unless (equal (toko-queue--labels card) (gethash card toko--card-labels))
+        (toko-queue--show-labels card)))
+    (setq toko-queue--queued-cards cards)))
+
+(add-hook 'toko-agent-runs-changed-hook #'toko-queue--queued-labels)
+
 (defun toko-tasks--changed ()
   "Show the new state of the sends and of the inbox.
 Update the toolbars of the boards, the mode line, the list of
@@ -516,70 +554,287 @@ Update the toolbars of the boards, the mode line, the list of
           (cond ((and button has) (apply #'rary-update-toolbar-button 'toko-tasks (cddr button)))
                 ((or button has) (toko--set-toolbar))))
         (when (equal (plist-get (rary-panel) :title) "Tasks")
-          (rary-panel-update (toko-tasks--spec))))))
+          (let ((planned (lambda (spec) (cl-find "Planned" (plist-get spec :sections)
+                                                 :key (lambda (s) (plist-get s :label)) :test #'equal)))
+                (spec (toko-tasks--spec)))
+            ;; The keys of the buttons of a new section Planned need a new panel.
+            (if (and (not (funcall planned (rary-panel))) (funcall planned spec))
+                (toko-tasks--show)
+              (rary-panel-update spec)))))))
   (toko-queue--update-mode-line)
   (toko-queue--runs-changed))
 
 (add-hook 'toko-agent-runs-changed-hook #'toko-tasks--changed)
 
+;;; Planned sends
+
+(defun toko-queue-planned ()
+  "Return the planned sends: the queued sends, then the scheduled sends.
+Each one is a plist with :key (the value of its row in the Tasks panel),
+:board (the board ID), :agent, :card, :cards, :model, :context, :clear
+and :extra (the options of `toko-agent-send').  A queued send also has
+:queued (its place N in the queue of its agent, from 1), :buffer (its
+board buffer) and :live (its live node); its :key is (queued BUFFER .
+LIVE).  A scheduled send also has :id (its ID in the table scheduled)
+and :at (its time); its :key is (scheduled . ID)."
+  (append
+   (cl-loop for r in (toko-agent-runs)
+            for buf = (plist-get r :board)
+            for live = (plist-get r :live)
+            for run = (and (plist-get r :queued) (toko-agent--queued-run buf live))
+            when run
+            collect (list :key (cl-list* 'queued buf live) :queued (plist-get r :queued)
+                          :buffer buf :live live :board (buffer-local-value 'toko--board buf)
+                          :agent (plist-get run :agent) :card (plist-get run :card)
+                          :cards (plist-get run :cards) :model (plist-get run :model)
+                          :context (plist-get run :context) :clear (plist-get run :clear)
+                          :extra (plist-get run :extra)))
+   (cl-loop for (id card board agent model context clear extra cards at)
+            in (toko--select "SELECT id, card, board, agent, model, context, clear, extra, cards, at
+                                FROM scheduled ORDER BY at, id")
+            collect (list :key (cons 'scheduled id) :id id :at at :board board :agent agent :card card
+                          :cards (toko-agent--unjson cards) :model model :context (intern context)
+                          :clear (eql clear 1) :extra (toko-agent--unjson extra)))))
+
+(defun toko-queue--planned (key)
+  "Return the planned send whose :key is KEY, or signal a `user-error'."
+  (or (cl-find key (toko-queue-planned) :key (lambda (p) (plist-get p :key)) :test #'equal)
+      (user-error "This send is not planned any more")))
+
+(defun toko-queue--when (planned)
+  "Return when the PLANNED send starts.
+For example \"when idle #2\" (its place in the queue), \"at 23:00\"
+\(today), \"at Mon 9:00\" (in the next 6 days) or \"at 14 Dec 9:00\"."
+  (if-let* ((n (plist-get planned :queued)))
+      (format "when idle #%d" n)
+    (let ((at (plist-get planned :at))
+          (system-time-locale "C"))
+      (format-time-string (cond ((equal (format-time-string "%F" at) (format-time-string "%F")) "at %-H:%M")
+                                ((< at (+ (float-time) (* 6 86400))) "at %a %-H:%M")
+                                (t "at %-e %b %-H:%M"))
+                          at))))
+
+(defun toko-queue--where (agent board)
+  "Return \"AGENT · DIRECTORY\" for a send to AGENT from board BOARD (an ID)."
+  (let* ((toko--board board)
+         (dir (ignore-errors (plist-get (toko-agent--def agent) :directory))))
+    (if dir (format "%s · %s" agent (abbreviate-file-name dir)) agent)))
+
+(defun toko-queue-edit (planned)
+  "Show the Send dialog of the PLANNED send, with its choices.
+Send replaces PLANNED with the new choices (`toko-queue--replace'): a
+send now, at a time, or to another agent.  Cancel keeps PLANNED."
+  (with-current-buffer (toko-open-board (plist-get planned :board))
+    (let ((nodes (mapcar (lambda (card) (or (toko--card-node card)
+                                            (user-error "A card of the send is not on the board")))
+                         (or (plist-get planned :cards) (list (plist-get planned :card))))))
+      (toko-send-dialog (if (cdr nodes) nodes (car nodes)) nil
+                        (cl-list* :replace (lambda (new) (toko-queue--replace planned new)) planned)))))
+
+(defun toko-queue--replace (planned new)
+  "Remove the PLANNED send that the send NEW of the Send dialog replaces.
+NEW is the value of `toko-agent-send'.  When NEW waits in the queue of
+the agent of a queued PLANNED, it takes the place of PLANNED."
+  (if-let* ((id (plist-get planned :id)))
+      (toko-queue-cancel id)
+    (when-let* ((buf (plist-get planned :buffer))
+                (old (cl-find-if (lambda (r) (and (eq (plist-get r :board) buf)
+                                                  (equal (plist-get r :live) (plist-get planned :live))))
+                                 (toko-agent-runs)))
+                (place (plist-get old :queued)))
+      (with-current-buffer buf
+        (toko-agent-stop (plist-get planned :live))
+        (when (equal (plist-get (toko-agent--queued-run buf new) :agent) (plist-get planned :agent))
+          (toko-agent-queue-move buf new place))))))
+
+(defun toko-queue-edit-text (planned)
+  "Open the card of the PLANNED send in its editor, on the board of the send.
+The send reads the text of its cards when it starts."
+  (with-current-buffer (toko-open-board (plist-get planned :board))
+    (let ((card (plist-get planned :card)))
+      (if (toko-stack-hiding card)
+          ;; A stack opens the editor of the card that it hides.
+          (toko-place-card card)
+        (rary-text-edit (toko-place-card card))))))
+
+(defun toko-queue-now (planned)
+  "Send the PLANNED send now.
+A scheduled send starts through the queue of its agent.  A queued send
+goes to the head of its queue: it starts next, or at once when its
+agent does not run."
+  (if-let* ((id (plist-get planned :id)))
+      (toko-queue-send-now id)
+    (toko-agent-queue-move (plist-get planned :buffer) (plist-get planned :live) 1)))
+
+(defun toko-queue-move (planned delta)
+  "Move the queued PLANNED send DELTA places in its queue: -1 up, 1 down."
+  (unless (plist-get planned :queued)
+    (user-error "Only a send that waits in a queue moves"))
+  (toko-agent-queue-move (plist-get planned :buffer) (plist-get planned :live)
+                         (+ (plist-get planned :queued) delta)))
+
+(defun toko-queue-remove (planned)
+  "Cancel the PLANNED send: it leaves its queue or the table scheduled."
+  (if-let* ((id (plist-get planned :id)))
+      (toko-queue-cancel id)
+    (with-current-buffer (plist-get planned :buffer)
+      (toko-agent-stop (plist-get planned :live)))))
+
+;;; The Tasks panel
+
+(defvar-local toko-tasks--pick nil
+  "The value of the selected row of the Tasks panel of this board, or nil.
+One row at most is selected in the three sections of the panel.")
+
+(defun toko-tasks--planned-buttons (planned pick)
+  "Return the buttons item of the section Planned.
+PLANNED is the list of `toko-queue-planned', PICK the selected planned
+send or nil.  The buttons act on PICK."
+  (let* ((n (plist-get pick :queued))
+         (last (cl-count-if (lambda (p) (and (plist-get p :queued)
+                                             (equal (plist-get p :agent) (plist-get pick :agent))))
+                            planned)))
+    `(:type buttons
+      :buttons ((:key edit-text :label "Edit text" :hint "e" :disabled ,(not pick))
+                (:key now :label "Send now" :hint "N" :disabled ,(or (not pick) (eql n 1)))
+                (:key up :label "Up" :hint "M-↑" :disabled ,(not (and n (> n 1))))
+                (:key down :label "Down" :hint "M-↓" :disabled ,(not (and n (< n last))))
+                (:key remove :label "Cancel" :hint "k" :disabled ,(not pick))))))
+
 (defun toko-tasks--spec ()
-  "Return the panel spec of `toko-tasks'."
-  (let ((rows (append
-               (mapcar (lambda (r)
-                         (list :value (cons (plist-get r :board) (plist-get r :live))
-                               :title (toko-queue--title (plist-get r :card)) :icon (toko--icon "send")
-                               :detail (format "%s · %s" (plist-get r :agent)
-                                               (if (plist-get r :queued) (toko-queue--state r)
-                                                 (format-seconds "running %m:%02s"
-                                                                 (- (float-time) (plist-get r :time)))))))
-                       (toko-agent-runs))
-               (mapcar (lambda (i)
-                         (list :value i :title (plist-get i :title)
-                               :icon (toko--icon (pcase (plist-get i :kind)
-                                                   ('answer "reply") ('failed "marks/exclamation")
-                                                   (_ "bell")))
-                               :detail (format "%s · %s" (toko-tasks--what i)
-                                               (format-time-string "%H:%M" (plist-get i :time)))))
-                       toko-tasks--items))))
+  "Return the panel spec of `toko-tasks'.
+The sections are Running, Planned (`toko-queue-planned') and To see
+\(the inbox); a section without rows does not show.  The selected row
+is `toko-tasks--pick'."
+  (let* ((planned (toko-queue-planned))
+         (lists
+          `(("Running" running
+             ,(cl-loop for r in (toko-agent-runs)
+                       unless (plist-get r :queued)
+                       collect (list :value (cons (plist-get r :board) (plist-get r :live))
+                                     :title (toko-queue--title (plist-get r :card)) :icon (toko--icon "send")
+                                     :detail (format "%s · %s" (plist-get r :agent)
+                                                     (format-seconds "running %m:%02s"
+                                                                     (- (float-time) (plist-get r :time)))))))
+            ("Planned" planned
+             ,(mapcar (lambda (p)
+                        (list :value (plist-get p :key) :title (toko-queue--title (plist-get p :card))
+                              :icon (toko--icon (if (plist-get p :id) "clock" "list"))
+                              :detail (toko-queue--where (plist-get p :agent) (plist-get p :board))
+                              :badge (toko-queue--when p)))
+                      planned))
+            ("To see" items
+             ,(mapcar (lambda (i)
+                        (list :value i :title (plist-get i :title)
+                              :icon (toko--icon (pcase (plist-get i :kind)
+                                                  ('answer "reply") ('failed "marks/exclamation")
+                                                  (_ "bell")))
+                              :detail (format "%s · %s" (toko-tasks--what i)
+                                              (format-time-string "%H:%M" (plist-get i :time)))))
+                      toko-tasks--items))))
+         (in (lambda (rows) (member toko-tasks--pick (mapcar (lambda (r) (plist-get r :value)) rows))))
+         (pick (and (cl-loop for (_label _key rows) in lists thereis (funcall in rows))
+                    toko-tasks--pick))
+         (p (cl-find pick planned :key (lambda (p) (plist-get p :key)) :test #'equal))
+         (sections (cl-loop for (label key rows) in lists
+                            when rows
+                            collect `(:label ,label
+                                      :items ((:type choice :key ,key :radio nil :rows ,rows
+                                               :value ,(and (funcall in rows) pick))
+                                              ,@(and (eq key 'planned)
+                                                     (list (toko-tasks--planned-buttons planned p))))))))
+    (setq toko-tasks--pick pick)
     (list :title "Tasks" :icon (toko--icon "inbox") :width 480
-          :sections `((:items (,(if rows `(:type choice :key pick :value nil :radio nil :rows ,rows)
-                                  '(:type text :face dim :text "No task runs and no answer waits.")))))
+          :sections (or sections '((:items ((:type text :face dim :text "No task runs and no answer waits.")))))
           :buttons (append (and toko-tasks--items '((:key ack-all :label "Mark all seen")))
                            '((:key runs :label "Runs list")
                              (:key close :label "Close" :hint "Esc"))
-                           (and rows '((:key open :label "Open" :hint "RET" :primary t)))))))
+                           (and sections `((:key open :label ,(if p "Edit" "Open") :hint "RET" :primary t)))))))
 
 (defun toko-tasks--run (value)
-  "Open the row VALUE of `toko-tasks': an inbox item, or (BOARD . LIVE) of a send."
-  (if (keywordp (car value))
-      (toko-tasks-open value)
-    (toko-queue--show-live (car value) (cdr value))))
+  "Open the row VALUE of `toko-tasks'.
+An inbox item opens its card, a running send (BOARD . LIVE) shows its
+live node, and a planned send shows its Send dialog (`toko-queue-edit')."
+  (cond ((keywordp (car value)) (toko-tasks-open value))
+        ((memq (car value) '(queued scheduled)) (toko-queue-edit (toko-queue--planned value)))
+        (t (toko-queue--show-live (car value) (cdr value)))))
+
+(defun toko-tasks--select (values)
+  "Select the row of VALUES that changed, and no row of the other sections.
+A click on a running send or on an item also opens it."
+  (when-let* ((new (cl-loop for key in '(running planned items)
+                            for v = (alist-get key values)
+                            when (and v (not (equal v toko-tasks--pick))) return v)))
+    (setq toko-tasks--pick new)
+    (if (and (mouse-event-p last-input-event) (not (memq (car new) '(queued scheduled))))
+        (progn (rary-hide-panel)
+               (toko-tasks--run new))
+      (rary-panel-update (toko-tasks--spec)))))
+
+(defun toko-tasks--act (action)
+  "Do the ACTION of a button of the section Planned on the selected row."
+  (when-let* ((key toko-tasks--pick)
+              ((memq (car-safe key) '(queued scheduled))))
+    (let ((planned (toko-queue--planned key)))
+      (pcase action
+        ('edit-text (rary-hide-panel)
+                    (toko-queue-edit-text planned))
+        ('now (toko-queue-now planned))
+        ('up (toko-queue-move planned -1))
+        ('down (toko-queue-move planned 1))
+        ('remove (toko-queue-remove planned))))))
 
 (defun toko-tasks--callback (action values)
   "Answer the ACTION of the panel of `toko-tasks' with its VALUES.
-A click on a row opens it; a key that moves in the list only selects
-it, and RET opens it."
-  (let ((pick (alist-get 'pick values)))
-    (pcase action
-      ('change (when (and pick (mouse-event-p last-input-event))
-                 (rary-hide-panel)
-                 (toko-tasks--run pick)))
-      ('open (when pick (toko-tasks--run pick)))
-      ('ack-all (toko-tasks-ack-all))
-      ('runs (toko-runs)))))
+A click on a running send or an item opens it; a key that moves in a
+list only selects its row, and RET opens it.  A click on a planned send
+selects it; RET shows its Send dialog."
+  (pcase action
+    ('change (toko-tasks--select values))
+    ('open (when toko-tasks--pick (toko-tasks--run toko-tasks--pick)))
+    ('ack-all (toko-tasks-ack-all))
+    ('runs (toko-runs))
+    ((or 'edit-text 'now 'up 'down 'remove) (toko-tasks--act action))))
+
+(defun toko-tasks-up ()
+  "Move the selected queued send of the Tasks panel up in its queue."
+  (interactive)
+  (toko-tasks--act 'up))
+
+(defun toko-tasks-down ()
+  "Move the selected queued send of the Tasks panel down in its queue."
+  (interactive)
+  (toko-tasks--act 'down))
+
+(defun toko-tasks--show ()
+  "Show the Tasks panel on this board, with the keys M-<up> and M-<down>.
+rary binds only the one-character hints of the buttons: the two keys
+go in the keys of the panel that shows, until the next panel."
+  (rary-show-panel (toko-tasks--spec) #'toko-tasks--callback)
+  (when-let* ((map (alist-get 'rary-panel--mode minor-mode-overriding-map-alist)))
+    (keymap-set map "M-<up>" #'toko-tasks-up)
+    (keymap-set map "M-<down>" #'toko-tasks-down)))
 
 ;;;###autoload
 (defun toko-tasks ()
-  "Show the running and queued sends, and the answers, failures and reminders.
-On a board, show them in a panel: a click on a send shows its live
-node, a click on an answer, a failure or a reminder shows its card and
-removes it from the list.  Outside a board, show `toko-runs'."
+  "Show the running and planned sends, and the answers, failures and reminders.
+On a board, show them in a panel: a click on a running send shows its
+live node, a click on an answer, a failure or a reminder shows its card
+and removes it from the list.  A planned send (queued or scheduled) has
+Edit (RET), Edit text (e), Send now (N), Up (M-<up>), Down (M-<down>)
+and Cancel (k).  When the selected card has a planned send, its row is
+selected.  Outside a board, show `toko-runs'."
   (interactive)
   (if (not toko--board)
       (toko-runs)
     (rary-actions-hide t)
-    (rary-show-panel (toko-tasks--spec) #'toko-tasks--callback)))
-
+    (let ((card (when-let* ((id (car (rary-selected-nodes))))
+                  (toko--node-card (rary-node id)))))
+      (setq toko-tasks--pick (and card (plist-get (cl-find card (toko-queue-planned)
+                                                           :key (lambda (p) (plist-get p :card))
+                                                           :test #'equal)
+                                                  :key))))
+    (toko-tasks--show)))
 ;;; Running sends in the mode line
 
 (defvar toko-queue--mode-line ""
@@ -664,6 +919,7 @@ on it shows `toko-tasks'."
 (defvar-keymap toko-runs-mode-map
   :parent tabulated-list-mode-map
   "RET" #'toko-runs-show
+  "N" #'toko-runs-send-now
   "k" #'toko-runs-stop
   "g" #'toko-runs-refresh)
 
@@ -680,6 +936,8 @@ The inbox has the answers, failures and reminders that wait (see
         header-line-format
         (concat " " (toko-capture--button "Show" #'toko-runs-show
                                              "Show the live node or the card on its board (RET)")
+                " " (toko-capture--button "Send now" #'toko-runs-send-now
+                                          "Move the queued send at point to the head of its queue (N)")
                 " " (toko-capture--button "Stop" #'toko-runs-stop
                                           "Stop the send at point, or remove the answer from the list (k)")
                 " " (toko-capture--button "Refresh" #'toko-runs-refresh "Read the list again (g)")
@@ -750,6 +1008,15 @@ On an item of the inbox, show its card (`toko-tasks-open')."
       (toko-tasks-open item)
     (pcase-let ((`(,board . ,live) (toko-runs--id)))
       (toko-queue--show-live board live))))
+
+(defun toko-runs-send-now ()
+  "Move the queued send at point to the head of the queue of its agent.
+It starts next, or at once when its agent does not run."
+  (interactive)
+  (pcase-let ((`(,board . ,live) (if (toko-runs--item) (user-error "No send on this line") (toko-runs--id))))
+    (unless (toko-agent--queued-run board live)
+      (user-error "This send runs"))
+    (toko-agent-queue-move board live 1)))
 
 (defun toko-runs-stop ()
   "Stop the send at point.  For a running send, ask first.

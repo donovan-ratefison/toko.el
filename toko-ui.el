@@ -373,12 +373,14 @@ of AGENT as its history."
     (setq toko-ui--extra-history (alist-get agent toko-ui--extra-histories nil nil #'equal)
           toko-ui--model-history (toko-agent--custom-models agent))))
 
-(defun toko-ui--agent-choices (agent)
+(defun toko-ui--agent-choices (agent &optional last)
   "Set the choices of the dialog to the last choices of AGENT.
-A model that the agent does not have becomes Default, a context that
-the card does not have becomes This card."
+LAST non-nil is a plist with the keys of the setting \"send:AGENT\"
+\(`toko-agent--remember') that replaces them.  A model that the agent
+does not have becomes Default, a context that the card does not have
+becomes This card."
   (toko-ui--histories agent)
-  (let* ((last (toko-setting (concat "send:" agent)))
+  (let* ((last (or last (toko-setting (concat "send:" agent))))
          (values (plist-get toko-ui--send :values))
          (model (plist-get last :model))
          (context (or (and (plist-get last :context) (intern (plist-get last :context)))
@@ -466,13 +468,17 @@ A bad field shows the dialog again with the focus on it."
                     (toko-ui--send-show field)
                     (signal (car err) (cdr err))))))
       (toko-ui--histories nil)
-      (setq toko-ui--send nil)
-      (let ((send (lambda (node)
+      (let ((replace (plist-get toko-ui--send :replace))
+            (send (lambda (node)
                     (toko-agent-send node agent :model model :context (alist-get 'context values)
                                      :clear (alist-get 'clear values) :when time :extra extra))))
-        (if (and (consp node) (eq (alist-get 'cards values) 'each))
-            (car (last (mapcar send node)))
-          (funcall send node))))))
+        (setq toko-ui--send nil)
+        (let ((new (if (and (consp node) (eq (alist-get 'cards values) 'each))
+                       (car (last (mapcar send node)))
+                     (funcall send node))))
+          (when replace
+            (funcall replace new))
+          new)))))
 
 (defun toko-ui--send-callback (action values)
   "Answer the ACTION of the Send dialog with its VALUES.
@@ -488,7 +494,7 @@ More options and Fewer options show the dialog again, long or short."
        (setq toko-ui--send nil))))
 
 ;;;###autoload
-(defun toko-send-dialog (node &optional later)
+(defun toko-send-dialog (node &optional later planned)
   "Show the Send dialog of the card NODE on its board.
 NODE can also be a list of 2 or more card nodes, in reading order: the
 dialog sends these cards, Together (one send, the default) or One per
@@ -496,7 +502,10 @@ card.  It starts with the last choices: `RET' sends at once.  The
 dialog is short (the agent and the model); its button More options
 shows all options, and the next dialog of the session is long too.
 With LATER non-nil, the dialog is long, the time is \"Pick a
-time...\" and its field has the focus.  Interactively, use the
+time...\" and its field has the focus.  PLANNED non-nil is a planned
+send of `toko-queue-planned' with the key :replace, a function: the
+dialog is long and starts with the choices of PLANNED, and Send calls
+:replace with the value of `toko-agent-send'.  Interactively, use the
 selected card or cards."
   (interactive (list (toko-agent--selection)))
   (let* ((nodes (and (consp node) (cdr node) (mapcar #'rary-node-id node)))
@@ -505,23 +514,38 @@ selected card or cards."
          (d (plist-get opts :defaults))
          (agents (plist-get opts :agents))
          (agent (plist-get d :agent))
-         (agent (if (plist-get (cl-find agent agents :key (lambda (a) (plist-get a :name)) :test #'equal)
-                                :program-found)
-                    agent
-                  (plist-get (cl-find-if (lambda (a) (plist-get a :program-found)) agents) :name))))
+         (agent (cond (planned (plist-get planned :agent))
+                      ((plist-get (cl-find agent agents :key (lambda (a) (plist-get a :name)) :test #'equal)
+                                  :program-found)
+                       agent)
+                      (t (plist-get (cl-find-if (lambda (a) (plist-get a :program-found)) agents) :name))))
+         (at (plist-get planned :at)))
     (setq toko-ui--send (list :node (rary-node-id node) :nodes nodes :options opts
-                              :more toko-ui--send-more
+                              :more (or (and planned t) toko-ui--send-more)
+                              :replace (plist-get planned :replace)
                               :values (append (list (cons 'agent agent)
                                                     (cons 'model 'default)
                                                     (cons 'context (plist-get d :context))
-                                                    (cons 'clear nil)
-                                                    (cons 'when (if later 'pick 'now)))
+                                                    (cons 'clear (plist-get planned :clear))
+                                                    (cons 'when (if (or later at) 'pick 'now)))
+                                              (and at (list (cons 'at (format-time-string "%F %H:%M" at))))
                                               (and nodes (list (cons 'cards 'together))))))
     (when agent
-      (toko-ui--agent-choices agent))
-    ;; The model of the defaults is the last model of the last agent.
-    (when (and (equal agent (plist-get d :agent)) (member (plist-get d :model) (toko-ui--models agent)))
-      (setf (alist-get 'model (plist-get toko-ui--send :values)) (plist-get d :model)))
+      (toko-ui--agent-choices
+       agent (and planned
+                  (pcase-let ((`(,flags . ,rest) (toko-agent-split-extra (plist-get (toko-ui--agent agent) :kind)
+                                                                          (plist-get planned :extra))))
+                    (list :model (plist-get planned :model) :flags flags :extra rest
+                          :context (symbol-name (or (plist-get planned :context) 'card)))))))
+    (let ((model (if planned (plist-get planned :model) (plist-get d :model)))
+          (values (plist-get toko-ui--send :values)))
+      ;; The model of the defaults is the last model of the last agent.
+      (cond ((and (not planned) (not (equal agent (plist-get d :agent)))))
+            ((member model (toko-ui--models agent)) (setf (alist-get 'model values) model))
+            ;; A planned send keeps its custom model.
+            ((and planned model) (setf (alist-get 'model values) 'custom
+                                       (alist-get 'custom-model values) model)))
+      (setf (plist-get toko-ui--send :values) values))
     (toko-ui--send-show (and later 'at))))
 
 ;;; Add an agent
@@ -666,7 +690,7 @@ selected there.  A bad value shows the panel again."
                                        (toko-library . "Library: find a card")
                                        (toko-tags . "Tag list: color, style and order")
                                        (toko-palette . "Command palette")
-                                       (toko-tasks . "Tasks: running sends and answers")
+                                       (toko-tasks . "Tasks: running and planned sends, answers")
                                        (toko-tasks-next . "Open the next answer or reminder")
                                        (toko-stack-collapse . "Collapse chain into a stack")
                                        (toko-tidy-chain . "Tidy chain: answers in a column")))

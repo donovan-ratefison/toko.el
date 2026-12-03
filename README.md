@@ -100,7 +100,8 @@ each) sends each card to the agent of its tag. Guide:
   the permissions of claude (Ask, Plan, Accept edits, Skip all) and the time of
   the send (now, in 1 hour, at a time you give).
 - **A queue for each agent.** An agent runs one send at a time. The
-  other sends wait in order, also after a restart of Emacs. A
+  other sends wait in order, also after a restart of Emacs. The Tasks
+  panel lets you edit, reorder, send now or cancel a planned send. A
   notification tells you when an answer comes.
 - **Prompts that you keep.** Cards are Org or Markdown text with tags,
   a full text search and a history. You capture a region from any
@@ -370,7 +371,7 @@ above it.
 | `A` | `toko-send-later` | Send the selected card to an agent at a later time. |
 | `E` | `toko-send-each` | Send each selected card to the agent of its tag `agent-NAME` (see [Send each](#send-each)). |
 | `R` | `toko-runs` | Show the list of the running and the queued sends. |
-| `i` | `toko-tasks` | Show the tasks: the running and queued sends, and the answers, failures and reminders that wait (see [Tasks and inbox](#tasks-and-inbox)). |
+| `i` | `toko-tasks` | Show the tasks: the running sends, the planned (queued and scheduled) sends, and the answers, failures and reminders that wait (see [Tasks and inbox](#tasks-and-inbox)). |
 | `J` | `toko-tasks-next` | Open the oldest answer, failure or reminder that waits. |
 | `@` | `toko-remind` | Set a reminder on the selected cards (see [Reminders](#reminders)). |
 | `S` | `toko-scheduled` | Show the list of the scheduled sends. |
@@ -1764,14 +1765,23 @@ goes to the queue of the agent.
 - The session rule applies when the run starts, not when the send goes
   to the queue. So a queued follow-up continues the session that the
   run before it made.
-- Remove from the queue (context menu of a queued node, or a delete of
-  the node) removes the send. The other sends move up. There is no
-  "Send now": the order is strict.
+- Remove from the queue (context menu of a queued node, a delete of
+  the node, or Cancel in the Tasks panel) removes the send. The other
+  sends move up.
+- The card of a queued send shows the label `when idle #N` (N is the
+  place in the queue) after its tags, in italic.
+- The Tasks panel changes the queue (see [Tasks and inbox](#tasks-and-inbox)):
+  Up and Down (`M-<up>`, `M-<down>`) move a send in the queue of its
+  agent, and Send now (`N`) moves it to the head: it starts when the
+  run before it ends. Send now in `toko-runs` (`N`) does the same.
+- A queued send reads the text of its cards when it starts, not when
+  it goes to the queue. Edit the card while the send waits: the agent
+  gets the new text.
 - There is one queue for each agent name, for all boards. Two agents
   run at the same time.
 - The table `queued` keeps each queued send, so the queue survives a
-  restart of Emacs. When toko opens its database, the queued sends come
-  back in their order: each one opens the buffer of its board (no
+  restart of Emacs, in its order (the column `place`). When toko opens
+  its database, the queued sends come back in their order: each one opens the buffer of its board (no
   window shows it) and gets its queued live node back, and the first
   send of each agent starts. The message "toko: 2 queued sends resumed"
   shows. You accepted these sends before: they do not ask again. A send
@@ -1781,9 +1791,9 @@ goes to the queue of the agent.
   runs when Emacs stops is not saved: start it again. A send with a
   dangerous preset asks first (see [Safety rules](#safety-rules)).
 - A queued send leaves the table when it starts, when you remove it
-  from the queue (context menu, Stop in `toko-runs`, a delete of its
-  live node), when you kill the buffer of its board, and when you
-  delete its card or its board.
+  from the queue (context menu, Stop in `toko-runs`, Cancel in the
+  Tasks panel, a delete of its live node), when you kill the buffer of
+  its board, and when you delete its card or its board.
 
 ### Send later
 
@@ -1809,6 +1819,10 @@ that Org reads as you type.
   back. A send whose time passed while Emacs was closed starts at once,
   in the order of the times.
 - A delete of the card or of the board also deletes its scheduled sends.
+- The send reads the text of its cards at the time of the send.
+- The Tasks panel shows the scheduled sends in its section Planned:
+  edit the choices or the time, send now, or cancel (see
+  [Tasks and inbox](#tasks-and-inbox)).
 
 `M-x toko-scheduled` (`S` on a board, or Scheduled sends in the context
 menu of the board background) lists the scheduled sends: card, agent,
@@ -1817,6 +1831,7 @@ time and board.
 | Key | Mouse | Action |
 |-----|-------|--------|
 | `RET` | Show (header line) | Show the card on its board. |
+| `N` | Send now (header line) | Start the send at point now, through the queue of its agent. |
 | `k` | Cancel (header line) | Cancel the send at point. Asks first. |
 | `g` | Refresh (header line) | Read the list again. |
 | `q` | Quit (header line) | Quit the window. |
@@ -1845,6 +1860,7 @@ run starts or ends.
 | Key | Mouse | Action |
 |-----|-------|--------|
 | `RET` | Show (header line) | Show the live node on its board and select it. On an item of the inbox, show its card and remove the item. |
+| `N` | Send now (header line) | Move the queued send at point to the head of the queue of its agent. It starts when the run before it ends, or at once when its agent does not run. |
 | `k` | Stop (header line) | Stop the send at point. A running send asks first. On an item of the inbox, remove the item, with no question. |
 | `g` | Refresh (header line) | Read the list again. |
 | `q` | Quit (header line) | Quit the window. |
@@ -1866,13 +1882,32 @@ not a failure.
   color is amber while sends run and no item waits, green when an
   answer or a reminder waits, and red when a failure waits. The mode
   line text has the same color.
-- `i` (or a click on the Tasks button) shows the panel Tasks: the
-  running and queued sends first, then the items, the newest first. A
-  click on a send shows its live node. A click on an answer, a failure
-  or a reminder opens its board, selects its card (the red live node of
-  a failure) and removes the item. Mark all seen empties the inbox,
-  and Runs list shows `toko-runs`. Outside a board, `M-x toko-tasks`
-  shows `toko-runs`.
+- `i` (or a click on the Tasks button) shows the panel Tasks. It has
+  three sections; a section without rows does not show:
+  - Running: the sends that run. A click on a send shows its live node.
+  - Planned: the queued sends, in the order of the queue of each agent
+    (badge `when idle #N`), then the scheduled sends (badge `at 23:00`
+    today, `at Mon 9:00` in the next 6 days, else `at 14 Dec 9:00`).
+    Each row shows the card title, the agent and its directory.
+  - To see: the items, the newest first. A click on an answer, a
+    failure or a reminder opens its board, selects its card (the red
+    live node of a failure) and removes the item.
+
+  One row is selected in the three sections. When the selected card of
+  the board has a planned send, its row is selected when the panel
+  opens. Mark all seen empties the inbox, and Runs list shows
+  `toko-runs`. Outside a board, `M-x toko-tasks` shows `toko-runs`.
+- A click on a planned send selects it. The buttons under the section
+  Planned act on it:
+
+  | Key | Button | Action |
+  |-----|--------|--------|
+  | `RET` | Edit | Show the Send dialog of the send with its choices: agent, model, options, context, clear, extra arguments and time. Send replaces the planned send with the new choices (now, at a time, or to another agent); a send to the same queue keeps its place. Cancel keeps the planned send. |
+  | `e` | Edit text | Open the card in its editor. The send reads the text of its cards when it starts. |
+  | `N` | Send now | A scheduled send starts now, through the queue of its agent. A queued send goes to the head of its queue. |
+  | `M-<up>` | Up | Move a queued send up in the queue of its agent. |
+  | `M-<down>` | Down | Move a queued send down in the queue of its agent. |
+  | `k` | Cancel | Remove the send from its queue or from the schedule, with its live node and its label. |
 - `J` (`M-x toko-tasks-next` from any buffer) opens the oldest item.
 - A selection of the card of an item on its board also removes the
   item. A delete of the card or of its board removes it too.
@@ -1969,7 +2004,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-send-each` | `E`, context menu, More panel, command palette | Send each selected card to the agent of its tag (see [Send each](#send-each)). |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
 | `toko-runs` | `R`, Tasks panel, context menu of the background | List the running and the queued sends, then the inbox. |
-| `toko-tasks` | `i`, Tasks button of the toolbar, mode line, context menu of the background, command palette | Show the running and queued sends and the inbox (see [Tasks and inbox](#tasks-and-inbox)). |
+| `toko-tasks` | `i`, Tasks button of the toolbar, mode line, context menu of the background, command palette | Show the running and planned sends and the inbox; edit, reorder, send now or cancel a planned send (see [Tasks and inbox](#tasks-and-inbox)). |
 | `toko-tasks-next` | `J`, command palette | Open the oldest answer, failure or reminder of the inbox. |
 | `toko-tidy-chain` | `y`, context menu of a card of a chain | Put the chain of the selected card in the column layout of the answers, as one undo step. |
 | `toko-tidy-board` | `Y`, context menu of the background, command palette | Put the board, or the selected nodes, in rows of blocks, as one undo step (see [Tidy the board](#tidy-the-board)). |
