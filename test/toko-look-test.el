@@ -316,13 +316,13 @@ a card of a thread and an answer; a row runs its action."
               (toko-card-more a1)
               (should (equal (plist-get (rary-panel) :anchor) a1))
               (should (equal (toko-look-test--rows)
-                             '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image"
+                             '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image" "Copy link"
                                "Duplicate" "Color..." "Tags..." "Format: Org" "History" "View thread" "Reply"
                                "Open in terminal" "Collapse chain" "Archive" "Move to board..." "Remove from board..." "Delete for good...")))
               (rary-panel-cancel))
             (toko-card-more q)
             (should (equal (toko-look-test--rows)
-                           '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image"
+                           '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image" "Copy link"
                              "Duplicate" "Color..." "Tags..." "Format: Markdown" "History" "View thread"
                              "Collapse chain" "Archive" "Move to board..." "Remove from board..." "Delete for good...")))
             (let ((rows (plist-get (car (plist-get (car (plist-get (rary-panel) :sections)) :items))
@@ -330,7 +330,7 @@ a card of a thread and an answer; a row runs its action."
               (should (equal (plist-get (nth 4 rows) :badge) "w"))
               ;; Each row has an icon file; Format has the icon of the format it gives.
               (should (cl-every (lambda (r) (file-exists-p (plist-get r :icon))) rows))
-              (should (equal (file-name-base (plist-get (nth 9 rows) :icon)) "format-md"))
+              (should (equal (file-name-base (plist-get (nth 10 rows) :icon)) "format-md"))
               ;; No image: Copy image is there, but disabled.
               (should (plist-get (nth 5 rows) :disabled)))
             ;; A click on a row runs it and closes the panel.
@@ -340,7 +340,7 @@ a card of a thread and an answer; a row runs its action."
             ;; A key that moves in the list does not run; RET does.
             (toko-card-more l2)
             (should (equal (toko-look-test--rows)
-                           '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image"
+                           '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image" "Copy link"
                              "Duplicate" "Color..." "Tags..." "Format: Markdown" "History" "Collapse chain" "Archive"
                              "Move to board..." "Remove from board..." "Delete for good...")))
             (cl-letf (((symbol-function 'toko-read-tags) (lambda (_) '("todo"))))

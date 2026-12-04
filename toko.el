@@ -1548,9 +1548,19 @@ On a new database, show the welcome panel."
   "Read a board name with PROMPT and return its ID.
 With NEW non-nil, the choice \"New board...\" reads a name and makes a board.
 The board EXCEPT is not a choice."
-  (let* ((boards (cl-remove except (toko-boards) :key #'car))
+  (let* ((boards (cl-remove except (toko--board-counts) :key #'car))
          (names (append (mapcar #'cadr boards) (and new '("New board..."))))
-         (choice (completing-read prompt names nil t)))
+         (choice (completing-read
+                  prompt
+                  (completion-table-with-metadata
+                   names
+                   `((category . toko-board)
+                     (annotation-function
+                      . ,(lambda (name)
+                           (when-let* ((row (cl-find name boards :key #'cadr :test #'equal)))
+                             (propertize (concat "  " (toko--count (nth 2 row) "card"))
+                                         'face 'completions-annotations))))))
+                  nil t)))
     (if (and new (equal choice "New board..."))
         (toko-read-new-board)
       (car (cl-find choice boards :key #'cadr :test #'equal)))))
@@ -1745,8 +1755,10 @@ Interactively, read them with completion of the existing tags."
 (defun toko-read-tags (old)
   "Read a list of tags with completion; OLD is the initial list."
   (let* ((crm-separator "[ \t]*[,:][ \t]*")
-         (tags (completing-read-multiple "Tags (comma between tags): " (toko-tag-completions)
-                                         nil nil (and old (string-join old ",")))))
+         (tags (completing-read-multiple
+                "Tags (comma between tags): "
+                (toko-tag-table)
+                nil nil (and old (string-join old ",")))))
     (delete-dups
      (mapcar (lambda (tag)
                (unless (string-match-p "\\`[[:alnum:]_@#%-]+\\'" tag)
@@ -1849,7 +1861,7 @@ VALUE.  The other items show KEYS."
     toko-send ("Send" toko-send-now toko-send-later toko-send-each) toko-remind
     "--"
     toko-tags color toko-format toko-paste-image
-    ("Copy" toko-copy-text toko-copy-image copy cut duplicate)
+    ("Copy" toko-copy-text toko-copy-image toko-copy-link copy cut duplicate)
     ("Arrange" rary-group rary-ungroup rary-group-select-members link-new rary-text-fit
      zoom-to raise toko-stack-collapse toko-tidy-chain)
     "--"
@@ -2375,6 +2387,7 @@ A click on a row, or `RET', calls FN with the value of the row."
     (toko-remind "Remind me..." toko-remind "bell")
     (toko-copy-text "Copy text" toko-copy-text "copy")
     (toko-copy-image "Copy image" toko-copy-image "image" :enable (toko-card-images node))
+    (toko-copy-link "Copy link" toko-copy-link "copy")
     (duplicate "Duplicate" rary-duplicate "duplicate" :not (menu palette))
     (color "Color..." rary-set-color "color" :not (menu palette))
     (toko-tags "Tags..." toko-set-tags "tag")
@@ -2976,19 +2989,49 @@ a board."
 
 ;;; Find
 
+;;;###autoload
+(defun toko-read-card (prompt)
+  "Read a card with PROMPT and return its ID.
+A choice is the title of a card and its tags.  The completion category
+is `toko-card': the annotation gives the boards of the card and the
+date of its last update."
+  (let* ((cards (toko-search))
+         (choices (mapcar (lambda (c)
+                            (cons (format "%s  %s" (if (string-empty-p (plist-get c :title)) "(no title)"
+                                                     (plist-get c :title))
+                                          (propertize (plist-get c :tags) 'face 'shadow))
+                                  c))
+                          cards))
+         (boards (make-hash-table :test #'equal)))
+    (pcase-dolist (`(,card ,names)
+                   (toko--select "SELECT p.card, group_concat(b.name, ', ') FROM placements p
+                                    JOIN boards b ON b.id = p.board GROUP BY p.card"))
+      (puthash card names boards))
+    (plist-get
+     (cdr (assoc (completing-read
+                  prompt
+                  (completion-table-with-metadata
+                   choices
+                   `((category . toko-card)
+                     (annotation-function
+                      . ,(lambda (label)
+                           (when-let* ((c (cdr (assoc label choices))))
+                             (propertize (concat "  " (string-join
+                                                       (delq nil (list (gethash (plist-get c :id) boards)
+                                                                       (string-trim
+                                                                        (format-time-string
+                                                                         "%e %b" (plist-get c :updated)))))
+                                                       "  "))
+                                         'face 'completions-annotations))))))
+                  nil t)
+                 choices))
+     :id)))
+
 (defun toko-find (card)
   "Show CARD on the current board.  Interactively, read its title.
 A card that a stack hides shows on the board of the stack: the board
 centers on the stack, and the editor of the card opens."
-  (interactive
-   (let* ((choices (mapcar (lambda (c)
-                             (cons (format "%s  %s" (if (string-empty-p (plist-get c :title)) "(no title)"
-                                                      (plist-get c :title))
-                                           (propertize (plist-get c :tags) 'face 'shadow))
-                                   (plist-get c :id)))
-                           (toko-search)))
-          (label (completing-read "Card: " choices nil t)))
-     (list (cdr (assoc label choices)))))
+  (interactive (list (toko-read-card "Card: ")))
   (unless (toko--current-board)
     (toko))
   (with-current-buffer (if-let* ((board (toko-stack-hidden-board card)))
@@ -3075,6 +3118,19 @@ card, then back to the newest after the oldest."
 (autoload 'toko-stack-reveal "toko-stack" "Show a stack and open the editor of one of its cards.")
 (autoload 'toko-stack-hidden-cards "toko-stack" "Return the hidden cards and the names of their boards.")
 (declare-function toko-stack--show-all "toko-stack" ())
+(autoload 'toko-tag-table "toko-tags" "Return the completion table of the tags.")
+(autoload 'toko-diary "toko-remind" "Return the reminders and the scheduled sends of the day of the diary.")
+(autoload 'toko-capture-protocol "toko-capture" "Make a card from a web page (org-protocol://toko).")
+
+;; Built-in Emacs features: org-protocol://toko makes a card, and
+;; toko-link.el gives the toko: links, the bookmarks and the project
+;; board.  It loads after toko, as it needs toko.
+(defvar org-protocol-protocol-alist)
+(with-eval-after-load 'org-protocol
+  (add-to-list 'org-protocol-protocol-alist
+               '("toko" :protocol "toko" :function toko-capture-protocol)))
+(with-eval-after-load 'toko
+  (require 'toko-link))
 
 (provide 'toko)
 ;;; toko.el ends here

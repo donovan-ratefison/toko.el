@@ -69,7 +69,7 @@ agent program runs: `toko-agents' has one agent and the table none."
     (rary-panel--set 'query "hread")
     (should-not (rary-panel--item 'pick))
     (rary-panel--set 'query "copy")
-    (should (equal (mapcar #'cdr (toko-palette-test--values)) '(toko-copy-text toko-copy-image)))
+    (should (equal (mapcar #'cdr (toko-palette-test--values)) '(toko-copy-text toko-copy-image toko-copy-link)))
     ;; Nothing matches: a text in place of the list.
     (rary-panel--set 'query "zzzz")
     (should-not (rary-panel--item 'pick))
