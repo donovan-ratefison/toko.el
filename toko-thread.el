@@ -29,6 +29,8 @@
 (require 'tabulated-list)
 (require 'imenu)
 (require 'outline)
+(require 'pulse)
+(declare-function hl-line-highlight "hl-line" ())
 (require 'toko)
 (require 'toko-agent)
 (require 'toko-capture)
@@ -313,7 +315,11 @@ LINE and COLUMN count from 1."
     (goto-char (point-min))
     (forward-line (1- line))
     (when column
-      (move-to-column (1- column)))))
+      (move-to-column (1- column))))
+  ;; Show the line: `hl-line-mode' moves only after a command.
+  (when (bound-and-true-p hl-line-mode)
+    (hl-line-highlight))
+  (pulse-momentary-highlight-one-line))
 
 (defun toko-thread--code (code lang)
   "Return CODE as a code block: monospace on a tint, one line of space around.
@@ -426,6 +432,15 @@ The choices, the reply line or the run start there.")
   :doc "Keymap of the heading line of a message."
   "<mouse-1>" #'toko-thread-show-card-at-mouse)
 
+(defun toko-thread-fold-all ()
+  "Fold all the messages, or show them all when all are folded.
+A folded message shows its heading line only."
+  (interactive)
+  (if (cl-every (lambda (pos) (save-excursion (goto-char pos) (outline-invisible-p (pos-eol))))
+                (mapcar #'cdr toko-thread--positions))
+      (outline-show-all)
+    (outline-hide-body)))
+
 (defvar-keymap toko-thread-mode-map
   :parent special-mode-map
   "RET" #'toko-thread-show-card
@@ -437,6 +452,8 @@ The choices, the reply line or the run start there.")
   "e" #'toko-thread-export
   "g" #'toko-thread-refresh
   "o" #'toko-thread-edit-card
+  ;; S-TAB on a heading line: fold all, or show all.
+  "<remap> <outline-cycle-buffer>" #'toko-thread-fold-all
   "1" #'toko-thread-choose "2" #'toko-thread-choose "3" #'toko-thread-choose
   "4" #'toko-thread-choose "5" #'toko-thread-choose
   "q" #'toko-thread-close)
@@ -570,6 +587,8 @@ the folder where the agent ran.
               ;; The faces come from the text: no font-lock keywords.
               font-lock-defaults '(nil t)
               imenu-create-index-function #'toko-thread--imenu-index
+              ;; "claude: Fix it", not "claude:.Fix.it".
+              imenu-space-replacement nil
               ;; The headings of the outline are the heading lines of the messages.
               outline-search-function #'toko-thread--outline-search
               outline-level (lambda () 1)

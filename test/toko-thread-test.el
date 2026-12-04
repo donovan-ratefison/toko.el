@@ -587,6 +587,7 @@ It asks first when the composer has text.  The list closes the same way."
     (pcase-let ((`(,q1 . ,_) (toko-thread-test--chain)))
       (with-current-buffer (toko-thread q1)
         (should (eq imenu-create-index-function #'toko-thread--imenu-index))
+        (should-not imenu-space-replacement)
         (should (equal (funcall imenu-create-index-function)
                        (cl-mapcar #'cons
                                   '("You: Refactor the parser" "claude: ## Plan"
@@ -620,7 +621,7 @@ or the reply line.  TAB folds on a heading line only."
           (goto-char (pos a1))
           (should (outline-on-heading-p))
           (should (eq (key-binding (kbd "TAB")) #'outline-cycle))
-          (should (eq (key-binding [backtab]) #'outline-cycle-buffer))
+          (should (eq (key-binding [backtab]) #'toko-thread-fold-all))
           (forward-line 2)
           (should-not (outline-on-heading-p))
           (should-not (eq (key-binding (kbd "TAB")) #'outline-cycle))
@@ -638,15 +639,26 @@ or the reply line.  TAB folds on a heading line only."
           (should-not (hidden "Reply to claude..."))
           (goto-char (point-max))
           (should-not (eq (key-binding (kbd "TAB")) #'outline-cycle))
-          ;; All the messages folded: the headings, the choices and the reply line stay.
+          ;; One message folded: S-TAB folds all.  The headings, the
+          ;; choices and the reply line stay.
           (outline-show-all)
+          (goto-char (pos a1))
+          (outline-cycle)
           (goto-char (pos q1))
-          (outline-cycle-buffer)
+          (toko-thread-fold-all)
           (should (hidden "Split it."))
           (should (hidden "Plan"))
           (should-not (cl-some #'invisible-p (mapcar #'cdr toko-thread--positions)))
           (should-not (hidden "[1] Fast fix"))
           (should-not (hidden "Reply to claude..."))
+          ;; S-TAB again shows all the messages, also with point at the
+          ;; end of the heading line.
+          (goto-char (pos q1))
+          (end-of-line)
+          (should (eq (key-binding [backtab]) #'toko-thread-fold-all))
+          (toko-thread-fold-all)
+          (should-not (hidden "Split it."))
+          (should-not (hidden "Plan"))
           ;; n and p still go from message to message.
           (goto-char (point-min))
           (toko-thread-next)
