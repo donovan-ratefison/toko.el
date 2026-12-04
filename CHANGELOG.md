@@ -49,6 +49,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- The header line of a thread, of the history and of the list of threads: the actions no longer touch the title or the agent name in a wide window (for example "claudeReply"). The room for the actions is the text area, without the window margins that center a thread.
 - herdr-core agents: the folder of an agent terminal is the folder of its program now, not the folder where the terminal started. The Send dialog showed `~/dev/tadidy` for a claude that ran in `~/dev/admin-mx`, and Review changes took the git tree of the wrong folder. `hc ls` gives only the start folder, so `toko-herdr-list` reads the folder of each agent terminal with `hc get` (`foreground.cwd`).
 - `make run` activates the package markdown-mode of your Emacs, when it is installed, and no other package. Before, the clean Emacs did not activate it, and the editor opened each Markdown card in text-mode.
 - A reply, a capture or a terminal import whose first line is longer than 80 characters no longer loses its end: the title is cut, and the whole line stays at the top of the body (`toko-capture--split`). A one-line reply of the chat view lost all text after 80 characters.

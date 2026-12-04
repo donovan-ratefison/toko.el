@@ -502,8 +502,9 @@ window, the last actions that do not fit go."
 (defun toko-thread--header-fit (left width actions)
   "Return LEFT, then the ACTIONS that fit in the selected window, at its right.
 WIDTH is the width of LEFT in pixels.  ACTIONS is a list of (STRING .
-WIDTH), in their order."
-  (let* ((room (- (window-pixel-width) width 40))
+WIDTH), in their order.  LEFT starts and the actions end at the edges
+of the text area: the window margins of a thread are not room."
+  (let* ((room (- (window-text-width nil t) width 40))
          (shown (cl-loop for (s . w) in actions
                          sum (+ w 18) into used
                          while (<= used room) collect s))

@@ -408,10 +408,11 @@ The list binds `follow-link', so a mouse-1 click on a button becomes mouse-2."
           (should (derived-mode-p 'toko-thread-mode)))))))
 
 (ert-deftest toko-thread-test-header-fit ()
-  "A narrow window shows the first actions of the header that fit, a wide one all."
+  "A narrow text area shows the first actions of the header that fit, a wide one all.
+The window margins of a thread are not room for the actions."
   (let ((actions (mapcar (lambda (s) (cons s 50)) '("A" "B" "C"))))
     (cl-flet ((shown (width)
-                (cl-letf (((symbol-function 'window-pixel-width) (lambda (&rest _) width)))
+                (cl-letf (((symbol-function 'window-text-width) (lambda (&rest _) width)))
                   (cl-remove-if-not (lambda (s) (string-search s (toko-thread--header-fit "T" 100 actions)))
                                     '("A" "B" "C")))))
       (should (equal (shown 1000) '("A" "B" "C")))
