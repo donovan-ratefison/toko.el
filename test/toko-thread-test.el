@@ -12,6 +12,7 @@
 (require 'ert)
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-thread)
+(defvar goto-address-mode)
 
 (defmacro toko-thread-test--with-db (&rest body)
   "Run BODY with a new database, then kill the thread and reply buffers."
@@ -579,6 +580,154 @@ It asks first when the composer has text.  The list closes the same way."
             (should-not toko-thread--choices)
             (should-not (string-match-p "\\[1\\] Fast fix" (buffer-string))))
           (should (toko-thread-test--logged log "-p --output-format stream-json --verbose --include-partial-messages --resume fake-session-1")))))))
+
+(ert-deftest toko-thread-test-imenu ()
+  "The imenu index has one entry per message: its name and its title."
+  (toko-thread-test--with-db
+    (pcase-let ((`(,q1 . ,_) (toko-thread-test--chain)))
+      (with-current-buffer (toko-thread q1)
+        (should (eq imenu-create-index-function #'toko-thread--imenu-index))
+        (should (equal (funcall imenu-create-index-function)
+                       (cl-mapcar #'cons
+                                  '("You: Refactor the parser" "claude: ## Plan"
+                                    "You: And the tests?" "claude: Use ERT.")
+                                  (mapcar #'cdr toko-thread--positions))))
+        ;; A render clears the cache of imenu.
+        (setq imenu--index-alist '(("old" . 1)))
+        (toko-thread-refresh)
+        (should-not imenu--index-alist)))))
+
+(ert-deftest toko-thread-test-outline ()
+  "The heading lines of the messages are the outline headings.
+A fold hides the body of a message, not the next heading, the choices
+or the reply line.  TAB folds on a heading line only."
+  (toko-thread-test--with-db
+    (pcase-let* ((`(,q1 ,a1 ,q2 ,a2) (toko-thread-test--chain))
+                 (toko-agents '(("claude" :kind claude))))
+      (toko--exec "UPDATE threads SET choices = ? WHERE card = ?" (list "[\"Fast fix\"]" a2))
+      (with-current-buffer (toko-thread q1)
+        (should outline-minor-mode)
+        (should goto-address-mode)
+        (cl-flet ((pos (card) (cdr (assoc card toko-thread--positions)))
+                  (hidden (text) (save-excursion (goto-char (point-min))
+                                                 (search-forward text)
+                                                 (invisible-p (match-beginning 0)))))
+          ;; The search function finds each heading, then the lines after the messages.
+          (goto-char (point-min))
+          (let ((found (cl-loop while (outline-next-heading) until (eobp) collect (point))))
+            (should (equal (seq-take found 4) (mapcar #'pos (list q1 a1 q2 a2))))
+            (should (cl-every (lambda (p) (>= p toko-thread--tail)) (nthcdr 4 found))))
+          (goto-char (pos a1))
+          (should (outline-on-heading-p))
+          (should (eq (key-binding (kbd "TAB")) #'outline-cycle))
+          (should (eq (key-binding [backtab]) #'outline-cycle-buffer))
+          (forward-line 2)
+          (should-not (outline-on-heading-p))
+          (should-not (eq (key-binding (kbd "TAB")) #'outline-cycle))
+          ;; A fold of a message hides its body only.
+          (goto-char (pos a1))
+          (outline-cycle)
+          (should (hidden "Plan"))
+          (should-not (invisible-p (pos a1)))
+          (should-not (invisible-p (pos q2)))
+          ;; A fold of the last message: the choices and the reply line stay.
+          (goto-char (pos a2))
+          (outline-cycle)
+          (should (hidden "Use ERT."))
+          (should-not (hidden "[1] Fast fix"))
+          (should-not (hidden "Reply to claude..."))
+          (goto-char (point-max))
+          (should-not (eq (key-binding (kbd "TAB")) #'outline-cycle))
+          ;; All the messages folded: the headings, the choices and the reply line stay.
+          (outline-show-all)
+          (goto-char (pos q1))
+          (outline-cycle-buffer)
+          (should (hidden "Split it."))
+          (should (hidden "Plan"))
+          (should-not (cl-some #'invisible-p (mapcar #'cdr toko-thread--positions)))
+          (should-not (hidden "[1] Fast fix"))
+          (should-not (hidden "Reply to claude..."))
+          ;; n and p still go from message to message.
+          (goto-char (point-min))
+          (toko-thread-next)
+          (toko-thread-next)
+          (should (equal (toko-thread--card-at) a1))
+          (toko-thread-previous)
+          (should (equal (toko-thread--card-at) q1)))))))
+
+(defmacro toko-thread-test--with-folder (&rest body)
+  "Run BODY with a thread whose agent runs in a temporary folder `dir'.
+The folder has the file src/app.py with three lines.  `q' and `a' are
+the question and its answer: the body of `a' is the variable `text'."
+  (declare (indent 0) (debug t))
+  `(toko-thread-test--with-db
+     (let* ((dir (make-temp-file "toko-folder-" t))
+            (toko-agents `(("claude" :kind claude :directory ,dir)))
+            (q (toko-card-create :title "Where?" :body "" :format 'org))
+            (a (toko-card-create :title "Answer: Where?" :body text :format 'markdown)))
+       (make-directory (expand-file-name "src" dir))
+       (with-temp-file (expand-file-name "src/app.py" dir)
+         (insert "one\ntwo two\nthree\n"))
+       (toko-thread-add q nil "question")
+       (toko-thread-add a q "answer" "claude" "s1")
+       (unwind-protect
+           (progn ,@body)
+         (when-let* ((b (find-buffer-visiting (expand-file-name "src/app.py" dir))))
+           (kill-buffer b))
+         (delete-directory dir t)))))
+
+(ert-deftest toko-thread-test-file-references ()
+  "A reference to an existing file is a button that opens it at its line.
+A missing file, a URL and a link are not file buttons."
+  (let ((text "Edit src/app.py:2:5 and missing/nope.py:4, not https://example.com/src/app.py.\n\n```sh\nless src/app.py\n```"))
+    (toko-thread-test--with-folder
+      (should (equal (toko-thread--folder a) (file-name-as-directory dir)))
+      (should (equal (toko-thread--folder q) (file-name-as-directory dir)))
+      (with-current-buffer (toko-thread q)
+        (cl-flet ((at (s) (save-excursion (goto-char (point-min)) (search-forward s)
+                                          (match-beginning 0))))
+          (should (button-at (at "src/app.py:2:5")))
+          (should (equal (button-get (button-at (at "src/app.py:2:5")) 'help-echo)
+                         (format "mouse-1: open %s at line 2"
+                                 (abbreviate-file-name (expand-file-name "src/app.py" dir)))))
+          (should (memq 'link (ensure-list (get-text-property (at "src/app.py:2:5") 'font-lock-face))))
+          (should (button-at (+ 5 (at "less src/app.py"))))
+          (should-not (button-at (at "missing/nope.py")))
+          ;; The URL is a link of the text, not a file button.
+          (should (equal (get-text-property (at "example.com/src") 'help-echo)
+                         "https://example.com/src/app.py"))
+          (push-button (at "src/app.py:2:5"))
+          (should (equal buffer-file-name (expand-file-name "src/app.py" dir)))
+          (should (= (line-number-at-pos) 2))
+          (should (= (current-column) 4)))))))
+
+(ert-deftest toko-thread-test-links ()
+  "A link of a message opens as in the cards, in the folder of the run.
+A URL in a code block gets the button of `goto-address-mode'; a URL
+that is a link already does not get a second button."
+  (let ((text "See [the app](src/app.py) and https://example.com/a.\n\n```sh\ncurl https://example.com/b\n```"))
+    (toko-thread-test--with-folder
+      (with-current-buffer (toko-thread q)
+        (cl-flet ((at (s) (save-excursion (goto-char (point-min)) (search-forward s)
+                                          (match-beginning 0))))
+          (let (calls)
+            (cl-letf (((symbol-function 'rary-text-follow)
+                       (lambda (target &optional node)
+                         (push (list target (rary-node-format node) default-directory) calls))))
+              (push-button (at "the app"))
+              (push-button (at "https://example.com/a")))
+            (should (equal (reverse calls)
+                           (list (list "src/app.py" 'markdown (file-name-as-directory dir))
+                                 (list "https://example.com/a" 'markdown (file-name-as-directory dir))))))
+          ;; The real rary-text-follow opens the relative file of a Markdown link.
+          (save-window-excursion
+            (push-button (at "the app"))
+            (should (equal buffer-file-name (expand-file-name "src/app.py" dir))))
+          (run-hook-with-args 'jit-lock-functions (point-min) (point-max))
+          (cl-flet ((url-button-p (s) (cl-some (lambda (ov) (overlay-get ov 'goto-address))
+                                               (overlays-at (at s)))))
+            (should (url-button-p "https://example.com/b"))
+            (should-not (url-button-p "https://example.com/a"))))))))
 
 (provide 'toko-thread-test)
 ;;; toko-thread-test.el ends here

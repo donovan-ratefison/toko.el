@@ -27,6 +27,8 @@
 
 (require 'cl-lib)
 (require 'tabulated-list)
+(require 'imenu)
+(require 'outline)
 (require 'toko)
 (require 'toko-agent)
 (require 'toko-capture)
@@ -228,10 +230,90 @@ MARKUP get their targets in order.  An image shows its alternative text."
     (apply #'concat (nreverse out))))
 
 (defun toko-thread--link (text target)
-  "Return TEXT as a button that opens the link TARGET."
+  "Return TEXT as a button that opens the link TARGET.
+The link follows the rules of the links in the cards: see
+`toko-thread--follow'."
   (propertize text 'font-lock-face 'link 'mouse-face 'highlight 'help-echo target
               'follow-link t 'button t 'category 'default-button
-              'action (lambda (_) (browse-url target))))
+              'action (lambda (pos) (toko-thread--follow target pos))))
+
+(defun toko-thread--follow (target pos)
+  "Open the link TARGET of the message at POS as a card opens it.
+Web and mail links open in the browser, a toko: link opens its card, a
+file link opens the file relative to the folder of the run of the
+message.  Other link types give an error: see `rary-text-follow'."
+  (let* ((card (toko-thread--card-at pos))
+         (default-directory (or (toko-thread--folder card) default-directory)))
+    ;; A node with the format of the card: a relative Markdown link is a file.
+    (rary-text-follow target (make-rary-node :format (if (eq (plist-get (toko-card card) :format) 'org)
+                                                         'org 'markdown)))))
+
+(defun toko-thread--folder (card)
+  "Return the folder where the agent of CARD (an ID) ran, or nil.
+For an answer, it is the directory of its agent, else the folder of its
+changes, else the agent directory of the board of CARD.  For a
+question, use its newest answer."
+  (let* ((answer (if (toko-thread--answer-p card) card
+                   (car (last (cl-remove-if-not #'toko-thread--answer-p (toko-thread-children card))))))
+         (agent (and answer (plist-get (toko-thread-row answer) :agent)))
+         (toko--board (car (toko-card-boards card)))
+         (dir (or (and agent (assoc agent (toko-agent-list))
+                       (ignore-error user-error (plist-get (toko-agent--def agent) :directory)))
+                  (and answer (plist-get (toko-agent-card-changes answer) :dir))
+                  (toko-board-directory))))
+    (and dir (file-name-as-directory (expand-file-name dir)))))
+
+(defconst toko-thread--file-re
+  (concat "\\(?1:\\(?:[[:alnum:]_.~@+-]*/\\)+[[:alnum:]_.@+-]*[[:alnum:]_@+-]"
+          "\\|[[:alnum:]_@+-][[:alnum:]_.@+-]*\\.[[:alpha:]][[:alnum:]]*\\)"
+          "\\(?::\\(?2:[0-9]+\\)\\(?::\\(?3:[0-9]+\\)\\)?\\)?")
+  "The regexp of a file reference in the text of a message.
+Group 1 is a file name with a slash or an extension, group 2 the line
+and group 3 the column, for example \"src/main.py:12:5\".")
+
+(defun toko-thread--file-buttons (start end card)
+  "Make a button of each file reference from START to END in the message of CARD.
+A reference is a button only when its file exists, relative to the
+folder of the run (`toko-thread--folder') or absolute.  A reference in a
+URL or in a link is not a button."
+  (save-excursion
+    (goto-char start)
+    (let ((folder 'unknown))
+      (while (re-search-forward toko-thread--file-re end t)
+        (let ((beg (match-beginning 0))
+              (stop (match-end 0))
+              (file (match-string-no-properties 1))
+              (line (and (match-beginning 2) (string-to-number (match-string 2))))
+              (column (and (match-beginning 3) (string-to-number (match-string 3)))))
+          (when (eq folder 'unknown)
+            ;; ponytail: no file buttons for a remote folder, a render makes
+            ;; no network call.  Check the files at the click to add them.
+            (setq folder (let ((f (toko-thread--folder card))) (and f (not (file-remote-p f)) f))))
+          (unless folder
+            (goto-char end))
+          (let ((path (and folder (expand-file-name file folder))))
+            (when (and path
+                       (not (and (char-before beg)
+                                 (string-match-p "[[:alnum:]:/._~@+-]" (string (char-before beg)))))
+                       (not (text-property-not-all beg stop 'button nil))
+                       (file-exists-p path))
+              (font-lock-prepend-text-property beg stop 'font-lock-face 'link)
+              (add-text-properties
+               beg stop
+               (list 'button t 'category 'default-button 'follow-link t 'mouse-face 'highlight
+                     'help-echo (format "mouse-1: open %s%s" (abbreviate-file-name path)
+                                        (if line (format " at line %d" line) ""))
+                     'action (lambda (_) (toko-thread--open-file path line column)))))))))))
+
+(defun toko-thread--open-file (file &optional line column)
+  "Open FILE in another window, at LINE and COLUMN when they are non-nil.
+LINE and COLUMN count from 1."
+  (find-file-other-window file)
+  (when line
+    (goto-char (point-min))
+    (forward-line (1- line))
+    (when column
+      (move-to-column (1- column)))))
 
 (defun toko-thread--code (code lang)
   "Return CODE as a code block: monospace on a tint, one line of space around.
@@ -336,6 +418,9 @@ language.  The text ends with a newline only after a code block."
   "(CARD . CHOICES) when the thread ends with the answer CARD with CHOICES, else nil.")
 (defvar-local toko-thread--end nil
   "The position after the last message: the start of the reply line, or nil.")
+(defvar-local toko-thread--tail nil
+  "The position after the messages, or nil.
+The choices, the reply line or the run start there.")
 
 (defvar-keymap toko-thread-heading-map
   :doc "Keymap of the heading line of a message."
@@ -466,6 +551,13 @@ color of their agent.  The text is Markdown or Org without its markup,
 in the font of the cards.  The header line has the actions, the buffer
 has no mode line.
 
+\\`TAB' on the heading line of a message folds or shows that message.
+\\`S-TAB' on a heading line folds or shows all the messages.
+\\`M-g i' (`imenu') goes to a message by its name and title.
+A click on a URL or on a file reference, for example
+\"src/main.py:12\", opens it.  A file reference opens at its line, in
+the folder where the agent ran.
+
 \\{toko-thread-mode-map}"
   (setq-local revert-buffer-function (lambda (&rest _) (toko-thread--render))
               mode-line-format nil
@@ -476,7 +568,14 @@ has no mode line.
               ;; No second cursor in the thread while the composer has the focus.
               cursor-in-non-selected-windows nil
               ;; The faces come from the text: no font-lock keywords.
-              font-lock-defaults '(nil t))
+              font-lock-defaults '(nil t)
+              imenu-create-index-function #'toko-thread--imenu-index
+              ;; The headings of the outline are the heading lines of the messages.
+              outline-search-function #'toko-thread--outline-search
+              outline-level (lambda () 1)
+              outline-minor-mode-cycle t
+              outline-minor-mode-cycle-filter #'toko-thread--heading-p
+              outline-minor-mode-highlight nil)
   (face-remap-add-relative 'default 'toko-thread)
   ;; A newer Emacs draws the window margins in the face `margin'.
   (when (facep 'margin)
@@ -484,7 +583,72 @@ has no mode line.
   (toko-thread--flat-header)
   (add-hook 'window-size-change-functions #'toko-thread--fit nil t)
   (add-hook 'window-buffer-change-functions #'toko-thread--fit nil t)
-  (visual-line-mode 1))
+  (visual-line-mode 1)
+  (outline-minor-mode 1)
+  (goto-address-mode 1)
+  ;; After `goto-address-mode': a URL that is a link already gets no second button.
+  (add-hook 'jit-lock-functions #'toko-thread--drop-url-buttons 90 t))
+
+(defun toko-thread--drop-url-buttons (start end)
+  "Delete the URL buttons of `goto-address-mode' on a link, from START to END.
+The links of the text are buttons already.  This is in
+`jit-lock-functions', after the function of `goto-address-mode'."
+  (dolist (ov (overlays-in (save-excursion (goto-char start) (pos-bol))
+                           (save-excursion (goto-char end) (pos-eol))))
+    (when (and (overlay-get ov 'goto-address) (get-text-property (overlay-start ov) 'button))
+      (delete-overlay ov))))
+
+(defun toko-thread--imenu-index ()
+  "Return the imenu index of the thread: one entry per message.
+The name of an entry is \"NAME: TITLE\": the name of the heading line,
+then the title of the message, else the first line of its body."
+  (cl-mapcar (lambda (msg pos)
+               (cons (concat (toko-thread--name msg) ": "
+                             (truncate-string-to-width
+                              (or (toko-thread--title msg)
+                                  (car (split-string (plist-get msg :body) "\n" t "[ \t]+"))
+                                  "")
+                              60 nil nil "..."))
+                     pos))
+             (toko-thread-messages (mapcar #'car toko-thread--positions))
+             (mapcar #'cdr toko-thread--positions)))
+
+(defun toko-thread--headings ()
+  "Return the positions of the outline headings of the thread, in order.
+They are the heading line of each message, then each line after the
+messages.  So a fold of the last message does not hide the choices, the
+reply line or the run."
+  (nconc (mapcar #'cdr toko-thread--positions)
+         (and toko-thread--tail
+              (save-excursion
+                (goto-char toko-thread--tail)
+                (cl-loop until (eobp) collect (point) do (forward-line 1))))))
+
+(defun toko-thread--heading-p ()
+  "Return non-nil when point is on the heading line of a message."
+  (rassq (pos-bol) toko-thread--positions))
+
+(defun toko-thread--outline-search (&optional bound move backward looking-at)
+  "Find a heading of the thread: the function of `outline-search-function'.
+BOUND, MOVE, BACKWARD and LOOKING-AT are as in that variable.  The
+headings come from `toko-thread--headings', not from the text: the
+text of a message can look like anything."
+  (let* ((here (point))
+         (heads (toko-thread--headings))
+         (pos (cond (looking-at (car (memq here heads)))
+                    (backward (cl-find-if (lambda (p) (and (< p here) (or (null bound) (>= p bound))))
+                                          heads :from-end t))
+                    (t (cl-find-if (lambda (p) (and (>= p here) (or (null bound) (< p bound))))
+                                   heads)))))
+    (if (not pos)
+        (progn (when move
+                 (goto-char (or bound (if backward (point-min) (point-max)))))
+               nil)
+      (let ((eol (save-excursion (goto-char pos) (pos-eol))))
+        (set-match-data (list pos eol))
+        (unless looking-at
+          (goto-char (if backward pos eol)))
+        t))))
 
 (defun toko-thread--buffer (root)
   "Return the thread buffer of the first card ROOT, or nil."
@@ -550,8 +714,10 @@ Return the position of the heading line."
     (when title
       (insert (propertize title 'font-lock-face 'toko-thread-title) "\n"))
     (unless (string-empty-p body)
-      (let ((text (toko-thread--render-body body (plist-get msg :format))))
+      (let ((text (toko-thread--render-body body (plist-get msg :format)))
+            (from (point)))
         (insert text)
+        (toko-thread--file-buttons from (point) (plist-get msg :id))
         (unless (string-suffix-p "\n" text)
           (insert "\n"))))
     (when-let* ((answer)
@@ -700,6 +866,7 @@ point stays on its message, or at the end when it was at the end."
              (when (cdr children)
                (toko-thread--insert-branches children (plist-get next :id)))
              (insert "\n"))
+    (setq toko-thread--tail (point))
     ;; The last message is an answer with choices: they have no reply yet.
     (let ((last (plist-get (car (last msgs)) :id)))
       (setq toko-thread--choices (and (equal (plist-get (car (last msgs)) :role) "answer")
@@ -730,6 +897,8 @@ point stays on its message, or at the end when it was at the end."
                      ((and here (assoc here toko-thread--positions))
                       (min (point-max) (+ (cdr (assoc here toko-thread--positions)) offset)))
                      (t (point-min)))))
+      ;; imenu reads the new messages.
+      (setq imenu--index-alist nil)
       (goto-char new)
       (dolist (win (get-buffer-window-list nil nil t))
         (toko-thread--fit win)
