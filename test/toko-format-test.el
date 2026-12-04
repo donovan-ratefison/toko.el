@@ -43,6 +43,18 @@
                 menu)
     (nreverse rows)))
 
+(ert-deftest toko-format-test-mode ()
+  "Org gives `org-mode'.  Markdown never fails: without the package
+`markdown-mode' and without tree-sitter, it gives `text-mode'."
+  (with-temp-buffer
+    (toko-format-mode 'org)
+    (should (derived-mode-p 'org-mode)))
+  (cl-letf (((symbol-function 'markdown-mode) nil)
+            ((symbol-function 'treesit-ready-p) #'ignore))
+    (with-temp-buffer
+      (toko-format-mode 'markdown)
+      (should (eq major-mode 'text-mode)))))
+
 (ert-deftest toko-format-test-change ()
   "A format change: the node, one undo step, the database, a second board."
   (toko-test--with-db

@@ -30,7 +30,6 @@
 (require 'toko)
 (require 'toko-thread)
 
-(declare-function markdown-mode "markdown-mode" ())
 (declare-function toko-agent-card-changes "toko-agent" (card))
 (declare-function toko-agent-answer-stats "toko-agent" (card))
 (declare-function toko-agent--git "toko-agent" (&rest args))
@@ -406,9 +405,7 @@ Without a mark, NEW is the current text."
   (let ((format (plist-get (toko-card toko-history--card) :format)))
     (with-current-buffer (generate-new-buffer (format "*toko %s*" (toko-history--name version)))
       (insert (plist-get version :body))
-      (cond ((eq format 'org) (org-mode))
-            ((and (eq format 'markdown) (fboundp 'markdown-mode)) (markdown-mode))
-            (t (text-mode)))
+      (toko-format-mode format)
       (set-buffer-modified-p nil)
       (goto-char (point-min))
       (current-buffer))))

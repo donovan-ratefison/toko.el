@@ -540,9 +540,7 @@ This is for a card that a stack hides: the stack stays collapsed."
          (buf (get-buffer-create (format "*toko card: %s*" (plist-get row :title)))))
     (with-current-buffer buf
       (unless (equal toko-stack--card card)
-        (if (eq (plist-get row :format) 'org)
-            (org-mode)
-          (if (fboundp 'markdown-mode) (markdown-mode) (text-mode)))
+        (toko-format-mode (plist-get row :format))
         (erase-buffer)
         (insert (plist-get row :body))
         (goto-char (point-min))

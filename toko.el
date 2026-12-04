@@ -1957,6 +1957,21 @@ other format of the first one."
   (toko--tell (format "Format: %s" (toko--format-name format))))
 
 (declare-function toko-capture--button "toko-capture" (label command help))
+(declare-function markdown-mode "ext:markdown-mode" ())
+(declare-function markdown-ts-mode "markdown-ts-mode" ())
+(declare-function treesit-ready-p "treesit" (language &optional quiet))
+
+(defun toko-format-mode (format)
+  "Turn on the major mode of the card FORMAT: `org-mode' for `org'.
+Markdown is `markdown-mode' when the package is there, else
+`markdown-ts-mode' when Emacs has its tree-sitter grammars, else
+`text-mode'."
+  (cond ((eq format 'org) (org-mode))
+        ((fboundp 'markdown-mode) (markdown-mode))
+        ((and (fboundp 'markdown-ts-mode) (fboundp 'treesit-ready-p)
+              (treesit-ready-p '(markdown markdown-inline) t))
+         (markdown-ts-mode))
+        (t (text-mode))))
 
 (defun toko--editor-node ()
   "Return the card node of the editor of this buffer, or nil.
@@ -1980,9 +1995,7 @@ The editor gets the major mode of the new format; its text does not change."
       (toko-set-format (list node) (if (eq (rary-node-format node) 'markdown) 'org 'markdown)))
     ;; The major mode change gives the editor the header line of rary,
     ;; then `rary-text-edit-functions' adds the format again.
-    (if (eq (rary-node-format node) 'markdown)
-        (if (fboundp 'markdown-mode) (markdown-mode) (text-mode))
-      (org-mode))
+    (toko-format-mode (rary-node-format node))
     (set-buffer-modified-p modified)))
 
 (declare-function toko-agent-runs "toko-agent" ())

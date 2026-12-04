@@ -370,9 +370,7 @@ BOARD and AGENT are as in `toko-capture'."
   (let ((buf (get-buffer-create toko-capture--buffer)))
     (with-current-buffer buf
       (unless toko-capture-mode
-        (cond ((eq toko-default-format 'org) (org-mode))
-              ((fboundp 'markdown-mode) (markdown-mode))
-              (t (text-mode)))
+        (toko-format-mode toko-default-format)
         (toko-capture-mode 1)
         (toko-paper-remap))
       (setq toko-capture--target (list board agent)))

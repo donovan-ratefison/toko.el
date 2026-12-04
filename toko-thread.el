@@ -34,7 +34,6 @@
 (declare-function org-escape-code-in-string "org-src" (s))
 (declare-function org-unescape-code-in-string "org-src" (s))
 (declare-function org-src-get-lang-mode "org-src" (lang))
-(declare-function markdown-mode "markdown-mode" ())
 (declare-function toko-stack-follow-up "toko-stack" (card parent title &optional body format))
 (declare-function toko-stack-send-from "toko-stack" (cards fn))
 
@@ -934,9 +933,7 @@ This is in `kill-buffer-hook' of the composer."
   "Give the current buffer the look of the composer: one card on the thread column.
 The header line has the label and the counts, the text has the surface
 of the cards, the mode line has Cancel and Send."
-  (cond ((eq toko-default-format 'org) (org-mode))
-        ((fboundp 'markdown-mode) (markdown-mode))
-        (t (text-mode)))
+  (toko-format-mode toko-default-format)
   (toko-thread-compose-mode 1)
   (face-remap-add-relative 'default 'toko-thread-answer 'toko-thread)
   (when (facep 'margin)
@@ -1192,9 +1189,7 @@ a new buffer."
           (message "The thread is in %s" file))
       (with-current-buffer (generate-new-buffer name)
         (insert text)
-        (cond ((eq format 'org) (org-mode))
-              ((fboundp 'markdown-mode) (markdown-mode))
-              (t (text-mode)))
+        (toko-format-mode format)
         (goto-char (point-min))
         (pop-to-buffer (current-buffer))))))
 
