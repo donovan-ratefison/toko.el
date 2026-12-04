@@ -411,7 +411,7 @@ the tables keep a fixed pitch and the headings use the ink face."
                (menu (rary-context-menu hit 0 0)))
           (should (equal (toko-format-test--top menu)
                          '("Edit" "Send to agent..." "Send" "Remind me..." "Tags..." "Color" "Format" "Copy"
-                           "Arrange" "Archive" "More")))
+                           "Arrange" "Archive" "Move to board..." "More")))
           (should (lookup-key menu [toko-menu-send toko-send-later]))
           (should (lookup-key menu [toko-menu-copy toko-copy-text]))
           (should (equal (nth 2 (assq 'copy (cdr (lookup-key menu [toko-menu-copy])))) "Copy card"))

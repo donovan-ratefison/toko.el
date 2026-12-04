@@ -68,6 +68,50 @@ The timer of a scheduled send of the card finds no row and does nothing."
                  (lambda (&rest _) (error "No send must start"))))
         (toko-queue--due (toko-queue--file) scheduled)))))
 
+;;; Move to board
+
+(ert-deftest toko-delete-test-move ()
+  "M moves the cards to an open board and to a closed board.
+The cards go at the right of the cards there; a card that the board
+has keeps its place.  The nodes and their edges leave this board."
+  (should (eq (keymap-lookup toko-board-mode-map "M") #'toko-move-to-board))
+  (toko-test--with-db
+    (let* ((one (toko-card-create :title "One"))
+           (two (toko-card-create :title "Two"))
+           (a (toko-test--open "A"))
+           (b (toko-test--open "B"))
+           (c (toko-board-create "C"))
+           (b-board (buffer-local-value 'toko--board b))
+           kept)
+      (with-current-buffer b
+        (setq kept (toko-place-card two))
+        (rary-move-node kept 100 50)
+        (toko-flush))
+      (with-current-buffer a
+        (let ((n1 (toko-place-card one))
+              (n2 (toko-place-card two)))
+          (rary-add-edge n1 n2)
+          (toko-flush)
+          (toko-move-to-board (list (rary-node n1) (rary-node n2)) b-board)
+          (should-not (rary-nodes))
+          (should-not (rary-edges))
+          (should (= (toko-delete-test--rows "placements" "board" toko--board) 0))
+          (should (= (toko-delete-test--rows "edges" "board" toko--board) 0))))
+      (with-current-buffer b
+        (let ((n1 (rary-node-id (toko--card-node one))))
+          (should (= (rary-node-x (rary-node n1)) (+ 100 (rary-node-w (rary-node kept)) 80)))
+          (should (= (rary-node-y (rary-node n1)) 50))
+          (should (= (rary-node-x (rary-node kept)) 100))
+          (should (equal (toko-card-boards one) (list b-board)))
+          ;; A closed board gets a placement with a new node ID.
+          (toko-move-to-board (list (rary-node n1)) c)
+          (should (equal (toko-card-boards one) (list c)))
+          (should (equal (toko--select "SELECT node, x, y FROM placements WHERE board = ?" (list c))
+                         '(("n1" 0.0 0.0))))))
+      (should (equal (toko-card-boards two) (list b-board)))
+      (with-current-buffer (toko-open-board c)
+        (should (equal (rary-node-title (toko--card-node one)) "One"))))))
+
 (ert-deftest toko-delete-test-flush ()
   "A flush after the delete does not make the card again."
   (toko-test--with-db

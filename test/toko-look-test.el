@@ -318,13 +318,13 @@ a card of a thread and an answer; a row runs its action."
               (should (equal (toko-look-test--rows)
                              '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image"
                                "Duplicate" "Color..." "Tags..." "Format: Org" "History" "View thread" "Reply"
-                               "Open in terminal" "Collapse chain" "Archive" "Remove from board..." "Delete for good...")))
+                               "Open in terminal" "Collapse chain" "Archive" "Move to board..." "Remove from board..." "Delete for good...")))
               (rary-panel-cancel))
             (toko-card-more q)
             (should (equal (toko-look-test--rows)
                            '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image"
                              "Duplicate" "Color..." "Tags..." "Format: Markdown" "History" "View thread"
-                             "Collapse chain" "Archive" "Remove from board..." "Delete for good...")))
+                             "Collapse chain" "Archive" "Move to board..." "Remove from board..." "Delete for good...")))
             (let ((rows (plist-get (car (plist-get (car (plist-get (rary-panel) :sections)) :items))
                                    :rows)))
               (should (equal (plist-get (nth 4 rows) :badge) "w"))
@@ -342,7 +342,7 @@ a card of a thread and an answer; a row runs its action."
             (should (equal (toko-look-test--rows)
                            '("Edit" "Send to agent..." "Send later..." "Remind me..." "Copy text" "Copy image"
                              "Duplicate" "Color..." "Tags..." "Format: Markdown" "History" "Collapse chain" "Archive"
-                             "Remove from board..." "Delete for good...")))
+                             "Move to board..." "Remove from board..." "Delete for good...")))
             (cl-letf (((symbol-function 'toko-read-tags) (lambda (_) '("todo"))))
               (let ((last-input-event ?j))
                 (rary-panel--set 'pick 'toko-tags))

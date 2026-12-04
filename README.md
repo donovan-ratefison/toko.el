@@ -408,6 +408,7 @@ above it.
 | `C-y` | `toko-yank` | Paste the image of the clipboard in the selected card, or in a new card. Without an image, paste the copied cards (see [Paste an image](#paste-an-image)). |
 | `DEL`, `<delete>` | `toko-archive` | Archive the selected cards and delete the selected edges, as one undo step (see [Archive](#archive)). |
 | `S-<delete>` | `toko-remove-from-board` | Remove the selection from the board, after a question. The cards stay in the library. |
+| `M` | `toko-move-to-board` | Move the selected cards to another board, or to a new board (see [Archive](#archive)). |
 | `D` | `toko-delete-card` | Delete the selected cards for good, after a question: they leave the database, all boards and the library. No undo. |
 | `H` | `toko-toggle-archived` | Show or hide the archived cards of the board. |
 | `m` | `toko-toggle-minimap` | Show or hide the minimap of the board. The board keeps the choice. |
@@ -482,6 +483,7 @@ A key shows as Emacs writes it, from the keymap of the board. The context menu o
 | Copy | Copy text (`w`), Copy image (`W`, dim when the card has no image), Copy card, Cut card, Duplicate. |
 | Arrange | Group, Link to a new node, Fit height to text, Zoom to node, Bring to front, and on a card with an arrow Collapse chain (`K`) and Tidy chain (`y`). |
 | Archive | Archive the card (`DEL`), or Restore an archived card (`U`). |
+| Move to board... | Move the selected cards to another board (`M`). |
 | More | Rename..., Edit in side window, Edit at the bottom, History (`h`), Insert image into the card..., Remove from board... (`S-<delete>`), Delete for good... (`D`), and each other item. |
 
 The context menu of the background:
@@ -596,6 +598,13 @@ A board does not fill up: archive the cards that you do not need now.
   only archived cards says "All cards are archived" with the key `H`.
 - `S-<delete>` (Remove from board...) removes the node and its
   placement after a question. The card stays in the library.
+- `M` (Move to board... in the context menu, the More panel and the
+  command palette) moves the selected cards to the board that you
+  choose, or to a new board. The cards go at the right of the cards of
+  that board, one under the other. A card that the board already has
+  keeps its place there. The nodes and their edges leave this board,
+  as one undo step: an undo brings the cards back here, and they stay
+  on the other board too.
 - `D` (Delete for good... in the More panel and in the More submenu of
   the context menu, Delete... in the library panel) deletes the
   selected cards from the database after a question. The cards leave

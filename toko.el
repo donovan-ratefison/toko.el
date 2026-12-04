@@ -1347,6 +1347,7 @@ A board in its kill has no canvas (`rary--free'): it is skipped too."
   "<delete>" #'toko-archive
   "<deletechar>" #'toko-archive
   "S-<delete>" #'toko-remove-from-board
+  "M" #'toko-move-to-board
   "D" #'toko-delete-card
   "H" #'toko-toggle-archived
   "U" #'toko-restore)
@@ -1543,10 +1544,11 @@ On a new database, show the welcome panel."
   (prog1 (toko-open-board (or (caar (toko-boards)) (toko-board-create "Inbox")))
     (toko-ui-welcome)))
 
-(defun toko--read-board (prompt &optional new)
+(defun toko--read-board (prompt &optional new except)
   "Read a board name with PROMPT and return its ID.
-With NEW non-nil, the choice \"New board...\" reads a name and makes a board."
-  (let* ((boards (toko-boards))
+With NEW non-nil, the choice \"New board...\" reads a name and makes a board.
+The board EXCEPT is not a choice."
+  (let* ((boards (cl-remove except (toko-boards) :key #'car))
          (names (append (mapcar #'cadr boards) (and new '("New board..."))))
          (choice (completing-read prompt names nil t)))
     (if (and new (equal choice "New board..."))
@@ -1851,7 +1853,7 @@ VALUE.  The other items show KEYS."
     ("Arrange" rary-group rary-ungroup rary-group-select-members link-new rary-text-fit
      zoom-to raise toko-stack-collapse toko-tidy-chain)
     "--"
-    toko-archive toko-restore
+    toko-archive toko-restore toko-move
     ("More" rename rary-text-edit-side rary-text-edit-bottom toko-history
      rary-image-insert-into-card rary-text-visit-source rary-text-detach delete toko-delete))
   "Layout of the context menu of a card, as in the Toko app.
@@ -2375,6 +2377,7 @@ A click on a row, or `RET', calls FN with the value of the row."
     (toko-tidy-chain "Tidy chain" toko-tidy-chain nil :not (menu more))
     (toko-restore "Restore" toko-restore "restore" :if (toko--archived-node-p node))
     (toko-archive "Archive" toko-archive "archive" :if (not (toko--archived-node-p node)))
+    (toko-move "Move to board..." toko-move-to-board "board")
     ;; The Delete item of rary: the node leaves the board, the card stays.
     (delete "Remove from board..." toko-remove-from-board "delete")
     (toko-delete "Delete for good..." toko-delete-card "delete"))
@@ -2660,6 +2663,57 @@ The change is one undo step."
       (when archived
         (toko--drop-placements archived)))
     (toko-flush)))
+
+;; A move is a remove from this board and a placement on the other
+;; board.  An undo on this board brings the card back here, and the
+;; card stays on the other board.
+(defun toko-move-to-board (nodes board)
+  "Move the card NODES of this board to BOARD.
+The cards go at the right of the cards of BOARD, one under the other.
+A card that BOARD already has keeps its place there.  The nodes and
+their edges leave this board, as one undo step.  Interactively, move
+the selected cards, and read BOARD, or \"New board...\"."
+  (interactive (progn (toko--board-check)
+                      (list (toko--card-nodes) (toko--read-board "Move to board: " t toko--board))))
+  (toko--board-check)
+  (when (eql board toko--board)
+    (user-error "The cards are on this board"))
+  (toko-flush)
+  (let ((buf (toko--board-buffer board)))
+    (when buf
+      (with-current-buffer buf (toko-flush)))
+    (pcase-let ((`(,x ,y) (car (toko--select "SELECT max(x + w), min(y) FROM placements WHERE board = ?"
+                                             (list board)))))
+      (setq x (if x (+ x 80) 0) y (or y 0))
+      (dolist (node nodes)
+        (let ((card (toko--node-card node))
+              (w (rary-node-w node))
+              (h (rary-node-h node)))
+          (unless (toko--select "SELECT 1 FROM placements WHERE board = ? AND card = ?" (list board card))
+            (if buf
+                (with-current-buffer buf
+                  (let ((row (toko-card card)))
+                    (apply #'rary-add-node :x x :y y :w w :h h
+                           :data (list :card card :tags (plist-get row :tags))
+                           (toko--node-plist row))))
+              ;; A closed board: a node ID after the IDs of the board (see `toko--load').
+              (toko--exec "INSERT INTO placements (board, node, card, x, y, w, h, kind)
+                             VALUES (?1, 'n' || (1 + coalesce((SELECT max(CAST(substr(id, 2) AS INTEGER))
+                                       FROM (SELECT node AS id FROM placements WHERE board = ?1
+                                             UNION ALL SELECT id FROM edges WHERE board = ?1)
+                                       WHERE id GLOB '[a-z][0-9]*'), 0)), ?2, ?3, ?4, ?5, ?6, 'card')"
+                          (list board card x y w h)))
+            (setq y (+ y h 40))))))
+    (when buf
+      (with-current-buffer buf (toko-flush))))
+  (let ((archived (cl-remove-if-not #'toko--archived-node-p nodes)))
+    (rary-undo-group
+      (rary-delete-nodes (mapcar #'rary-node-id nodes))
+      (when archived
+        (toko--drop-placements (mapcar #'rary-node-id archived)))))
+  (toko-flush)
+  (run-hooks 'toko-cards-changed-hook)
+  (toko--tell (format "%s moved to %s" (toko--count (length nodes) "card") (toko-board-name board))))
 
 (defun toko-delete-cards (cards &optional confirm)
   "Delete CARDS (a list of card IDs) for good, from the database.
