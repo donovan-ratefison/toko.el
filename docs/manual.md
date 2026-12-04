@@ -26,6 +26,15 @@ For a short overview, see the [README](../README.md).
 - [Stacks](#stacks)
 - [Reminders](#reminders)
 - [History](#history)
+- [Works with Emacs](#works-with-emacs)
+  - [Links to cards](#links-to-cards)
+  - [Bookmarks](#bookmarks)
+  - [Project boards](#project-boards)
+  - [Completion](#completion)
+  - [The thread view](#the-thread-view)
+  - [Capture from the web browser](#capture-from-the-web-browser)
+  - [Calendar and Org agenda](#calendar-and-org-agenda)
+  - [Markdown mode](#markdown-mode)
 - [Export and import a board](#export-and-import-a-board)
 - [Import from Toko](#import-from-toko)
 - [Where the data lives](#where-the-data-lives)
@@ -344,6 +353,9 @@ its key), `toko-rename-board`,
 `toko-delete-board` (it asks
 first; the cards stay in the library), `toko-set-board-directory`
 (the directory of the agents of the board).
+
+To open the board of a project, see [Project boards](#project-boards).
+A board can be a bookmark: see [Bookmarks](#bookmarks).
 
 The action bar of a card (rest the pointer on a card) has 6 buttons at
 most, in this order:
@@ -891,6 +903,9 @@ card goes to a board that does not show: your windows and your point
 do not change.  The card is in the database at once, so the library
 shows it.
 
+To make a card from a page of your web browser, see
+[Capture from the web browser](#capture-from-the-web-browser).
+
 Suggested global keys:
 
 ```elisp
@@ -938,8 +953,8 @@ the card on that board.
 ### The capture buffer
 
 The first line is the title, the rest is the body.  The buffer is in
-Org mode, or in the Markdown mode after `toko-default-format` (Text
-mode when `markdown-mode` is not installed).
+Org mode, or in the Markdown mode after `toko-default-format` (see
+[Markdown mode](#markdown-mode)).
 
 | Key | Mouse | Action |
 |---|---|---|
@@ -1971,6 +1986,8 @@ that Org reads as you type.
 - The Tasks panel shows the scheduled sends in its section Planned:
   edit the choices or the time, send now, or cancel (see
   [Tasks and inbox](#tasks-and-inbox)).
+- The diary and the Org agenda can show the scheduled sends: see
+  [Calendar and Org agenda](#calendar-and-org-agenda).
 
 `M-x toko-scheduled` (`S` on a board, or Scheduled sends in the context
 menu of the board background) lists the scheduled sends: card, agent,
@@ -2329,6 +2346,10 @@ A thread has one buffer: open it again and you get the same buffer.
 | `g` | Refresh | Read the thread again. |
 | `q` | Close | Kill the thread buffer and its composer, and give the window back: the window shows the board again, or goes when the thread opened in a new window. Close asks first when the composer has text. |
 
+A thread can be a bookmark, and `org-store-link` on a message gives an
+Org link to its card: see [Bookmarks](#bookmarks) and
+[Links to cards](#links-to-cards).
+
 ### Reply and fork
 
 `r` opens the composer (the buffer `*toko reply*`) under the thread, in
@@ -2550,6 +2571,8 @@ the time. `RET` (Set) sets the reminder, and a toast says
   Press J on a board.".
 - A delete of the card also deletes its reminder. The export of a board
   does not keep the reminders.
+- The diary and the Org agenda can show the reminders: see
+  [Calendar and Org agenda](#calendar-and-org-agenda).
 
 ## History
 
@@ -2581,7 +2604,7 @@ Two equal versions next to each other show as one row.
 
 | Key | Header line | Action |
 |---|---|---|
-| `RET`, `v` | View | Show the version at point in a read-only buffer, in the format of the card (Org, or Markdown when `markdown-mode` is installed, else text), in the card font. `q` closes it. |
+| `RET`, `v` | View | Show the version at point in a read-only buffer, in the format of the card (Org or Markdown, see [Markdown mode](#markdown-mode)), in the card font. `q` closes it. |
 | `=` | Diff | Show the diff of the version at point against the current text (see below). |
 | `e` | Ediff | Compare the version at point and the current text with `ediff`, in the same frame. The end of the session (`q`) kills the two buffers of the versions. |
 | `m` | Mark | Mark the version at point (the badge `Marked` shows on its row), or remove the mark. With a mark, `=` and `e` compare the marked version and the version at point, in place of the current text. |
@@ -2602,6 +2625,234 @@ as toko (see [Light and dark](#light-and-dark)). A hunk starts with
 ![A diff of an old version against the current text](history-diff.png)
 
 From Lisp, `(toko-history CARD)` takes a card ID or the node of a card.
+
+## Works with Emacs
+
+toko.el works with the built-in features of Emacs: Org links,
+bookmarks, projects, completion, the diary, the Org agenda and
+org-protocol. Each part below gives the setup when a feature needs one.
+
+### Links to cards
+
+A link to a card has the type `toko:` and the ID of the card.
+
+| Format | Link |
+|---|---|
+| Org | `[[toko:ID][Title]]` |
+| Markdown | `[Title](toko:ID)` |
+
+Copy link (`toko-copy-link`) puts the links of the selected cards in
+the kill ring, one link per line, in the format of
+`toko-default-format`. Copy link is in the More panel of a card, in the
+group Actions of the command palette and in the Copy submenu of the
+context menu of a card. It has no key. A toast says "Link copied:
+TITLE", or "3 links copied" for 3 cards.
+
+| Where | Key or mouse | Action |
+|---|---|---|
+| A card on a board | click the link, or Follow link in the context menu | Open the card of the link. |
+| A board | `C-c C-o` | Open the card of the link of the selected card. When the card has more links, choose one first. |
+| An Org buffer | `C-c C-o` on the link, or click the link | Open the card of the link. |
+
+Store a link in Org, then insert it:
+
+1. On a board, select one card. In a thread, put point on a message.
+2. `M-x org-store-link` (the Org manual suggests the global key
+   `C-c l`). Org keeps the link, with the title of the card as its
+   description. With no selected card or with more than one, toko gives
+   no link.
+3. In an Org buffer, `C-c C-l` (`org-insert-link`), then `RET`: the
+   last link that you stored is the default.
+
+Choose a card by its title: in an Org buffer, `C-c C-l`, type `toko:`,
+then `RET`. The prompt "Card: " shows the titles and the tags of the
+cards that are not archived (500 at most, the last changed first).
+`TAB` completes a title. Then Org reads the description of the link.
+
+A link opens its card on one board:
+
+1. When a stack hides the card: the board of the stack. The editor of
+   the card opens.
+2. On a board that has the card: this board.
+3. Else the board with the card that you opened last.
+4. A card on no board goes to the current board, else to the board
+   that you opened last, else to a new board "Inbox".
+
+From a board, the other board shows in the same window, as
+`toko-switch-board`. From another buffer, for example an Org file, the
+board shows in another window. The card is selected and shows in the
+window. An archived card comes back from the archive first, as with
+Restore. A link to a card that does not exist gives "No card with the
+ID ID".
+
+### Bookmarks
+
+A board and a thread can be Emacs bookmarks.
+
+| Key | Action |
+|---|---|
+| `C-x r m` | On a board or in a thread: make a bookmark (`bookmark-set`). |
+| `C-x r b` | Open a bookmark (`bookmark-jump`). |
+| `C-x r l` | List the bookmarks (`list-bookmarks`). |
+
+- The default name of the bookmark of a board is the name of the
+  board. The bookmark finds the board by its ID, so it works after a
+  rename of the board.
+- The default name of the bookmark of a thread is "Thread: TITLE",
+  with the title of the first card of the thread.
+- Each command that reads the Emacs bookmarks shows them too, for
+  example `consult-bookmark` of the package Consult.
+
+### Project boards
+
+`M-x toko-project-board` opens the board of the current project: the
+board whose agent directory is the root folder of the project. Outside
+a project, Emacs asks for a project first. Agent directory of this
+board... in the command palette (`toko-set-board-directory`) sets the
+agent directory of a board: then `toko-project-board` finds this board
+for the project of this folder.
+
+`C-x p p` (`project-switch-project`) shows the menu of the commands of
+a project. toko adds "Toko board" with the key `t` to this menu, when
+`project-switch-commands` is a list (the default).
+
+When no board has the project folder as its agent directory:
+
+1. toko asks: `No toko board for ~/dev/app/.  Make the board "app" with
+   this folder for the agents?`. The name is the name of the project
+   (`project-name`), by default the name of its folder.
+2. `y` makes the board, sets its agent directory to the project folder
+   and opens the board. A toast says "Agents of this board run in
+   ~/dev/app/". `n` does nothing.
+3. When a board "app" exists already, toko reads the name of the new
+   board. The default is "app 2". A name that exists gives an error.
+
+### Completion
+
+The prompts of toko give a completion category and an annotation to
+each choice.
+
+| Category | Prompts | Annotation |
+|---|---|---|
+| `toko-board` | A board: `toko-switch-board`, Move to board..., `C-u M-x toko-capture`, `toko-export-board` | The number of cards that are not archived: `6 cards`. |
+| `toko-card` | A card: `toko-find` (`j`), the `toko:` links in Org | The boards of the card and the date of its last change: `Inbox, Ideas  4 Dec`. |
+| `toko-tag` | A tag: Tags... (`toko-set-tags`), `toko-tag-rename`, `toko-tag-delete`, `toko-library-filter-tag` | The number of cards with the tag that are not archived: `12 cards`. |
+| `toko-agent` | An agent: `toko-send-region`, `toko-send-each`, `toko-agent-clear-context`, `toko-agent-remove` | The kind of the agent, the model of the last send to it and its directory: `claude · opus · ~/dev/app`. |
+
+- In plain Emacs, the annotations show after the choices in the
+  buffer `*Completions*`.
+- Marginalia has no annotator of its own for these categories, so it
+  keeps the annotations of toko.
+- Embark finds the type of a choice from its category: you can give a
+  category your own actions in `embark-keymap-alist`. A choice of
+  `toko-card` is the title and the tags of a card, not its ID.
+
+### The thread view
+
+The thread view of a card (`v`, see [Threads](#threads)) works with
+imenu, outline and goto-address of Emacs.
+
+| Key or mouse | Action |
+|---|---|
+| `TAB` on the heading line of a message | Fold or show this message. A folded message shows its heading line only. |
+| `S-TAB` on a heading line | Fold or show all the messages. The choices, the reply line and the line "is answering" stay visible. |
+| `M-g i` (`imenu`) | Go to a message: the choices are "NAME: TITLE", for example "claude: Fix the parser". `consult-imenu` of the package Consult works too. |
+| A click on a link | Open the link with the rules of the links in the cards: a web or mail link in the web browser, a file link in Emacs, a `toko:` link on its board (see [Links to cards](#links-to-cards)). Other link types give an error and never run. |
+| A click on a URL | Open the URL in the web browser. A URL in code is a link too. |
+| A click on a file reference | Open the file in another window, at the line and the column of the reference. |
+
+- A file reference is a file name with a slash or an extension, with
+  an optional line and column, for example `toko-thread.el:231`,
+  `src/app/main.py:12:5` or `docs/manual.md`. It is a link only when
+  the file exists in the folder of the agent of the answer (its
+  directory, else the agent directory of the board), or when it is an
+  absolute path that exists.
+- An agent on another machine (a folder `/ssh:...`) gives no file
+  references: the thread view makes no network call when it shows.
+- A new answer or `g` shows the thread again, with all messages
+  shown.
+
+
+### Capture from the web browser
+
+A link `org-protocol://toko` makes a card from the page of your web
+browser.
+
+- The title of the card is the title of the page, else its URL.
+- The text of the card is the selected text of the page as a quote,
+  then a link to the page. The format is `toko-default-format`: an Org
+  `#+begin_quote` block, or Markdown lines that start with `>`.
+- The card goes to the board `toko-capture-board`, with the tags
+  `toko-capture-tags`. The board does not show. The Emacs frame comes
+  to the front and says `Card "TITLE" is on board Inbox`.
+
+Setup:
+
+1. Start the Emacs server: `(server-start)` in your init file.
+2. Set up the handler of the `org-protocol://` links of your desktop:
+   it runs `emacsclient`. This is the standard setup of org-protocol:
+   see [Protocols](https://orgmode.org/manual/Protocols.html) in the
+   Org manual.
+3. Load org-protocol in your init file, after toko:
+
+   ```elisp
+   (require 'toko)
+   (server-start)
+   (require 'org-protocol)
+   ```
+
+4. In the web browser, make a bookmark with this address:
+
+   ```
+   javascript:location.href='org-protocol://toko?'+new URLSearchParams({url:location.href,title:document.title,body:String(window.getSelection())})
+   ```
+
+Select text on a page, then click the bookmark. Without a selection,
+the card has the link only.
+
+### Calendar and Org agenda
+
+The diary of Emacs and the Org agenda can show the reminders and the
+scheduled sends. Put this line in your diary file (`diary-file`), or
+under a heading of a file of `org-agenda-files`:
+
+```org
+* toko
+%%(toko-diary)
+```
+
+Each day then shows one line per reminder and per scheduled send, in
+the order of the times:
+
+```
+10:30 Reminder: Refactor the parser
+23:59 Send to claude: Write the docs
+```
+
+- The diary: `M-x diary`, or `d` on a day of `M-x calendar`.
+- The Org agenda puts each line at its time in the time grid. The
+  category of the line is the name of the Org file. A property
+  `CATEGORY` on the heading changes it.
+- In the Org agenda, the title is a link to the card. A click on the
+  title, or `C-c C-o` on the line, opens the card on its board (see
+  [Links to cards](#links-to-cards)). `RET` goes to the line
+  `%%(toko-diary)` in the Org file.
+- `g` in the Org agenda reads the reminders and the sends again.
+- The lines are read only. To change a reminder, use `@` (see
+  [Reminders](#reminders)). To change a scheduled send, use the Tasks
+  panel (see [Tasks and inbox](#tasks-and-inbox)). `toko-diary` reads
+  the database only: it starts no send and opens no board.
+
+### Markdown mode
+
+The buffers of toko with the text of a card (the card editor, the
+editor of a card in a stack, the capture buffer, the reply composer of
+a thread and the versions of the history) show Markdown text in
+`markdown-mode` when the package is installed. Else they use
+`markdown-ts-mode` when Emacs has tree-sitter and the grammars
+`markdown` and `markdown-inline`. Else they use `text-mode`. The Emacs
+that `scripts/install.sh` builds has no tree-sitter: install the
+package markdown-mode for the Markdown look.
 
 ## Export and import a board
 

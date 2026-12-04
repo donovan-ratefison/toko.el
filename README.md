@@ -93,6 +93,7 @@ claude adds 3 step cards with the tag `agent-pi` or `agent-claude`.
 - **Prompts that you keep.** Cards are Org or Markdown text with tags, a full text search and a history.
 - **Tags that you can see.** Each tag has a color and a style (the 10 presets of Toko).
 - **One key for all.** `C-k` shows the command palette.
+- **Part of Emacs.** Links to cards in Org, bookmarks, project boards, the Org agenda and a capture from the web browser with org-protocol. See [Works with Emacs](docs/manual.md#works-with-emacs).
 
 toko.el is a client of [rary](https://github.com/donovan-ratefison/rary),
 a node canvas for Emacs. Status: experimental.
