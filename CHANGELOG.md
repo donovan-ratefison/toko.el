@@ -31,6 +31,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- The README is short. The full reference is in `docs/manual.md`, and the button Open the guide of the welcome panel shows it.
 - The buttons of the header lines of toko (the card editor, the capture, the editor of a card in a stack) are flat text with a padding, as the buttons of the rary editor (face `rary-text-button`), in place of boxed buttons.
 - The editor of a card has the look of a card: the text in the sans family of `variable-pitch`; the tables, the code and the Org metadata in `fixed-pitch` (also under a theme that removes it, such as Modus); the headings at the sizes of a card (1.44 and 1.2) in the ink color of the board (new face `toko-editor-heading`); a line spacing of 0.25 and fringes of 20 pixels in the paper color. The changes are local to the editor buffer.
 - The editor of a card aligns its tables when it opens (`org-table-align`, `markdown-table-align`). The alignment changes only spaces and rule lines and is not a change of the card: the buffer stays not modified, and Cancel does not ask. The editor gets the width of its widest table (`rary-text-edit-width` of rary), up to about the width of the board window. A table that is wider than that keeps its text, and its long rows wrap as text.

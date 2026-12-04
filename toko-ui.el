@@ -1144,7 +1144,7 @@ Its banner is the logo of toko at rest (see toko-logo.el)."
   (unless (eq action 'change)
     (toko-set-setting "welcome-seen" t)
     (pcase action
-      ('guide (toko-ui--open-guide "README.md"))
+      ('guide (toko-ui--open-guide "docs/manual.md"))
       ('agent-guide (toko-agent-guide))
       ('import (call-interactively #'toko-import)))))
 

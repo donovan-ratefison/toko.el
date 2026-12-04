@@ -1,4 +1,4 @@
-;;; docs-shots.el --- The screenshots of the README on a private X server  -*- lexical-binding: t; -*-
+;;; docs-shots.el --- The screenshots of the manual (docs/manual.md) on a private X server  -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 

@@ -158,8 +158,8 @@ with the agent of the answer. `RET` sends the reply.
   answer card does not show it.
 - An answer shows 5 choices at most.
 
-Details: [Reply contract](../README.md#reply-contract) and
-[Choices](../README.md#choices).
+Details: [Reply contract](manual.md#reply-contract) and
+[Choices](manual.md#choices).
 
 ## See what the agent changed
 
@@ -218,7 +218,7 @@ To undo one block of changes, put the cursor in it and press
   ran in the same project at the same time, the changes buffer says it
   on its first line.
 
-Details: [Review changes](../README.md#review-changes).
+Details: [Review changes](manual.md#review-changes).
 
 ## The board becomes a plan
 
@@ -280,8 +280,8 @@ agent of its tag.
 - It is not a sandbox. The agent runs as your user and gets the socket
   of your Emacs, so any command of the agent can run Lisp in Emacs.
 
-Details: [toko-board](../README.md#toko-board) and
-[Send each](../README.md#send-each).
+Details: [toko-board](manual.md#toko-board) and
+[Send each](manual.md#send-each).
 
 ## The agent remembers your old cards
 
@@ -348,7 +348,7 @@ you which cards it used, with their title, date and ID.
 - It does not search the archived cards.
 - An agent on another machine cannot read your cards.
 
-Details: [toko-recall](../README.md#toko-recall).
+Details: [toko-recall](manual.md#toko-recall).
 
 ## The agent uses a big machine
 
@@ -409,7 +409,7 @@ the conversation stay on your computer.
   Choose list (see [The agent asks, you click](#the-agent-asks-you-click)).
 - It runs 3 jobs at the same time at most.
 
-Details: [toko-machines](../README.md#toko-machines).
+Details: [toko-machines](manual.md#toko-machines).
 
 ## An agent on another machine
 
@@ -483,7 +483,7 @@ the other machine.
 - The skills `toko-recall` and `toko-board` do not work there: they
   need your computer.
 
-Details: [Agents on another machine](../README.md#agents-on-another-machine).
+Details: [Agents on another machine](manual.md#agents-on-another-machine).
 
 ## Show a screenshot to the agent
 
@@ -522,7 +522,7 @@ pi reads the image.
 - A `plain` agent gets the name, but reads the image only when the
   program can.
 
-Details: [Paste an image](../README.md#paste-an-image).
+Details: [Paste an image](manual.md#paste-an-image).
 
 ## Continue in a terminal
 
@@ -580,7 +580,7 @@ knows what you said in the terminal.
   stay in the terminal.
 - A `plain` agent has no conversation to open.
 
-Details: [Open in terminal](../README.md#open-in-terminal).
+Details: [Open in terminal](manual.md#open-in-terminal).
 
 ## Send to a session that you run
 
@@ -640,7 +640,7 @@ live node, or use Answer... in its action bar.
   reply in the action bar does it at once.
 - toko does not press Enter in a question for you: you choose.
 
-Details: [herdr-core agents](../README.md#herdr-core-agents).
+Details: [herdr-core agents](manual.md#herdr-core-agents).
 
 ## Which feature for which need
 
