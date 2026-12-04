@@ -39,6 +39,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Fixed
 
 - `make run` activates the package markdown-mode of your Emacs, when it is installed, and no other package. Before, the clean Emacs did not activate it, and the editor opened each Markdown card in text-mode.
+- herdr-core agents: the folder of an agent terminal is the folder of its program now, not the folder where the terminal started. The Send dialog showed `~/dev/tadidy` for a claude that ran in `~/dev/admin-mx`, and Review changes took the git tree of the wrong folder. `hc ls` gives only the start folder, so `toko-herdr-list` reads the folder of each agent terminal with `hc get` (`foreground.cwd`).
 - A reply, a capture or a terminal import whose first line is longer than 80 characters no longer loses its end: the title is cut, and the whole line stays at the top of the body (`toko-capture--split`). A one-line reply of the chat view lost all text after 80 characters.
 - herdr-core: in the chat view of a thread, `r` and the reply line write to the terminal of the last answer, as for a direct agent. They asked for an agent in the minibuffer. The thread shows the label of the session (`claude · rary / Emacs-Toko`), not the key `herdr-core:t36`.
 - herdr-core: a stop of the watcher (`toko-herdr-watch-stop`) no longer leaves an `hc events` process that toko does not know. `delete-process` runs the sentinels of the other processes, and a sentinel could start a new watcher during the stop.

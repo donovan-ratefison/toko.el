@@ -35,6 +35,7 @@
 ;;
 ;; A terminal is the plist (:address :machine :agent :name :status
 ;; :where :cwd :state :agent-p).  :machine is nil on this computer.
+;; :cwd is the folder of the program of the terminal now.
 ;; :status is the symbol idle, working, blocked, done (or another word
 ;; of hc), or nil for a program without a status.  :agent-p is nil for
 ;; a shell.  A machine is the plist (:name :state :why).
@@ -200,7 +201,9 @@ In \"hc ls\", :status is a word and :agent and :where are fields.  In
           :name (plist-get json :name)
           :status (and state (intern state))
           :where (or (plist-get json :where) (plist-get (plist-get json :labels) :where))
-          :cwd (plist-get json :cwd)
+          ;; :cwd of hc is the folder where the terminal started; the
+          ;; program can be in another folder now.
+          :cwd (or (plist-get (plist-get json :foreground) :cwd) (plist-get json :cwd))
           :state (plist-get json :state)
           :agent-p (and state (not (member agent toko-herdr-shells)) t))))
 
@@ -216,8 +219,27 @@ In \"hc ls\", :status is a word and :agent and :where are fields.  In
 
 (defun toko-herdr-list (callback)
   "Call CALLBACK with the live terminals and the machines of hc.
-The result is (:terminals LIST :machines LIST)."
-  (toko-herdr--run '("ls" "--json") callback #'toko-herdr--list))
+The result is (:terminals LIST :machines LIST).  \"hc ls\" gives the
+start folder of a terminal only: the :cwd of each agent terminal comes
+from \"hc get\", the folder of its program now."
+  (toko-herdr--run
+   '("ls" "--json")
+   (toko-herdr--then
+    callback
+    (lambda (list)
+      (let* ((agents (cl-remove-if-not (lambda (term) (plist-get term :agent-p))
+                                       (plist-get list :terminals)))
+             (left (length agents)))
+        (if (zerop left)
+            (funcall callback list)
+          (dolist (term agents)
+            (toko-herdr-get (plist-get term :address)
+                            (lambda (live)
+                              (unless (toko-herdr-error-p live)
+                                (plist-put term :cwd (plist-get live :cwd)))
+                              (when (zerop (cl-decf left))
+                                (funcall callback list)))))))))
+   #'toko-herdr--list))
 
 (defun toko-herdr-get (address callback)
   "Call CALLBACK with the terminal plist of ADDRESS."

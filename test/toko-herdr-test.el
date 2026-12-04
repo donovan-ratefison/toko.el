@@ -73,14 +73,19 @@ in a real session: a callback of hc must not need the board buffer."
   "The output of \"hc ls --json\", as hc 0.1.22 writes it.")
 
 (ert-deftest toko-herdr-test-list ()
-  "A list: local and remote terminals, agents and shells, machines."
+  "A list: local and remote terminals, agents and shells, machines.
+The folder of an agent terminal is the folder of its program (\"hc get\"),
+else the start folder of \"hc ls\"."
   (toko-herdr-test--with-fake
     (toko-herdr-test--file "ls.json" toko-herdr-test--ls)
+    (toko-herdr-test--file "get-t2g.json"
+                           "{\"address\":\"t2g\",\"cwd\":\"/home/u/app\",\"foreground\":{\"cwd\":\"/home/u/mx\",\"name\":\"claude\"},\"state\":\"live\",\"status\":{\"app\":\"claude-code\",\"state\":\"idle\"}}")
     (let* ((result (toko-herdr-test--sync #'toko-herdr-list))
            (terminals (plist-get result :terminals)))
       (should (equal (car terminals)
                      '(:address "t2g" :machine nil :agent "claude-code" :name nil :status idle
-                       :where "rary / Emacs-Toko" :cwd "/home/u/app" :state "live" :agent-p t)))
+                       :where "rary / Emacs-Toko" :cwd "/home/u/mx" :state "live" :agent-p t)))
+      (should (equal (plist-get (nth 4 terminals) :cwd) "/home/u/web"))
       (should (equal (mapcar (lambda (term) (list (plist-get term :address) (plist-get term :machine)
                                                   (plist-get term :status) (plist-get term :agent-p)))
                              terminals)
