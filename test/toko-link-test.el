@@ -154,6 +154,9 @@
     (let* ((rary-animate nil)
            (dir (file-name-as-directory (make-temp-file "toko-project-" t)))
            (project-find-functions (list (lambda (_) (cons 'transient dir))))
+           ;; `project-current' remembers the project: not in the real list.
+           (project-list-file (make-temp-name (expand-file-name "toko-projects-" temporary-file-directory)))
+           (project--list 'unset)
            (name (file-name-nondirectory (directory-file-name dir))))
       (unwind-protect
           (progn
@@ -175,7 +178,8 @@
             (with-current-buffer (window-buffer)
               (should (equal (toko-board-name toko--board) (concat name " 2")))
               (should (equal (expand-file-name (toko-board-directory)) dir))))
-        (delete-directory dir t)))))
+        (delete-directory dir t)
+        (delete-file project-list-file)))))
 
 (ert-deftest toko-link-test-read-metadata ()
   "The card and board readers give a category and an annotation."
