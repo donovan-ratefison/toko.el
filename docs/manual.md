@@ -2634,6 +2634,8 @@ org-protocol. Each part below gives the setup when a feature needs one.
 
 ### Links to cards
 
+![Links to cards: the context menu of the card "Release plan" copies its link, C-y pastes it as an Org link in notes.org, C-c C-o on the link selects the card on the board, and a click on the same link in another card selects it too](links.gif)
+
 A link to a card has the type `toko:` and the ID of the card.
 
 | Format | Link |
@@ -2705,6 +2707,11 @@ A board and a thread can be Emacs bookmarks.
 
 ### Project boards
 
+![The Org agenda of the day shows "Reminder: Call the client" and "Send to claude: Write the release notes" at their times, a click on the reminder selects its card on the board, then C-x p p and "t Toko board" make the board of the project invoice-app](emacs.gif)
+
+The end of this animation shows a project board; its start shows the
+[Org agenda](#calendar-and-org-agenda).
+
 `M-x toko-project-board` opens the board of the current project: the
 board whose agent directory is the root folder of the project. Outside
 a project, Emacs asks for a project first. Agent directory of this
@@ -2749,13 +2756,15 @@ each choice.
 
 ### The thread view
 
+![The thread view: v opens the thread of a card, TAB folds one message, S-TAB folds all of them and shows them again, M-g i lists the messages "claude: ..." and jumps to one, and a click on report.py:7 opens the file at line 7](thread.gif)
+
 The thread view of a card (`v`, see [Threads](#threads)) works with
 imenu, outline and goto-address of Emacs.
 
 | Key or mouse | Action |
 |---|---|
 | `TAB` on the heading line of a message | Fold or show this message. A folded message shows its heading line only. |
-| `S-TAB` on a heading line | Fold or show all the messages. The choices, the reply line and the line "is answering" stay visible. |
+| `S-TAB` on a heading line | Fold all the messages. When all are folded, show them all. The choices, the reply line and the line "is answering" stay visible. |
 | `M-g i` (`imenu`) | Go to a message: the choices are "NAME: TITLE", for example "claude: Fix the parser". `consult-imenu` of the package Consult works too. |
 | A click on a link | Open the link with the rules of the links in the cards: a web or mail link in the web browser, a file link in Emacs, a `toko:` link on its board (see [Links to cards](#links-to-cards)). Other link types give an error and never run. |
 | A click on a URL | Open the URL in the web browser. A URL in code is a link too. |
@@ -2811,6 +2820,9 @@ Select text on a page, then click the bookmark. Without a selection,
 the card has the link only.
 
 ### Calendar and Org agenda
+
+The animation of [Project boards](#project-boards) starts with the
+Org agenda of the day.
 
 The diary of Emacs and the Org agenda can show the reminders and the
 scheduled sends. Put this line in your diary file (`diary-file`), or

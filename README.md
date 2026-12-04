@@ -83,6 +83,37 @@ claude adds 3 step cards with the tag `agent-pi` or `agent-claude`.
   `C-y` pastes the image of the clipboard in the card, and the agent
   reads it.
 
+## Part of Emacs
+
+Cards, boards and threads work with the built-in features of Emacs.
+[Works with Emacs](docs/manual.md#works-with-emacs) in the manual
+gives each feature and its setup.
+
+### Links to cards
+
+![Links to cards: the context menu of the card "Release plan" copies its link, C-y pastes it as an Org link in notes.org, C-c C-o on the link selects the card on the board, and a click on the same link in another card selects it too](docs/links.gif)
+
+Copy link in the context menu of a card, `C-y` in an Org note, then
+`C-c C-o` on the link opens the card. Manual:
+[Links to cards](docs/manual.md#links-to-cards).
+
+### A thread you can fold
+
+![The thread view: v opens the thread of a card, TAB folds one message, S-TAB folds all of them and shows them again, M-g i lists the messages "claude: ..." and jumps to one, and a click on report.py:7 opens the file at line 7](docs/thread.gif)
+
+`TAB` and `S-TAB` fold the messages, `M-g i` goes to one, and a file
+reference opens at its line. Manual:
+[The thread view](docs/manual.md#the-thread-view).
+
+### Your agenda and your projects
+
+![The Org agenda of the day shows "Reminder: Call the client" and "Send to claude: Write the release notes" at their times, a click on the reminder selects its card on the board, then C-x p p and "t Toko board" make the board of the project invoice-app](docs/emacs.gif)
+
+The line `%%(toko-diary)` puts the reminders and the scheduled sends
+in the Org agenda. "Toko board" in `C-x p p` opens the board of a
+project. Manual: [Calendar and Org agenda](docs/manual.md#calendar-and-org-agenda),
+[Project boards](docs/manual.md#project-boards).
+
 ## What it does
 
 - **Your agents, on a board.** toko.el runs `claude -p`, `pi -p` or another program, with your login. It needs no API key.
