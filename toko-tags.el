@@ -55,12 +55,26 @@ The summary of a preset is for example \"Ticket\"."
   "Return the number of cards with TAG."
   (caar (toko-tags--cards tag "count(*)")))
 
+(defun toko-tag-annotation (tag)
+  "Return the completion annotation of TAG: \"  N cards\".
+N is the number of cards with TAG that are not archived."
+  (propertize (concat "  " (toko--count (caar (toko-tags--cards tag "count(*)" "AND archived = 0")) "card"))
+              'face 'completions-annotations))
+
+(defun toko-tag-table ()
+  "Return the completion table of the tags, with the category `toko-tag'.
+The annotation of a tag is its number of cards (`toko-tag-annotation')."
+  (completion-table-with-metadata
+   (toko-tag-completions)
+   '((category . toko-tag) (annotation-function . toko-tag-annotation)
+     (display-sort-function . identity) (cycle-sort-function . identity))))
+
 ;;; Changes of the tags
 
 (defun toko-tag-rename (old new)
   "Rename the tag OLD to NEW on all cards, in one transaction.
 Signal a `user-error' when NEW exists."
-  (interactive (let ((old (completing-read "Rename tag: " (toko-tag-completions) nil t)))
+  (interactive (let ((old (completing-read "Rename tag: " (toko-tag-table) nil t)))
                  (list old (string-trim (read-string (format "Rename %s to: " old) old)))))
   (when-let* ((err (toko-tags--rename-error nil new)))
     (user-error "%s" err))
@@ -71,7 +85,7 @@ Signal a `user-error' when NEW exists."
 (defun toko-tag-delete (tag &optional confirm)
   "Remove TAG from all cards and delete its row.
 With CONFIRM non-nil (always for an interactive call), ask first."
-  (interactive (list (completing-read "Delete tag: " (toko-tag-completions) nil t) t))
+  (interactive (list (completing-read "Delete tag: " (toko-tag-table) nil t) t))
   (when (or (not confirm)
             (yes-or-no-p (format "Remove the tag %s from %s? "
                                  tag (toko-tags--cards-text (toko-tags--count tag)))))

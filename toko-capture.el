@@ -27,6 +27,8 @@
 ;; `toko-send-region' does the same, then sends the new card to an
 ;; agent.  `toko-capture-org-target' is a target for an entry of
 ;; `org-capture-templates' that makes a card from the captured text.
+;; `toko-capture-protocol' makes a card from a web page: it is the
+;; handler of the org-protocol URL org-protocol://toko?url=...&title=...
 
 ;;; Code:
 
@@ -37,6 +39,8 @@
 (declare-function toko-agent--read "toko-agent" ())
 (declare-function org-capture-get "org-capture" (prop &optional local))
 (declare-function org-capture-put "org-capture" (&rest elements))
+(declare-function org-protocol-parse-parameters "org-protocol" (info &optional new-style default-order))
+(declare-function org-link-make-string "ol" (link &optional description))
 (declare-function org-mode "org" ())
 (declare-function org-back-to-heading "org" (&optional invisible-ok))
 (declare-function org-end-of-subtree "org" (&optional invisible-ok to-heading element))
@@ -435,6 +439,46 @@ This is in `org-capture-after-finalize-hook'."
 
 (add-hook 'org-capture-before-finalize-hook #'toko-capture--org-finalize)
 (add-hook 'org-capture-after-finalize-hook #'toko-capture--org-cleanup)
+
+;;; org-protocol
+
+(defun toko-capture--web (url title body format)
+  "Return the text of a card from a web page, in FORMAT.
+The text is BODY as a quote, then a link to URL with the description
+TITLE.  An empty BODY gives only the link, a nil URL no link."
+  (let* ((body (toko-capture--trim (string-replace "\r" "" (or body ""))))
+         (org (eq format 'org))
+         (cite (and (not (string-empty-p body))
+                     (if org
+                         (format "#+begin_quote\n%s\n#+end_quote" body)
+                       (replace-regexp-in-string "^" "> " body))))
+         (link (and url (if org
+                            (org-link-make-string url title)
+                          (format "[%s](%s)" (replace-regexp-in-string "[][]" "\\\\\\&" title) url)))))
+    (string-join (delq nil (list cite link)) "\n\n")))
+
+;;;###autoload
+(defun toko-capture-protocol (info)
+  "Make a card from a web page.  This is the handler of org-protocol://toko.
+INFO is the plist of the URL org-protocol://toko?url=URL&title=TITLE&body=BODY.
+The title of the card is TITLE, else URL.  Its text is BODY as a quote,
+then a link to URL, in `toko-default-format'.  The card goes to the
+board `toko-capture-board'.  Return nil: org-protocol opens no file."
+  (require 'ol)
+  (let* ((info (org-protocol-parse-parameters info nil '(:url :title :body)))
+         (url (plist-get info :url))
+         (title (or (seq-find (lambda (s) (and s (string-match-p "\\S-" s)))
+                              (list (plist-get info :title) url))
+                    "Web capture"))
+         (title (string-trim (replace-regexp-in-string "[ \t\n\r]+" " " title))))
+    ;; The database gives `toko-default-format'.
+    (toko-db)
+    (toko-capture--done (list title (toko-capture--web url title (plist-get info :body) toko-default-format)
+                              toko-default-format nil)
+                        nil)
+    ;; The browser has the focus: show the message of the card.
+    (raise-frame)
+    nil))
 
 (provide 'toko-capture)
 ;;; toko-capture.el ends here

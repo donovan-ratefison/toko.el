@@ -1057,7 +1057,7 @@ Return the list of the values of the sends."
       (let ((agent (completing-read
                     (format "Agent of the %d %s without an agent tag: " (length free)
                             (if (cdr free) "cards" "card"))
-                    names nil t nil nil
+                    (toko-agent--table names) nil t nil nil
                     (plist-get (toko-agent-send-defaults (toko--node-card (caar free))) :agent))))
         (setq pairs (mapcar (lambda (p) (cons (car p) (or (cdr p) agent))) pairs))))
     (when (y-or-n-p (format "Send %d %s: %s? " (length pairs) (if (cdr pairs) "cards" "card")
@@ -1104,13 +1104,33 @@ selection.  Else node ID becomes the selection."
   "Return the list of the JSON array JSON, or nil when JSON is nil."
   (and json (json-parse-string json :array-type 'list)))
 
+(defun toko-agent--annotation (agent)
+  "Return the completion annotation of AGENT: \"  KIND · MODEL · DIRECTORY\".
+MODEL is the last model of a send to AGENT; without it, it does not show.
+A bad definition of AGENT gives nil."
+  (when-let* ((def (ignore-errors (toko-agent--def agent))))
+    (propertize (concat "  " (string-join (delq nil (list (symbol-name (plist-get def :kind))
+                                                         (plist-get (toko-setting (concat "send:" agent)) :model)
+                                                         (abbreviate-file-name (plist-get def :directory))))
+                                         " · "))
+                'face 'completions-annotations)))
+
+(defun toko-agent--table (names)
+  "Return a completion table of the agent NAMES, with the category `toko-agent'.
+The annotations come from `toko-agent--annotation', in the current
+buffer: the default directory is the one of the current board."
+  (let ((notes (mapcar (lambda (name) (cons name (toko-agent--annotation name))) names)))
+    (completion-table-with-metadata
+     names `((category . toko-agent)
+             (annotation-function . ,(lambda (name) (cdr (assoc name notes))))))))
+
 (defun toko-agent--read ()
   "Read the name of an agent of `toko-agent-list'.  With one agent, return it."
   (let ((agents (toko-agent-list)))
     (cond ((null agents)
            (user-error "No agent: set `toko-agents' (claude and pi are not on the PATH)"))
           ((null (cdr agents)) (caar agents))
-          (t (completing-read "Agent: " (mapcar #'car agents) nil t nil nil (caar agents))))))
+          (t (completing-read "Agent: " (toko-agent--table (mapcar #'car agents)) nil t nil nil (caar agents))))))
 
 (defun toko-agent--confirm (command dir &optional danger)
   "Ask before the first run of COMMAND (a list) in DIR in this session.
@@ -1459,7 +1479,7 @@ ARGS and MODELS are lists of strings, as in `toko-agents'.  A name of
   "Remove the agent NAME that `toko-agent-add' added.
 Interactively, read the agent and ask first."
   (interactive (list (completing-read "Remove the agent: "
-                                      (mapcar #'car (toko--select "SELECT name FROM agents"))
+                                      (toko-agent--table (mapcar #'car (toko--select "SELECT name FROM agents")))
                                       nil t)))
   (unless (toko--select "SELECT 1 FROM agents WHERE name = ?" (list name))
     (user-error "The agent %s is not an agent added in toko" name))

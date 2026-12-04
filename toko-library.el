@@ -240,7 +240,7 @@ the board of `toko'."
 (defun toko-library-filter-tag (tag)
   "Show the library panel with only the cards with TAG.
 An empty TAG shows all cards."
-  (interactive (list (completing-read "Tag (empty for all): " (toko-tag-completions) nil t)))
+  (interactive (list (completing-read "Tag (empty for all): " (toko-tag-table) nil t)))
   (toko-library (and (not (string-empty-p tag)) tag)))
 
 (defun toko-library-archive (card)

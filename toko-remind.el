@@ -19,6 +19,10 @@
 ;; "reminder due", and a desktop notification shows when no frame of
 ;; Emacs has the focus.  `toko-tasks-open' (Show, J) shows the card and
 ;; removes the reminder.
+;;
+;; `toko-diary' gives the reminders and the scheduled sends of a day to
+;; the diary of the calendar and to the Org agenda: put the line
+;; %%(toko-diary) in the diary file or in an Org agenda file.
 
 ;;; Code:
 
@@ -216,6 +220,68 @@ With a reminder, the panel starts with \"Pick a time...\" and its time."
                                   (list (cons 'when 'pick) (cons 'at (toko-remind--text old)))
                                 (list (cons 'when (caar toko-remind--chips))))))
   (toko-remind--show))
+
+;;; Diary and Org agenda
+
+(defvar org--diary-sexp-entry-cache)
+(declare-function org-link-make-string "ol" (link &optional description))
+
+(defun toko-diary--rows (start end)
+  "Return the rows (AT AGENT CARD TITLE) between the float times START and END.
+AGENT is nil for a reminder.  The rows come in the order of AT.  Read
+the database of `toko-directory' only: when toko has not opened it, use
+a read-only connection, so that no timer, send or backup starts."
+  (let ((sql "SELECT r.at, NULL, c.id, c.title FROM reminders r JOIN cards c ON c.id = r.card
+               WHERE r.at >= ?1 AND r.at < ?2
+              UNION ALL
+              SELECT s.at, s.agent, c.id, c.title FROM scheduled s JOIN cards c ON c.id = s.card
+               WHERE s.at >= ?1 AND s.at < ?2
+              ORDER BY 1")
+        (file (toko-queue--file)))
+    (cond ((and toko--db (equal toko--db-file file))
+           (toko--select sql (list start end)))
+          ((file-exists-p file)
+           (let ((db (sqlite-open file t)))
+             (unwind-protect (sqlite-select db sql (list start end))
+               (sqlite-close db)))))))
+
+;;;###autoload
+(defun toko-diary ()
+  "Return the reminders and the scheduled sends of the day `date'.
+Use it in the line %%(toko-diary) of the diary file or of an Org agenda
+file.  `date' is the calendar date (MONTH DAY YEAR) of the diary.  An
+item is \"HH:MM Reminder: TITLE\" or \"HH:MM Send to AGENT: TITLE\", in
+the order of the times.  In an Org buffer, TITLE is a link toko:ID to
+the card, and the value is a list of strings: the Org agenda shows one
+line per item.  Else the value is one string, one line per item.  No
+item gives nil."
+  (pcase-let* ((`(,month ,day ,year) (symbol-value 'date))
+               (org (derived-mode-p 'org-mode))
+               (items (mapcar
+                       (pcase-lambda (`(,at ,agent ,card ,title))
+                         (let ((title (if (string-empty-p title) "(no title)" title)))
+                           (format "%s %s: %s" (format-time-string "%H:%M" at)
+                                   (if agent (concat "Send to " (toko-agent-display-name agent)) "Reminder")
+                                   (if org
+                                       (progn (require 'ol)
+                                              (org-link-make-string (concat "toko:" card) title))
+                                     title))))
+                       (toko-diary--rows (float-time (encode-time (list 0 0 0 day month year nil -1 nil)))
+                                         (float-time (encode-time (list 0 0 0 (1+ day) month year nil -1 nil)))))))
+    (and items (if org items (string-join items "\n")))))
+
+(defun toko-diary--uncache ()
+  "Remove the values of `toko-diary' from the cache of the Org agenda.
+Org keeps the value of a diary sexp for a day until Emacs ends: without
+this, a new reminder does not show when the agenda is built again."
+  (when (boundp 'org--diary-sexp-entry-cache)
+    (maphash (lambda (key _value)
+               (when (string-match-p "\\`(toko-diary\\_>" (car key))
+                 (remhash key org--diary-sexp-entry-cache)))
+             org--diary-sexp-entry-cache)))
+
+(with-eval-after-load 'org-agenda
+  (add-hook 'org-agenda-finalize-hook #'toko-diary--uncache))
 
 (provide 'toko-remind)
 ;;; toko-remind.el ends here
