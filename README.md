@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>A prompt board for coding agents, in Emacs.</b><br>
-  Write prompts as cards, send them to Claude Code or pi, and get the answers back as cards on the same board.
+  The Emacs port of <a href="https://github.com/donovan-ratefison/toko">Toko</a>, the desktop app.
 </p>
 
 <p align="center">
@@ -15,7 +15,8 @@
   <a href="https://github.com/donovan-ratefison/toko.el/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/donovan-ratefison/toko.el/ci.yml?branch=main&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6B3FA0" alt="License: GPL-3.0-or-later"></a>
   <img src="https://img.shields.io/badge/Emacs-32%20with%20canvas-6B3FA0" alt="Emacs 32 with canvas">
-  <img src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20pi-6B3FA0" alt="Agents: Claude Code and pi">
+  <img src="https://img.shields.io/badge/agents-any%20CLI%20coding%20agent-6B3FA0" alt="Agents: any CLI coding agent">
+  <a href="https://github.com/donovan-ratefison/toko"><img src="https://img.shields.io/badge/desktop%20original-Toko-6B3FA0" alt="Desktop original: Toko"></a>
   <a href="https://github.com/donovan-ratefison/rary"><img src="https://img.shields.io/badge/engine-rary-6B3FA0" alt="Engine: rary"></a>
 </p>
 
@@ -32,6 +33,7 @@
 
 ## What toko.el is
 
+toko.el is the Emacs port of [Toko](https://github.com/donovan-ratefison/toko).
 You write prompts as cards, you send them to Claude Code, pi or
 another command line agent, and the answers come back as cards on the
 same board. Each send continues the conversation of the agent, so the

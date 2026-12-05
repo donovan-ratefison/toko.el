@@ -44,6 +44,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- README: the second line of the header says that toko.el is the Emacs port of Toko, with a link, and two badges change: "any CLI coding agent" and "Desktop original: Toko".
 - Markdown text in the card editor, the capture buffer, the reply composer and the history uses `markdown-mode` when the package is installed, else `markdown-ts-mode` when Emacs has tree-sitter and the Markdown grammars, else `text-mode` (`toko-format-mode`).
 - The README is short. The full reference is in `docs/manual.md`, and the button Open the guide of the welcome panel shows it.
 - The buttons of the header lines of toko (the card editor, the capture, the editor of a card in a stack) are flat text with a padding, as the buttons of the rary editor (face `rary-text-button`), in place of boxed buttons.
