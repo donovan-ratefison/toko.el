@@ -1082,7 +1082,8 @@ of the Emacs session opens the way that you left it. The hidden
 choices keep their values: a time that you set in More options still
 counts in the short dialog (the button says Schedule and the bottom
 left gives the time). Send later (`A`) and a field with a problem
-(Extra arguments, Send at) show the long dialog.
+(Extra arguments) show the long dialog. A bad time shows the time
+picker (see [Send later](#send-later)).
 
 ![The Send dialog with More options: the agents and the models at the left; at the right the options with the permissions, the extra arguments and the time, then the context with the prompt and the command line](send-options.png)
 
@@ -1092,13 +1093,12 @@ options):
 | Part | What it shows |
 |---|---|
 | Agent | One row per agent: the name, then the kind, the directory and the conversation that the send continues ("Continues conversation c3039ab9", "Forks conversation ...", or "New conversation"). A badge shows `running` or `2 queued`. An agent whose program is not on the `PATH` is gray, with "Not installed: PROGRAM is not on the PATH". The last row is "Add an agent...". Under the rows, the models: Default model, the models of the agent, the custom models that you used with it, and "Custom...". "Custom..." shows the field Custom model under the models. A `plain` agent has Default model only. The models change with the agent. |
-| Options | claude first has one row of choices for the permissions: Ask (the default, no flag), Plan, Accept edits, Skip all (see [Agent options](#agent-options)). With Skip all, a line "Caution: The agent runs every tool without asking. Use it only in a folder you trust." shows under the row. Then one switch per other preset of the agent kind (claude: High effort; pi: its 3 presets), without a detail. A `plain` agent has no presets. Then the switch Clear context first (the send starts a new conversation), the field Extra arguments, and the time (Send now, In 1 hour, Tomorrow 9:00, Pick a time...). "Pick a time..." shows the field Send at under the time. With another time than Send now, the button is Schedule (see [Send later](#send-later)), and the bottom left of the dialog shows the time of the send, for example "Sends Tue 1 Dec, 18:00". |
+| Options | claude first has one row of choices for the permissions: Ask (the default, no flag), Plan, Accept edits, Skip all (see [Agent options](#agent-options)). With Skip all, a line "Caution: The agent runs every tool without asking. Use it only in a folder you trust." shows under the row. Then one switch per other preset of the agent kind (claude: High effort; pi: its 3 presets), without a detail. A `plain` agent has no presets. Then the switch Clear context first (the send starts a new conversation), the field Extra arguments, and the time (Send now, In 1 hour, Tomorrow 9:00, Date and time...). "Date and time..." shows the time picker (see [Send later](#send-later)). After Choose, a button with the time, for example "Sat 5 Dec, 18:00 · Change...", shows under the time: a click on it shows the time picker again. With another time than Send now, the button is Schedule, and the bottom left of the dialog shows the time of the send, for example "Sends Sat 5 Dec, 18:00". |
 | Context | The label gives the number of cards and the tokens of the prompt, for example "Context · 5 cards · ~1.2k tokens". The choices: This card, Last exchange, Whole chain. A card without a thread has This card only. Under them, the first 2 lines with text of the prompt, then the exact command line of the send, with the presets and the extra arguments at their place. With several selected cards, this part is Cards: see [Several cards](#several-cards). |
 
 The dialog fits in a 1920x1080 screen with all its rows open (Custom
-model, Send at and the row Cards). The fields Custom model and Send at
-have no label: the choice above them ("Custom...", "Pick a time...")
-names them. The field Extra arguments has its name in the field
+model, the button of the time and the row Cards). The field Custom
+model has no label: the choice above it ("Custom...") names it. The field Extra arguments has its name in the field
 ("Extra arguments: --flag value"). A red dot marks a dangerous choice,
 for example Skip all. The other permissions have an icon (a question
 mark for Ask, a list for Plan, a pencil for Accept edits), and each
@@ -1136,12 +1136,6 @@ on that field.
   means no extra arguments. The command line changes at each key. A
   quote that is not closed, or an option that toko sets itself (see
   [Agent options](#agent-options)), shows its message under the field.
-- Send at ("Pick a time..."): the edit starts at once. The text is an
-  Org date with a time, for example `+1h`, `18:00`, `fri 9:00` or
-  `tomorrow 9:00`. The bottom left of the dialog shows the time that
-  Org reads, for example "Sends Tue 1 Dec, 18:00". A text that Org
-  cannot read shows "Cannot read this time" under the field. A time in
-  the past is refused.
 
 "Add an agent..." shows the panel Add an agent in place of the dialog,
 in two columns (the kind and the name at the left, the models and the
@@ -1335,8 +1329,8 @@ the tab. The tab herdr-core has two columns. At the left, Terminal:
 
 At the right:
 
-- When: Now, When idle, or At a time... (the field Send at, as in the
-  tab Direct).
+- When: Now, When idle, or Date and time... (the time picker, as in
+  the tab Direct, see [Send later](#send-later)).
 - Context: This card, Last exchange or Whole chain, as for a Direct
   agent (several selected cards go in one prompt), and Clear context
   first: toko sends `/clear` (claude) or `/new` (pi), waits until the
@@ -1413,8 +1407,8 @@ queued send starts when the terminal is idle again and the send before
 it has its answer. The queue of a terminal is the queue of the agent
 name `herdr-core:ADDRESS`, for example `herdr-core:t2g` or
 `herdr-core:tower/t12`: [Tasks and inbox](#tasks-and-inbox) shows these
-sends with the other planned sends. At a time... is a scheduled send
-(see [Send later](#send-later)).
+sends with the other planned sends. Date and time... is a scheduled
+send (see [Send later](#send-later)).
 
 **A reply to the answer.** The answer card keeps the agent
 `herdr-core:ADDRESS` and the session ADDRESS in its thread. Reply opens
@@ -1960,13 +1954,56 @@ goes to the queue of the agent.
 
 ### Send later
 
-When in the Send dialog (In 1 hour, Tomorrow 9:00, Pick a time...)
+When in the Send dialog (In 1 hour, Tomorrow 9:00, Date and time...)
 sends the card at a time that you give. Send later... in the context
-menu of a card, or `A` on a board, shows the Send dialog with "Pick a
-time..." and the focus on the field Send at: type the time, then `RET`
-and `RET` again to schedule. The time is an Org date with a time, for
-example `+1h`, `18:00` or `tomorrow 9:00`. The field shows the time
-that Org reads as you type.
+menu of a card, or `A` on a board, shows the long Send dialog and the
+time picker over it at once. Choose the time, then press `RET` to
+schedule: the button of the dialog is Schedule.
+
+**The time picker.** Date and time... shows the panel "Send at". The
+panel Remind me shows the same panel with the title "Remind at" (see
+[Reminders](#reminders)). The panel has three parts:
+
+- The quick times: In 10 min, In 1 hour, Tomorrow 9:00 and Monday 9:00
+  (the next Monday, never today). A quick time gives the day and the
+  time.
+- The calendar of the month. Today has a ring, and the chosen day is a
+  full disc. A click on a day selects it, and a double click on a day
+  chooses it. A new day keeps the time. The two buttons next to the
+  name of the month show the previous and the next month.
+- The field Time. It is empty at the start and has the focus: type a
+  time. The detail under the field shows the time and the delay, for
+  example "Sat 5 Dec, 18:00 · in 3 h 20 min".
+
+The first time is the time that the dialog had, else the next full
+hour. The field Time accepts these texts:
+
+| Text | Time |
+|------|------|
+| A time of day: `18:00`, `18h30`, `18` | This time on the day of the calendar. |
+| A delay: `in 10 min`, `10m`, `+2h`, `in 3 days`, `1w` | The delay from now. The units are `m`, `min`, `minute`, `h`, `hr`, `hour`, `d`, `day`, `w` and `week`, also in the plural. `+1m` is 1 minute, not 1 month as in Org. |
+| An Org date with a time: `fri 9:00`, `tomorrow 9:00`, `2027-01-15 9:00` | The date and the time. The calendar goes to the day. |
+
+A text that toko cannot read shows "Cannot read this time: try 18:00,
+in 10 min or fri 9:00" under the field. A time in the past shows "This
+time is past", and Choose refuses it.
+
+| Key or mouse | Action |
+|---|---|
+| `RET`, Choose, a double click on a day | Use the time. The dialog shows again. |
+| `<escape>`, `C-g`, Cancel | Close the time picker. The dialog shows again with the time of before (Send now when it had no time). |
+| `TAB`, `S-TAB` | Go to the quick times, the calendar or the field Time. |
+| `<left>`, `<right>` | Select the previous or the next quick time. On the calendar: the previous or the next day. |
+| `<up>`, `<down>` | On the calendar: the same day of the previous or the next week. |
+| `<prior>`, `<next>` | On the calendar: the previous or the next month. |
+| `<home>` | On the calendar: today. |
+
+After Choose, the dialog shows a button with the time under the time
+chips, for example "Sat 5 Dec, 18:00 · Change...". A click on it shows
+the time picker again. The bottom left of the dialog shows the time
+of the send, for example "Sends Sat 5 Dec, 18:00".
+
+**What a scheduled send does.**
 
 - The first run of the command in its directory asks now, not at the
   time of the send: you can be away then.
@@ -1983,11 +2020,23 @@ that Org reads as you type.
   in the order of the times.
 - A delete of the card or of the board also deletes its scheduled sends.
 - The send reads the text of its cards at the time of the send.
-- The Tasks panel shows the scheduled sends in its section Planned:
-  edit the choices or the time, send now, or cancel (see
-  [Tasks and inbox](#tasks-and-inbox)).
 - The diary and the Org agenda can show the scheduled sends: see
   [Calendar and Org agenda](#calendar-and-org-agenda).
+
+**See, change or cancel a scheduled send.**
+
+- After the schedule, a toast says
+  `Scheduled: AGENT gets "TITLE" at 18:00`. Its button Change (`i`)
+  shows the panel Tasks with the row of the send selected.
+- The Tasks button of the toolbar shows while a send is scheduled, and
+  the mode line counts it (`1 scheduled`). `i` shows the panel Tasks:
+  the section Planned has the scheduled sends (see
+  [Tasks and inbox](#tasks-and-inbox)).
+- On the row of the send: Edit (`RET`) shows the Send dialog with its
+  choices. Change the time with the button of the time, then press
+  Schedule. Cancel (`k`) removes the send. Send now (`N`) starts it
+  now.
+- `S` lists the scheduled sends (see below).
 
 `M-x toko-scheduled` (`S` on a board, or Scheduled sends in the context
 menu of the board background) lists the scheduled sends: card, agent,
@@ -2003,13 +2052,14 @@ time and board.
 
 ### Running sends
 
-The mode line shows the sends that run or wait and the inbox, for
-example `toko: 1 running, 2 queued, 1 answered`. A count of zero does
-not show, and the text goes when no send runs or waits and the inbox is
-empty. Scheduled sends do not count. While a send runs, a spinner turns
-before the text. The text has the color of the Tasks button (see
-below), in bold while the inbox has items. The tooltip lists the agent
-and the card title of each send and item. A click (`mouse-1`) shows
+The mode line shows the sends that run, wait or are scheduled, and the
+inbox, for example `toko: 1 running, 2 queued, 1 scheduled, 1 answered`.
+A count of zero does not show, and the text goes when no send runs,
+waits or is scheduled and the inbox is empty. While a send runs, a
+spinner turns before the text. The text has the color of the Tasks
+button (see below), in bold while the inbox has items. The tooltip
+lists the agent and the card title of each running or queued send and
+of each item. A click (`mouse-1`) shows
 `toko-tasks`. `M-x toko-agent-mode-line-mode` turns the
 text off and on (on by default).
 
@@ -2040,9 +2090,12 @@ reminders go to the inbox too (see [Reminders](#reminders)). A stop is
 not a failure.
 
 - The Tasks button is the first button of the toolbar of each board. It
-  shows while a send runs or waits, or while the inbox has items. Its
-  badge is the number of running and queued sends, else the number of
-  items. While sends run or wait, a ring turns around it, in amber.
+  shows while a send runs, waits or is scheduled, or while the inbox
+  has items. Its badge is the number of running, queued and scheduled
+  sends, else the number of items. Its tooltip gives the counts, for
+  example "Tasks: 1 running, 1 scheduled". While sends run or wait, a
+  ring turns around it, in amber. A scheduled send alone gives no
+  ring.
   When no send runs and items wait, a full ring goes around it. The
   color is amber while sends run and no item waits, green when an
   answer or a reminder waits, and red when a failure waits. The mode
@@ -2165,7 +2218,7 @@ footer, a dim line at its bottom: `opus · 38 s · 12k tokens · $0.04`.
 | `toko-agent-run-again` | action bar and context menu of a failed run | Run the agent again. |
 | `toko-agent-show-details` | action bar and context menu of a live node of a run | Show the command, the directory, the conversation, the status, the error output and the output of the run. |
 | `toko-agent-stop` | context menu of a running run | Stop the run. |
-| `toko-send-later` | `A`, context menu, More panel, command palette | Show the Send dialog of the selected card with the field Send at. |
+| `toko-send-later` | `A`, context menu, More panel, command palette | Show the Send dialog of the selected card and the time picker (see [Send later](#send-later)). |
 | `toko-send-each` | `E`, context menu, More panel, command palette | Send each selected card to the agent of its tag (see [Send each](#send-each)). |
 | `toko-scheduled` | `S`, context menu of the background | List the scheduled sends. |
 | `toko-runs` | `R`, Tasks panel, context menu of the background | List the running and the queued sends, then the inbox. |
@@ -2185,7 +2238,7 @@ These functions give a dialog all the data of a send:
 | `(toko-agent-send-defaults CARD)` | The remembered choices of a send of CARD. |
 | `(toko-agent-describe-command AGENT MODEL CONTEXT CLEAR &optional CARD)` | The command line as a string, for example `claude -p --output-format stream-json --verbose --include-partial-messages --resume c3039ab9 --model opus`. |
 | `(toko-agent-list)` | The agents: `toko-agents`, then the agents of the table. |
-| `(toko-send-dialog NODE &optional LATER)` | Show the Send dialog of NODE, short or long as the last dialog of the session. With LATER, the dialog is long, the time is Pick a time... and the field Send at has the focus. |
+| `(toko-send-dialog NODE &optional LATER)` | Show the Send dialog of NODE, short or long as the last dialog of the session. With LATER, the dialog is long, the time is Date and time..., and the time picker shows over it at once. |
 
 ## Agent skills
 
@@ -2545,10 +2598,13 @@ a stack does not change it. An archived card is not in the context.
 A reminder brings a card back at a time that you give. Select one or
 more cards, then press `@` (or Remind me... in the context menu, the
 More panel or the command palette). The panel Remind me has the
-choices In 5 minutes, In 30 minutes, In 4 hours, Tomorrow 9:00 and Pick
-a time.... Pick a time... shows the field Remind at: type an Org date
-with a time, for example `+2h`, `18:00` or `fri 9:00`. The footer shows
-the time. `RET` (Set) sets the reminder, and a toast says
+choices In 5 minutes, In 30 minutes, In 4 hours, Tomorrow 9:00 and Date
+and time.... Date and time... shows the time picker "Remind at" (see
+[Send later](#send-later)): a quick time, a day of the calendar, or a
+text such as `18:00`, `in 2 h` or `fri 9:00`. After Choose, a button
+with the time, for example "Sat 5 Dec, 18:00 · Change...", shows under
+the choices: a click on it shows the time picker again. The footer
+shows the time. `RET` (Set) sets the reminder, and a toast says
 "Reminder set: Tue 1 Dec, 18:00".
 
 - A card has one reminder. A new reminder replaces the old one. On a
@@ -3052,7 +3108,7 @@ A second import of the same file makes no duplicates:
 
 - A restart of Emacs keeps the queued and the scheduled sends, not the
   sends that run: their live nodes go, and nothing saves their output.
-- With 3 agents, More options, Custom model, Send at and Skip all at
+- With 3 agents, More options, Custom model, a chosen time and Skip all at
   the same time, the Send dialog is 46 px taller than a 1920x1080 screen: its rows
   scroll (the line of the Skip all caution).
 - A live node wraps a long line at a column, not at a word: a wrapped
