@@ -91,6 +91,21 @@ the value of a board that has none."
   "Seconds without a board change before the changes go to the database."
   :type 'number)
 
+(defcustom toko-edit-autosave-delay 1.0
+  "Seconds without a key in the editor of a card before the editor saves.
+The save writes the text to the card and keeps the editor open.  A
+session of the editor keeps one old body in the history.  Nil means no
+automatic save."
+  :type '(choice (number :tag "Seconds") (const :tag "No automatic save" nil)))
+
+(defcustom toko-board-click-hides-windows t
+  "Non-nil means that a click on an empty board hides the windows around it.
+The click must be on the background, out of the cards.  The editors
+of the cards of the board save and close.  The other windows of the
+frame of the board go, the side windows too, but their buffers stay
+open: a draft, a capture or a terminal keeps its state."
+  :type 'boolean)
+
 (defcustom toko-backup-count 7
   "Number of daily backups of the database to keep.
 The first open of the database in a day copies it to
@@ -100,6 +115,11 @@ backups.  0 makes no daily backup."
 
 (defconst toko--history-limit 50 "Number of old bodies that a card keeps.")
 (defconst toko--new-title "New card" "Title of a new card.")
+
+(defvar toko--edit-sessions (make-hash-table :test #'equal)
+  "The cards with an open editor: card ID -> `open' or `saved'.
+`saved' means that the session put the body of before the edit in the
+history: the next saves of the session add no version.")
 
 (defun toko-rary-directory ()
   "Return the directory of the sources of rary.
@@ -427,7 +447,8 @@ Keys: :id :title :body :format :tags (a string \":a:b:\") :color :created
 (defun toko-card-update (id &rest plist)
   "Change card ID from PLIST and return non-nil when a value changed.
 Keys: :title :body :format :tags (a list) :color :archived.  A new body
-keeps the old one in the history (the last 50)."
+keeps the old one in the history (the last 50).  In an edit session of
+the card (see `toko--edit-sessions'), only the first new body does."
   (let ((old (or (toko-card id) (error "Unknown card: %s" id)))
         sets values)
     (cl-flet ((db (key val)
@@ -447,7 +468,11 @@ keeps the old one in the history (the last 50)."
       (toko--transaction
         (toko--tag-ensure (plist-get plist :tags))
         (when (and (plist-member plist :body)
-                   (not (equal (plist-get plist :body) (plist-get old :body))))
+                   (not (equal (plist-get plist :body) (plist-get old :body)))
+                   ;; An edit session keeps only the body of before the edit.
+                   (not (eq (gethash id toko--edit-sessions) 'saved)))
+          (when (gethash id toko--edit-sessions)
+            (puthash id 'saved toko--edit-sessions))
           (toko--exec "INSERT INTO history (card, body, saved) VALUES (?, ?, ?)"
                         (list id (plist-get old :body) (float-time)))
           (toko--exec "DELETE FROM history WHERE card = ? AND id NOT IN
@@ -1393,7 +1418,8 @@ back to it.  Keys of rary boards work, and:
   (require 'toko-remind)
   (require 'toko-herdr-agent)
   ;; A selection of the card of an answer removes it from the inbox.
-  (add-hook 'rary-selection-changed-hook #'toko-tasks--selected nil t))
+  (add-hook 'rary-selection-changed-hook #'toko-tasks--selected nil t)
+  (add-hook 'rary-background-click-functions #'toko--hide-around nil t))
 
 (defconst toko--toolbar
   '((toko-look "palette" toko-look "Board look")
@@ -2034,10 +2060,73 @@ The Send dialog of the card opens on its board."
     (rary-text-edit-finish)
     (toko--send-dialog-on board id)))
 
+;; The editor of a card saves after each pause of the keys, and its
+;; session keeps one version in the history.
+
+(defvar-local toko--edit-origin nil
+  "In the editor of a card: (CARD TITLE TEXT) of the card at the open.
+Cancel puts TITLE and TEXT back.  Nil in other editors.")
+(put 'toko--edit-origin 'permanent-local t)
+
+(defvar-local toko--edit-timer nil
+  "In the editor of a card: the timer of its next automatic save.")
+(put 'toko--edit-timer 'permanent-local t)
+
+(defvar toko-stack-edit-mode)
+(declare-function toko-stack--save "toko-stack" ())
+
+(defun toko--edit-session-start (card title text)
+  "Start the edit session of CARD in the current editor.
+TITLE and TEXT are the title and the text of the card at the open."
+  (setq toko--edit-origin (list card title text))
+  (unless (gethash card toko--edit-sessions)
+    (puthash card 'open toko--edit-sessions)))
+
+(defun toko--edit-session-end ()
+  "End the edit session of the current editor: stop its automatic save."
+  (when (timerp toko--edit-timer)
+    (cancel-timer toko--edit-timer))
+  (setq toko--edit-timer nil)
+  (when toko--edit-origin
+    (remhash (car toko--edit-origin) toko--edit-sessions)))
+
+(defun toko--edit-schedule (&rest _)
+  "Start again the timer of the automatic save of the current editor.
+This is in `after-change-functions' of the editor of a card.  See
+`toko-edit-autosave-delay'."
+  (when toko-edit-autosave-delay
+    (when (timerp toko--edit-timer)
+      (cancel-timer toko--edit-timer))
+    (setq toko--edit-timer (run-at-time toko-edit-autosave-delay nil
+                                        #'toko--edit-autosave (current-buffer)))))
+
+(defun toko--edit-autosave (buf)
+  "Save the editor BUF when it has changes.  The editor stays open.
+Point, the windows and the selection do not move.  An error gives a
+message."
+  (when (buffer-live-p buf)
+    (with-current-buffer buf
+      (setq toko--edit-timer nil)
+      (when (buffer-modified-p)
+        (condition-case err
+            (save-excursion
+              (if (bound-and-true-p toko-stack-edit-mode)
+                  (toko-stack--save)
+                (rary-text-edit-save)))
+          (error (message "No automatic save: %s" (error-message-string err))))))))
+
 (defun toko--editor-closed (_base)
-  "Show the Send dialog of a new reply card after a save and close of its editor.
-This is in `rary-text-edit-closed-functions'.  Not after a cancel, for
-an empty card, or for a card with an answer or a run."
+  "End the session of a card editor, and maybe show the Send dialog of the card.
+The changes of the editor go to the database before the session ends.
+The Send dialog of a new reply card shows after a save and close of its
+editor.  This is in `rary-text-edit-closed-functions'.  Not after a
+cancel, for an empty card, or for a card with an answer or a run."
+  (when toko--edit-origin
+    (let ((board rary-text--edit-board))
+      (when (and (buffer-live-p board) (buffer-local-value 'rary--board board))
+        (with-current-buffer board
+          (toko-flush))))
+    (toko--edit-session-end))
   (when-let* ((toko--send-on-close)
               (node (toko--editor-node))
               (split (toko--editor-split))
@@ -2051,6 +2140,43 @@ an empty card, or for a card with an answer or a run."
     (toko--send-dialog-on rary-text--edit-board (rary-node-id node))))
 
 (add-hook 'rary-text-edit-closed-functions #'toko--editor-closed)
+
+(defvar toko-stack--board)
+(declare-function toko-stack-edit-save "toko-stack" ())
+
+(defun toko--hide-around (_x _y)
+  "Save and close the editors of this board, and hide the windows around it.
+The other windows of the frame of the board go, the side windows too,
+but their buffers stay open.  The windows of the boards stay.  The board
+keeps the focus.  This is in `rary-background-click-functions'.  See
+`toko-board-click-hides-windows'."
+  (when (and toko-board-click-hides-windows (not (active-minibuffer-window)))
+    (let* ((board (current-buffer))
+           (win (or (get-buffer-window board) (selected-window)))
+           (hidden 0))
+      (dolist (b (buffer-list))
+        (cond ((and (buffer-local-value 'rary-text-edit-mode b)
+                    (eq (buffer-local-value 'rary-text--edit-board b) board)
+                    (not (buffer-local-value 'rary-text--edit-entry b)))
+               (with-current-buffer b
+                 (condition-case err
+                     (rary-text-edit-finish)
+                   (error (message "%s" (error-message-string err))))))
+              ((and (buffer-local-value 'toko-stack-edit-mode b)
+                    (eq (buffer-local-value 'toko-stack--board b) board))
+               (with-current-buffer b
+                 (condition-case err
+                     (toko-stack-edit-save)
+                   (error (message "%s" (error-message-string err))))))))
+      (dolist (w (window-list (window-frame win) 'nomini))
+        (unless (with-current-buffer (window-buffer w) (derived-mode-p 'toko-board-mode))
+          (ignore-errors (delete-window w))
+          (unless (window-live-p w)
+            (setq hidden (1+ hidden)))))
+      (when (window-live-p win)
+        (select-window win))
+      (when (> hidden 0)
+        (message "Hid %d window%s; their buffers stay open" hidden (if (= hidden 1) "" "s"))))))
 
 ;; The editor of a card shows the title of the card on its first line.
 
@@ -2123,17 +2249,19 @@ text are one undo step; the database gets the new title at once."
             (node (toko--editor-node)))
       (pcase-let ((`(,line ,title ,start) (toko--editor-split))
                   (editor (current-buffer)))
-        (save-restriction
-          ;; The save of rary reads the text between `point-min' and `point-max'.
-          (narrow-to-region start (point-max))
-          (with-current-buffer rary-text--edit-board
-            (rary-undo-group
+        ;; The narrowing moves point out of the title line: put it back.
+        (save-excursion
+          (save-restriction
+            ;; The save of rary reads the text between `point-min' and `point-max'.
+            (narrow-to-region start (point-max))
+            (with-current-buffer rary-text--edit-board
+              (rary-undo-group
+                (when title
+                  (rary-update-node (rary-node-id node) :title title))
+                (with-current-buffer editor
+                  (funcall save)))
               (when title
-                (rary-update-node (rary-node-id node) :title title))
-              (with-current-buffer editor
-                (funcall save)))
-            (when title
-              (toko-flush))))
+                (toko-flush)))))
         (setq toko--editor-title line)
         (when title
           ;; The header line of rary shows the new title.
@@ -2142,6 +2270,43 @@ text are one undo step; the database gets the new title at once."
     (funcall save)))
 
 (advice-add 'rary-text-edit-save :around #'toko--editor-save)
+
+(defun toko--editor-abort (abort &optional confirm)
+  "Call ABORT with CONFIRM; in the editor of a card, undo the edit first.
+This is an `:around' advice of `rary-text-edit-abort'.  The automatic
+saves put the text on the card before the cancel.  With CONFIRM
+non-nil (always for Cancel and \\`C-c C-k'), when the title or the text
+of the card is not the same as at the open, ask first.  Yes puts them
+back as one undo step of the board and closes the editor.  No keeps
+the editor open.  A cancel never shows the Send dialog."
+  (let ((editor (current-buffer)))
+    (unwind-protect
+        (progn
+          (when-let* ((origin toko--edit-origin)
+                      (node (toko--editor-node)))
+            ;; No automatic save during the question.
+            (when (timerp toko--edit-timer)
+              (cancel-timer toko--edit-timer))
+            (when (and confirm
+                       (not (equal (list (rary-node-title node) (or (rary-node-text node) ""))
+                                   (cdr origin))))
+              (unless (y-or-n-p "Undo the changes of this edit? ")
+                (user-error "The editor stays open"))
+              (with-current-buffer rary-text--edit-board
+                (rary-undo-group
+                  (rary-update-node (rary-node-id node) :title (nth 1 origin) :text (nth 2 origin))))
+              ;; The text of the card is back: no second question.
+              (setq confirm nil)))
+          ;; The value of the editor comes back when it stays open.
+          (let ((toko--send-on-close nil))
+            (funcall abort confirm)))
+      ;; An editor that stays open saves its changes later.
+      (when (buffer-live-p editor)
+        (with-current-buffer editor
+          (when (and toko--edit-origin (buffer-modified-p))
+            (toko--edit-schedule)))))))
+
+(advice-add 'rary-text-edit-abort :around #'toko--editor-abort)
 
 (defvar-keymap toko-card-edit-mode-map
   "C-c C-x F" #'toko-edit-toggle-format
@@ -2162,6 +2327,8 @@ A click on the format gives the card its other format.  Send runs
 `toko-edit-send'."
   (when (toko--editor-node)
     (toko-card-edit-mode 1)
+    ;; A major mode change empties the local hooks.
+    (add-hook 'after-change-functions #'toko--edit-schedule nil t)
     ;; A major mode change empties the remaps: give them again.
     (unless (assq 'fringe face-remapping-alist)
       (toko-paper-remap)
@@ -2269,6 +2436,8 @@ At the first call, align the tables of the card.  This is in
   (toko--editor-header)
   (when-let* ((node (toko--editor-node)))
     (unless toko--editor-title
+      (toko--edit-session-start (toko--node-card node) (rary-node-title node)
+                                (or (rary-node-text node) ""))
       ;; The editor can be about as wide as the board, and it is at
       ;; least as wide as its smallest child frame.
       (let* ((win (get-buffer-window rary-text--edit-board t))

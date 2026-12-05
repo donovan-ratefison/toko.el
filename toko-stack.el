@@ -522,6 +522,8 @@ The stack stays collapsed.  Return the stack node ID."
 
 (defvar-local toko-stack--card nil "The card of this editor buffer.")
 
+(defvar-local toko-stack--board nil "The board buffer that opened this editor.")
+
 (defvar-keymap toko-stack-edit-mode-map
   "C-c C-c" #'toko-stack-edit-save
   "C-c C-k" #'toko-stack-edit-cancel)
@@ -535,11 +537,15 @@ The buffer is the body of the card.
 
 (defun toko-stack-edit-card (card)
   "Open the editor of CARD without a board node, and return its buffer.
-This is for a card that a stack hides: the stack stays collapsed."
+This is for a card that a stack hides: the stack stays collapsed.  The
+editor saves after each pause of the keys (`toko-edit-autosave-delay')."
   (let* ((row (or (toko-card card) (error "Unknown card: %s" card)))
+         (board (current-buffer))
          (buf (get-buffer-create (format "*toko card: %s*" (plist-get row :title)))))
     (with-current-buffer buf
       (unless (equal toko-stack--card card)
+        ;; Another card with the same title: its session ends.
+        (toko--edit-session-end)
         (toko-format-mode (plist-get row :format))
         (erase-buffer)
         (insert (plist-get row :body))
@@ -547,7 +553,11 @@ This is for a card that a stack hides: the stack stays collapsed."
         (set-buffer-modified-p nil)
         (toko-stack-edit-mode 1)
         (toko-paper-remap)
+        (toko--edit-session-start card (plist-get row :title) (plist-get row :body))
+        (add-hook 'after-change-functions #'toko--edit-schedule nil t)
+        (add-hook 'kill-buffer-hook #'toko--edit-session-end nil t)
         (setq toko-stack--card card
+              toko-stack--board board
               header-line-format
               (concat " " (toko-capture--button "Save C-c C-c" #'toko-stack-edit-save
                                                 "Save the card and close")
@@ -558,21 +568,46 @@ This is for a card that a stack hides: the stack stays collapsed."
     (pop-to-buffer buf)
     buf))
 
-(defun toko-stack-edit-save ()
-  "Save the body of the card of this editor, then close it."
-  (interactive)
+(defun toko-stack--save ()
+  "Save the body of the card of this editor.  The editor stays open."
   (let ((card toko-stack--card))
     (toko-card-update card :body (buffer-substring-no-properties (point-min) (point-max)))
-    (toko-capture--close)
+    (set-buffer-modified-p nil)
     (toko--show-card card)
     (run-hooks 'toko-cards-changed-hook)))
 
-(defun toko-stack-edit-cancel ()
-  "Close this editor.  Ask first when the text changed."
+(defun toko-stack-edit-save ()
+  "Save the body of the card of this editor, then close it."
   (interactive)
-  (when (or (not (buffer-modified-p))
-            (yes-or-no-p "Discard the changes of the card? "))
-    (toko-capture--close)))
+  (toko-stack--save)
+  (toko-capture--close))
+
+(defun toko-stack-edit-cancel ()
+  "Close this editor.  Ask first when the text changed.
+The automatic saves put the text on the card before the cancel.  When
+the body of the card is not the same as at the open, ask to put it
+back.  Yes puts it back and closes the editor."
+  (interactive)
+  ;; No automatic save during the question.
+  (when (timerp toko--edit-timer)
+    (cancel-timer toko--edit-timer))
+  (let ((card toko-stack--card)
+        (origin (nth 2 toko--edit-origin))
+        (editor (current-buffer)))
+    (if (not (equal (plist-get (toko-card card) :body) origin))
+        (when (y-or-n-p "Undo the changes of this edit? ")
+          (toko-card-update card :body origin)
+          (toko--show-card card)
+          (run-hooks 'toko-cards-changed-hook)
+          (toko-capture--close))
+      (when (or (not (buffer-modified-p))
+                (yes-or-no-p "Discard the changes of the card? "))
+        (toko-capture--close)))
+    ;; An editor that stays open saves its changes later.
+    (when (buffer-live-p editor)
+      (with-current-buffer editor
+        (when (buffer-modified-p)
+          (toko--edit-schedule))))))
 
 ;;; The list of the cards of a stack
 
