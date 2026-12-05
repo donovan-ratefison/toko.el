@@ -129,7 +129,7 @@ Interactively, use the selected cards and show that panel."
 
 (defconst toko-remind--chips
   '((300 . "In 5 minutes") (1800 . "In 30 minutes") (14400 . "In 4 hours")
-    (tomorrow . "Tomorrow 9:00") (pick . "Pick a time..."))
+    (tomorrow . "Tomorrow 9:00") (pick . "Date and time..."))
   "The choices of the panel Remind me: (VALUE . LABEL).
 A number VALUE is seconds from now.")
 
@@ -138,7 +138,7 @@ A number VALUE is seconds from now.")
 
 (defun toko-remind--time (values)
   "Return the float time of the panel VALUES.
-Signal a `user-error' when the field Remind at is bad."
+Signal a `user-error' when the time of Date and time... is bad."
   (pcase (alist-get 'when values)
     ((and (pred numberp) n) (+ (float-time) n))
     ('tomorrow (toko-ui--tomorrow-9))
@@ -151,7 +151,7 @@ Signal a `user-error' when the field Remind at is bad."
                       (list (json-serialize (vconcat toko-remind--cards))))))
 
 (defun toko-remind--text (time)
-  "Return the float TIME as the text of the field Remind at."
+  "Return the float TIME as the text of the value at of the panel."
   (format-time-string "%F %H:%M" time))
 
 (defun toko-remind--spec ()
@@ -175,42 +175,57 @@ Signal a `user-error' when the field Remind at is bad."
           `((:items ((:type chips :key when :value ,when
                       :options ,(mapcar (lambda (c) (list :value (car c) :label (cdr c)))
                                         toko-remind--chips))
-                     ,@(and (eq when 'pick)
-                            `((:type field :key at :prompt "Remind at" :value ,(alist-get 'at values)
-                               :placeholder "+2h, 18:00, fri 9:00" :submit t
-                               :error ,(toko-ui--error #'toko-ui--parse-time (alist-get 'at values))))))))
+                     ,@(and (eq when 'pick) time
+                            `((:type buttons
+                               :buttons ((:key pick-time :label ,(concat (toko-ui--date time) " · Change...")))))))))
           :buttons `(,@(and old '((:key clear :label "Clear reminder")))
                      (:key cancel-button :label "Cancel" :hint "Esc")
                      (:key set :label "Set" :hint "RET" :primary t)))))
 
-(defun toko-remind--show (&optional focus)
-  "Show the panel Remind me, with the focus on the item FOCUS."
-  (rary-show-panel (append (and focus (list :focus focus)) (toko-remind--spec))
-                   #'toko-remind--callback))
+(defun toko-remind--show ()
+  "Show the panel Remind me."
+  (rary-show-panel (toko-remind--spec) #'toko-remind--callback))
+
+(defun toko-remind--pick (back)
+  "Show the time picker of the panel Remind me.
+Choose sets the value at and the chips to Date and time..., then shows
+the panel again.  Cancel shows the panel again; when the value at is
+not a good time, the chips get BACK."
+  (toko-ui-read-time
+   "Remind at" (ignore-errors (toko-ui--parse-time (alist-get 'at toko-remind--values)))
+   (lambda (time)
+     (setf (alist-get 'at toko-remind--values) (toko-remind--text time)
+           (alist-get 'when toko-remind--values) 'pick)
+     (toko-remind--show))
+   (lambda ()
+     (unless (ignore-errors (toko-ui--parse-time (alist-get 'at toko-remind--values)))
+       (setf (alist-get 'when toko-remind--values) back))
+     (toko-remind--show))))
 
 (defun toko-remind--callback (action values)
-  "Answer the ACTION of the panel Remind me with its VALUES."
-  (pcase action
-    ('change
-     (let ((pick (and (eq (alist-get 'when values) 'pick)
-                      (not (eq (alist-get 'when toko-remind--values) 'pick)))))
-       (setq toko-remind--values values)
-       (rary-panel-update (toko-remind--spec))
-       (when pick
-         (rary-panel-edit 'at))))
-    ('set
-     (setq toko-remind--values values)
-     (let ((time (condition-case err
-                     (toko-remind--time values)
-                   ;; A bad time: the panel comes back with the field.
-                   (user-error (toko-remind--show 'at)
-                               (signal (car err) (cdr err))))))
-       (toko-remind toko-remind--cards time)))
-    ('clear (toko-remind toko-remind--cards nil))))
+  "Answer the ACTION of the panel Remind me with its VALUES.
+Date and time... and the button of its time show the time picker."
+  (let ((old toko-remind--values))
+    ;; The value at is not an item of the panel: it stays.
+    (setq toko-remind--values (append values (and (assq 'at old) (list (assq 'at old)))))
+    (pcase action
+      ('change
+       (if (and (eq (alist-get 'when values) 'pick) (not (eq (alist-get 'when old) 'pick)))
+           (toko-remind--pick (alist-get 'when old))
+         (rary-panel-update (toko-remind--spec))))
+      ('pick-time (toko-remind--pick (caar toko-remind--chips)))
+      ('set
+       (let ((time (condition-case err
+                       (toko-remind--time toko-remind--values)
+                     ;; A bad time: the time picker shows.
+                     (user-error (toko-remind--pick (caar toko-remind--chips))
+                                 (signal (car err) (cdr err))))))
+         (toko-remind toko-remind--cards time)))
+      ('clear (toko-remind toko-remind--cards nil)))))
 
 (defun toko-remind--dialog (cards)
   "Show the panel Remind me of CARDS on the current board.
-With a reminder, the panel starts with \"Pick a time...\" and its time."
+With a reminder, the panel starts with \"Date and time...\" and its time."
   (toko--board-check)
   (rary-actions-hide t)
   (setq toko-remind--cards cards

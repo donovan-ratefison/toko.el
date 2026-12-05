@@ -137,14 +137,19 @@ The Send dialog shows all options (More options).
             (should (equal agent "fake"))
             (should (equal model "sonnet"))
             (should (< (abs (- at (+ (float-time) 3600))) 60)))
-          ;; Pick a time... shows the field Send at and starts its edit.
+          ;; Date and time... shows the time picker; RET in its field chooses.
           (rary-select (list q))
           (call-interactively #'toko-send-to-agent)
-          (ert-simulate-keys (kbd "+ 2 h RET")
-            (rary-panel--set 'when 'pick))
-          (should (equal (toko-ui-test--value 'at) "+2h"))
           (should (equal (toko-ui-test--labels 'when)
-                         '("Send now" "In 1 hour" "Tomorrow 9:00" "Pick a time...")))
+                         '("Send now" "In 1 hour" "Tomorrow 9:00" "Date and time...")))
+          (rary-panel--set 'when 'pick)
+          (should (equal (plist-get (rary-panel) :title) "Send at"))
+          (ert-simulate-keys (kbd "+ 2 h RET")
+            (rary-panel-accept))
+          (should (eq (toko-ui-test--value 'when) 'pick))
+          (should (< (abs (- (toko-ui--parse-time (alist-get 'at (plist-get toko-ui--send :values)))
+                             (+ (float-time) 7200)))
+                     60))
           (rary-panel-cancel)
           ;; C-u a sends at once with the last choices, without the dialog.
           (rary-select (list q))
@@ -199,8 +204,11 @@ The Send dialog shows all options (More options).
             (setq toko-ui--send-more nil)
             (rary-select (list q))
             (call-interactively #'toko-send-later)
-            (should (eq (toko-ui-test--value 'when) 'pick))
-            (should (toko-ui-test--item 'at))
+            (should (equal (plist-get (rary-panel) :title) "Send at"))
+            ;; Esc in the picker shows the long dialog, without a time.
+            (rary-panel-cancel)
+            (should (toko-ui-test--item 'when))
+            (should (eq (toko-ui-test--value 'when) 'now))
             (rary-panel-cancel)
             (should-not toko-ui--send-more)))))))
 

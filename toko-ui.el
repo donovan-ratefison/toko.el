@@ -28,6 +28,9 @@
 ;;   Emacs theme), background color and pattern of the board, and the
 ;;   look of the new boards.  The Toko look is the default: the colors
 ;;   of the Toko app (`toko-look-colors').
+;; - `toko-ui-read-time': the time picker of a scheduled send (Date and
+;;   time... of the Send dialog, `A') and of a reminder: quick times, a
+;;   calendar and the field Time ("18:00", "in 10 min", "fri 9:00").
 ;;
 ;; A board also gets its title pill ("NAME  N cards") and its empty
 ;; hint.  A free text (a custom model, the extra arguments, a time, a
@@ -67,7 +70,8 @@
           presets (see `toko-ui--group-key') and per other preset (see
           `toko-ui--flag-key') of the agent, clear, extra (the text of the
           field Extra arguments), context, when (`now', `hour',
-          `tomorrow' or `pick'), at (the text of the field Send at) and,
+          `tomorrow' or `pick'), at (the time of Date and time..., a
+          text \"%F %H:%M\", see `toko-ui--send-pick') and,
           with several cards, cards (`together' or `each').
 :history  The agent of `toko-ui--extra-history', or nil.
 :more     Non-nil when the dialog shows all its options.")
@@ -152,14 +156,25 @@ Signal a `user-error' when the custom model is not a valid name."
                                    (decoded-time-year d) nil -1 nil)))))
 
 (defun toko-ui--parse-time (text)
-  "Return the float time of TEXT, an Org date with a time.
-For example \"+1h\", \"18:00\", \"fri 9:00\" or \"tomorrow 9:00\".  Signal a
-`user-error' when TEXT is empty, unknown to Org, or past."
+  "Return the float time of TEXT, a time from now or an Org date with a time.
+A time from now is a number and a unit, with \"in\" or \"+\" before it
+or not: \"in 10 min\", \"10m\", \"+2h\", \"in 3 days\", \"1w\".  The units are
+m, min, mins, minute, minutes, h, hr, hrs, hour, hours, d, day, days,
+w, week and weeks, in any case.  Thus \"+1m\" is 1 minute here, not 1
+month as in Org.  Another TEXT goes to Org: for example \"18:00\",
+\"fri 9:00\", \"tomorrow 9:00\" or \"+2d 10:00\".  Signal a `user-error'
+when TEXT is empty, unknown, or past."
   (require 'org)
   (let* ((now (decode-time))
          (read (lambda (s) (ignore-errors (float-time (encode-time (org-read-date-analyze s now now))))))
-         (text (replace-regexp-in-string "\\_<tomorrow\\_>" "+1d" (string-trim (or text "")) t t))
-         (time (funcall read text)))
+         (case-fold-search t)
+         (text (string-trim (or text "")))
+         (time (if (string-match "\\`\\(?:in\\s-*\\|\\+\\s-*\\)?\\([0-9]+\\)\\s-*\\(m\\|mins?\\|minutes?\\|h\\|hrs?\\|hours?\\|d\\|days?\\|w\\|weeks?\\)\\'"
+                                 text)
+                   (+ (float-time) (* (string-to-number (match-string 1 text))
+                                      (alist-get (downcase (aref (match-string 2 text) 0))
+                                                 '((?m . 60) (?h . 3600) (?d . 86400) (?w . 604800)))))
+                 (funcall read (replace-regexp-in-string "\\_<tomorrow\\_>" "+1d" text t t)))))
     (cond ((string-empty-p text) (user-error "Type a time"))
           ;; Org reads a text that it does not know as now.
           ((or (null time) (= time (funcall read ""))) (user-error "Cannot read this time"))
@@ -173,11 +188,149 @@ For example \"+1h\", \"18:00\", \"fri 9:00\" or \"tomorrow 9:00\".  Signal a
 
 (defun toko-ui--time (values)
   "Return the float time of the dialog VALUES, or nil for now.
-Signal a `user-error' when the field Send at is bad."
+Signal a `user-error' when the time of Date and time... is bad."
   (pcase (alist-get 'when values)
     ('hour (+ (float-time) 3600))
     ('tomorrow (toko-ui--tomorrow-9))
     ('pick (toko-ui--parse-time (alist-get 'at values)))))
+
+;;; The time picker
+
+(defun toko-ui--ymd (time)
+  "Return the day of the float TIME as (YEAR MONTH DAY), the dates of rary."
+  (let ((d (decode-time time)))
+    (list (decoded-time-year d) (decoded-time-month d) (decoded-time-day d))))
+
+(defun toko-ui--at (day hour minute)
+  "Return the float time of DAY (YEAR MONTH DAY) at HOUR:MINUTE.
+A DAY or an HOUR out of range goes to the next month or day."
+  (float-time (encode-time (list 0 minute hour (nth 2 day) (nth 1 day) (car day) nil -1 nil))))
+
+(defun toko-ui--clock (text)
+  "Return (HOUR MINUTE) when TEXT is a time of day only, else nil.
+For example \"18\", \"18:00\", \"9:05\", \"18h\" or \"18h30\"."
+  (let ((text (string-trim text))
+        (case-fold-search t))
+    (when (string-match "\\`\\([0-9]\\{1,2\\}\\)\\(?:[:h]\\([0-9]\\{2\\}\\)?\\)?\\'" text)
+      (let ((hour (string-to-number (match-string 1 text)))
+            (minute (string-to-number (or (match-string 2 text) "0"))))
+        (and (< hour 24) (< minute 60) (list hour minute))))))
+
+(defun toko-ui--in (time)
+  "Return the delay from now to the float TIME in short.
+For example \"in 8 min\", \"in 3 h 20 min\" or \"in 2 days\"."
+  (let ((minutes (round (- time (float-time)) 60)))
+    (cond ((< minutes 60) (format "in %d min" minutes))
+          ((< minutes 1440) (format "in %d h%s" (/ minutes 60)
+                                    (if (zerop (% minutes 60)) "" (format " %d min" (% minutes 60)))))
+          (t (concat "in " (toko--count (round minutes 1440) "day"))))))
+
+(defconst toko-ui--quick-times
+  '((min10 . "In 10 min") (hour . "In 1 hour") (tomorrow . "Tomorrow 9:00") (monday . "Monday 9:00"))
+  "The quick times of `toko-ui-read-time': (KEY . LABEL).")
+
+(defun toko-ui--quick-time (key)
+  "Return the float time of the quick time KEY of `toko-ui--quick-times'.
+Monday is the next Monday, never today."
+  (let ((d (decode-time)))
+    (pcase key
+      ('min10 (+ (float-time) 600))
+      ('hour (+ (float-time) 3600))
+      ('tomorrow (toko-ui--tomorrow-9))
+      ('monday (toko-ui--at (list (decoded-time-year d) (decoded-time-month d)
+                                  (+ (decoded-time-day d) 1 (mod (- (decoded-time-weekday d)) 7)))
+                            9 0)))))
+
+(defun toko-ui--time-spec (title quick day text time error)
+  "Return the spec of the time panel TITLE.
+QUICK is the key of the quick time or nil, DAY the day of the calendar,
+TEXT the text of the field Time.  TIME is the float time that the panel
+gives, ERROR the error of the field or nil."
+  (list :title title :icon (toko--icon "clock") :width 440
+        :sections
+        `((:items ((:type chips :key quick :value ,quick
+                    :options ,(mapcar (lambda (q) (list :value (car q) :label (cdr q))) toko-ui--quick-times))
+                   (:type calendar :key day :value ,day :month ,(take 2 day)
+                    :today ,(toko-ui--ymd (float-time)) :first-day 1)
+                   (:type field :key text :label "Time" :value ,text
+                    :placeholder "18:00, in 10 min, fri 9:00" :submit t
+                    :detail ,(and (not error) (concat (toko-ui--date time) " · " (toko-ui--in time)))
+                    :error ,error))))
+        :buttons '((:key cancel-button :label "Cancel" :hint "Esc")
+                   (:key ok :label "Choose" :hint "RET" :primary t))
+        :focus 'text))
+
+(defun toko-ui-read-time (title default callback &optional cancel)
+  "Show a panel TITLE that reads a time, then call CALLBACK with it.
+The time is a float time.  The panel has quick times (in 10 min, in 1
+hour, tomorrow 9:00, next Monday 9:00), a calendar of the month and the
+field Time.  A quick time gives the day and the time of day.  A day of
+the calendar keeps the time of day.  A text that is a time of day only
+\(\"18:00\", \"18h30\") is on the day of the calendar; another text is
+read by `toko-ui--parse-time' (\"in 10 min\", \"fri 9:00\") and the
+calendar goes to its day.  The detail of the field shows the time and
+the delay, or an error.  A double click on a day chooses it.  DEFAULT
+is the first time, or nil for the next full hour.  CALLBACK runs in the
+current buffer.  A cancel calls CANCEL with no argument, when it is
+non-nil.  The panel replaces the panel that shows."
+  (let* ((board (current-buffer))
+         (time (or default (toko-ui--at (toko-ui--ymd (float-time)) (1+ (decoded-time-hour (decode-time))) 0)))
+         (quick nil)
+         (day (toko-ui--ymd time))
+         ;; Empty: a typed character starts a new text, and the detail
+         ;; of the field shows the time.
+         (text "")
+         (error nil))
+    (cl-labels
+        ((on-day (clock)
+           ;; The time of day CLOCK (HOUR MINUTE) on the day of the calendar.
+           (setq time (toko-ui--at day (car clock) (cadr clock))
+                 error (and (< time (float-time)) "This time is past")))
+         (answer (action values)
+           (let ((new-quick (alist-get 'quick values))
+                 (new-day (alist-get 'day values))
+                 (new-text (or (alist-get 'text values) "")))
+             (cond ((and new-quick (not (eq new-quick quick)))
+                    (setq quick new-quick
+                          time (toko-ui--quick-time quick)
+                          day (toko-ui--ymd time)
+                          text ""
+                          error nil))
+                   ((and new-day (not (equal new-day day)))
+                    (let ((clock (or (toko-ui--clock text)
+                                     (let ((d (decode-time time)))
+                                       (list (decoded-time-hour d) (decoded-time-minute d))))))
+                      (setq quick nil day new-day text (if (toko-ui--clock text) text ""))
+                      (on-day clock)))
+                   ((not (equal new-text text))
+                    (setq quick nil text new-text)
+                    (if-let* ((clock (toko-ui--clock text)))
+                        (on-day clock)
+                      (if (string-blank-p text)
+                          (setq error nil)
+                      (condition-case err
+                          (setq time (toko-ui--parse-time text)
+                                day (toko-ui--ymd time)
+                                error nil)
+                        (user-error
+                         (setq error (let ((m (error-message-string err)))
+                                       (if (equal m "Cannot read this time")
+                                           "Cannot read this time: try 18:00, in 10 min or fri 9:00"
+                                         m)))))))))
+             (pcase action
+               ('change (rary-panel-update (toko-ui--time-spec title quick day text time error)))
+               ('ok (when (and (not error) (< time (float-time)))
+                      (setq error "This time is past"))
+                    (if error
+                        (rary-show-panel (toko-ui--time-spec title quick day text time error) #'answer)
+                      (when (buffer-live-p board)
+                        (with-current-buffer board
+                          (funcall callback time)))))
+               ((or 'cancel 'cancel-button)
+                (when (and cancel (buffer-live-p board))
+                  (with-current-buffer board
+                    (funcall cancel))))))))
+      (rary-show-panel (toko-ui--time-spec title quick day text time error) #'answer))))
 
 (defun toko-ui--agent-row (a clear card)
   "Return the choice row of the agent plist A.
@@ -345,11 +498,10 @@ The short dialog has the agent, the model and Send.  The long one
                    (:type chips :key when :value ,when
                     :options ((:value now :label "Send now") (:value hour :label "In 1 hour")
                               (:value tomorrow :label "Tomorrow 9:00")
-                              (:value pick :label "Pick a time...")))
-                   ,@(and (eq when 'pick)
-                          `((:type field :key at :prompt "Send at" :value ,(alist-get 'at values)
-                             :placeholder "+1h, 18:00, tomorrow 9:00"
-                             :error ,(toko-ui--error #'toko-ui--parse-time (alist-get 'at values))))))))
+                              (:value pick :label "Date and time...")))
+                   ,@(and (eq when 'pick) time
+                          `((:type buttons
+                             :buttons ((:key pick-time :label ,(concat (toko-ui--date time) " · Change...")))))))))
        ;; The context makes the prompt: its preview and the command line
        ;; come under it.  With several cards, the row Cards comes first;
        ;; Together has no Context row (the cards are the context), and
@@ -445,7 +597,7 @@ The short dialog does not show all items: the others keep their values."
   "Show the Send dialog of `toko-ui--send', with the focus on the item FOCUS.
 An item that the short dialog does not have shows the long dialog.  The
 tab herdr-core has all its items in the short dialog."
-  (when (and focus (not (memq focus '(agent model custom-model search terminal hc-at))))
+  (when (and focus (not (memq focus '(agent model custom-model search terminal hc-when))))
     (setf (plist-get toko-ui--send :more) t))
   (rary-show-panel (append (and focus (list :focus focus)) (toko-ui--send-spec))
                    #'toko-ui--send-callback)
@@ -453,8 +605,9 @@ tab herdr-core has all its items in the short dialog."
 
 (defun toko-ui--send-change (values)
   "Answer a change of the Send dialog to VALUES, then show the new state.
-\"Add an agent...\" shows the panel Add an agent.  \"Custom...\" and
-\"Pick a time...\" show their field and start its edit."
+\"Add an agent...\" shows the panel Add an agent.  \"Custom...\" shows
+its field and starts its edit.  \"Date and time...\" shows the time
+picker (see `toko-ui--send-pick')."
   (let* ((old (plist-get toko-ui--send :values))
          (key (car (cl-find-if-not (lambda (kv) (equal (cdr kv) (alist-get (car kv) old))) values)))
          (value (alist-get key values)))
@@ -473,8 +626,25 @@ tab herdr-core has all its items in the short dialog."
       (setf (plist-get toko-ui--send :values) (toko-ui--send-values (rary-panel-values)))
       (pcase (cons key value)
         ('(model . custom) (rary-panel-edit 'custom-model))
-        ('(when . pick) (rary-panel-edit 'at))
-        ('(hc-when . pick) (rary-panel-edit 'hc-at))))))
+        ('(when . pick) (toko-ui--send-pick 'at (alist-get 'when old)))
+        ('(hc-when . pick) (toko-ui--send-pick 'hc-at (alist-get 'hc-when old)))))))
+
+(defun toko-ui--send-pick (key back)
+  "Show the time picker of the Send dialog for the value KEY, `at' or `hc-at'.
+Choose sets KEY to the time as a text \"%F %H:%M\" and its chips
+\(`when' or `hc-when') to `pick', then shows the dialog again.  Cancel
+shows the dialog again; when KEY has no good time, the chips get BACK."
+  (let ((chips (if (eq key 'at) 'when 'hc-when)))
+    (toko-ui-read-time
+     "Send at" (ignore-errors (toko-ui--parse-time (alist-get key (plist-get toko-ui--send :values))))
+     (lambda (time)
+       (setf (alist-get key (plist-get toko-ui--send :values)) (format-time-string "%F %H:%M" time)
+             (alist-get chips (plist-get toko-ui--send :values)) 'pick)
+       (toko-ui--send-show chips))
+     (lambda ()
+       (unless (ignore-errors (toko-ui--parse-time (alist-get key (plist-get toko-ui--send :values))))
+         (setf (alist-get chips (plist-get toko-ui--send :values)) back))
+       (toko-ui--send-show chips)))))
 
 (defun toko-ui--send-target ()
   "Return the node of the card of the Send dialog, or the list of its nodes.
@@ -485,7 +655,8 @@ A list has 2 or more nodes, in reading order.  A node that went is nil."
 
 (defun toko-ui--send-go (values)
   "Send the card or the cards of the dialog with VALUES.
-A bad field shows the dialog again with the focus on it."
+A bad field shows the dialog again with the focus on it; a bad time
+shows the time picker."
   (if (eq (alist-get 'tab values) 'herdr)
       (toko-ui--herdr-go values)
     (toko-ui--direct-go values)))
@@ -505,7 +676,9 @@ A bad field shows the dialog again with the focus on it."
                            (progn (setq field 'at) (toko-ui--time values)))
                    (user-error
                     (setf (plist-get toko-ui--send :values) values)
-                    (toko-ui--send-show field)
+                    (if (eq field 'at)
+                        (toko-ui--send-pick 'at 'now)
+                      (toko-ui--send-show field))
                     (signal (car err) (cdr err))))))
       (toko-ui--histories nil)
       (let ((replace (plist-get toko-ui--send :replace))
@@ -522,7 +695,8 @@ A bad field shows the dialog again with the focus on it."
 
 (defun toko-ui--send-callback (action values)
   "Answer the ACTION of the Send dialog with its VALUES.
-More options and Fewer options show the dialog again, long or short."
+More options and Fewer options show the dialog again, long or short.
+The button of the chosen time shows the time picker again."
   (pcase action
     ('change (toko-ui--send-change values))
     ('send (toko-ui--send-go (toko-ui--send-values values)))
@@ -531,6 +705,9 @@ More options and Fewer options show the dialog again, long or short."
     ('refresh (toko-ui--herdr-refresh))
     ('add-machine (setf (plist-get toko-ui--send :values) (toko-ui--send-values values))
                   (toko-ui--machine-panel))
+    ((or 'pick-time 'hc-pick-time)
+     (setf (plist-get toko-ui--send :values) (toko-ui--send-values values))
+     (toko-ui--send-pick (if (eq action 'pick-time) 'at 'hc-at) 'now))
     ('more (setf (plist-get toko-ui--send :values) (toko-ui--send-values values))
            (setq toko-ui--send-more (not (plist-get toko-ui--send :more)))
            (setf (plist-get toko-ui--send :more) toko-ui--send-more)
@@ -546,8 +723,10 @@ dialog sends these cards, Together (one send, the default) or One per
 card.  It starts with the last choices: `RET' sends at once.  The
 dialog is short (the agent and the model); its button More options
 shows all options, and the next dialog of the session is long too.
-With LATER non-nil, the dialog is long, the time is \"Pick a
-time...\" and its field has the focus.  PLANNED non-nil is a planned
+With LATER non-nil, the dialog is long, the time is \"Date and
+time...\" and the time picker shows over it at once (see
+`toko-ui--send-pick'): Choose shows the dialog ready to schedule.  A
+planned send with a time shows its time.  PLANNED non-nil is a planned
 send of `toko-queue-planned' with the key :replace, a function: the
 dialog is long and starts with the choices of PLANNED, and Send calls
 :replace with the value of `toko-agent-send'.
@@ -601,12 +780,14 @@ card or cards."
             ((and planned model) (setf (alist-get 'model values) 'custom
                                        (alist-get 'custom-model values) model)))
       (setf (plist-get toko-ui--send :values) values))
-    (when (eq (alist-get 'tab (plist-get toko-ui--send :values)) 'herdr)
-      (toko-ui--herdr-refresh))
-    (toko-ui--send-show (cond ((not (eq (alist-get 'tab (plist-get toko-ui--send :values)) 'herdr))
-                               (and later 'at))
-                              (later 'hc-at)
-                              (t (toko-ui--herdr-focus herdr))))))
+    (let ((hc (eq (alist-get 'tab (plist-get toko-ui--send :values)) 'herdr)))
+      (when hc
+        (toko-ui--herdr-refresh))
+      (toko-ui--send-show (cond ((not hc) (and later 'when))
+                                (later 'hc-when)
+                                (t (toko-ui--herdr-focus herdr))))
+      (when later
+        (toko-ui--send-pick (if hc 'hc-at 'at) 'now)))))
 
 ;;; The tab herdr-core
 
@@ -728,7 +909,7 @@ machine shows its short reason."
 
 (defun toko-ui--herdr-time (values)
   "Return the float time of the tab herdr-core VALUES, or nil.
-Signal a `user-error' when the field Send at is bad."
+Signal a `user-error' when the time of Date and time... is bad."
   (and (eq (alist-get 'hc-when values) 'pick)
        (toko-ui--parse-time (alist-get 'hc-at values))))
 
@@ -739,7 +920,7 @@ hc (name, place, folder, agent and machine), the list of the terminals
 \(see `toko-ui--herdr-rows'), and the buttons New session... (claude or
 pi in a new terminal, then the send), Add a machine... (see
 `toko-ui--machine-panel') and Refresh.  At
-the right: When (Now, When idle, At a time...), the context and Clear
+the right: When (Now, When idle, Date and time...), the context and Clear
 context first.  Without hc, it says so."
   (let* ((opts (plist-get toko-ui--send :options))
          (values (plist-get toko-ui--send :values))
@@ -788,11 +969,10 @@ context first.  Without hc, it says so."
        (:label "When" :column 2
         :items ((:type chips :key hc-when :value ,when
                  :options ((:value now :label "Now") (:value idle :label "When idle")
-                           (:value pick :label "At a time...")))
-                ,@(and (eq when 'pick)
-                       `((:type field :key hc-at :prompt "Send at" :value ,(alist-get 'hc-at values)
-                          :placeholder "+1h, 18:00, tomorrow 9:00"
-                          :error ,(toko-ui--error #'toko-ui--parse-time (alist-get 'hc-at values)))))))
+                           (:value pick :label "Date and time...")))
+                ,@(and (eq when 'pick) time
+                       `((:type buttons
+                          :buttons ((:key hc-pick-time :label ,(concat (toko-ui--date time) " · Change..."))))))))
        (:label "Context" :column 2
         :items (,@(and (not cards) (list (toko-ui--context-item context opts)))
                 (:type toggle :key hc-clear :label "Clear context first" :value ,(alist-get 'hc-clear values)))))
@@ -801,7 +981,7 @@ context first.  Without hc, it says so."
 
 (defun toko-ui--herdr-go (values)
   "Send the card or the cards of the dialog to the terminal of hc of VALUES.
-Several cards go in one prompt.  A bad time shows the dialog again."
+Several cards go in one prompt.  A bad time shows the time picker."
   (let ((node (toko-ui--send-target))
         (address (alist-get 'terminal values)))
     (unless (and (stringp address) (toko-herdr-agent-installed-p))
@@ -813,7 +993,7 @@ Several cards go in one prompt.  A bad time shows the dialog again."
                     (or (toko-ui--herdr-time values) (and (eq (alist-get 'hc-when values) 'idle) 'idle))
                   (user-error
                    (setf (plist-get toko-ui--send :values) values)
-                   (toko-ui--send-show 'hc-at)
+                   (toko-ui--send-pick 'hc-at 'now)
                    (signal (car err) (cdr err)))))
           (replace (plist-get toko-ui--send :replace)))
       (setq toko-ui--send nil)

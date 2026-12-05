@@ -175,9 +175,10 @@ NODE can also be a list of 2 or more card nodes: see `toko-agent-send'.
 CONTEXT, CLEAR, MODEL and EXTRA are the options of `toko-agent-send'.  The
 table scheduled keeps the send until it starts.  At TIME the send goes
 through the queue of AGENT.  Return the ID of the scheduled send.
-AGENT nil shows the Send dialog of NODE with the field Send at
-\(`toko-send-dialog') in place of a send.  Interactively, use the
-selected card, or the selected cards, and show that dialog."
+AGENT nil shows the Send dialog of NODE and the time picker
+\(`toko-send-dialog', `toko-ui-read-time') in place of a send.
+Interactively, use the selected card, or the selected cards, and show
+that dialog."
   (interactive (list (toko-agent--selection) nil nil))
   (if agent
       (toko-agent-send node agent :when time :model model :context context :clear clear :extra extra)

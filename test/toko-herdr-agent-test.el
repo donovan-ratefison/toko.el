@@ -131,7 +131,7 @@ the waits are short."
     ;; The next dialog opens on the tab herdr-core.
     (toko-send-dialog (rary-node q))
     (should (eq (alist-get 'tab (rary-panel-values)) 'herdr))
-    (should (equal (toko-ui-test--labels 'hc-when) '("Now" "When idle" "At a time...")))
+    (should (equal (toko-ui-test--labels 'hc-when) '("Now" "When idle" "Date and time...")))
     ;; The badge counts the queued sends of the terminal.
     (rary-panel-cancel)
     (toko-agent-send (rary-node q) "herdr-core:t2g")

@@ -422,7 +422,7 @@ cards, and `l1' the live node of the running send."
       (toko-tasks-test--open q3)
       (rary-panel-accept)
       (should (eq (toko-ui-test--value 'when) 'pick))
-      (should (equal (toko-ui-test--value 'at)
+      (should (equal (alist-get 'at (plist-get toko-ui--send :values))
                      (format-time-string "%F %H:%M" (caar (toko--select "SELECT at FROM scheduled")))))
       (rary-panel--set 'when 'now)
       (rary-panel-accept)
