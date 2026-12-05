@@ -236,7 +236,25 @@ resized keeps its height. This fit is not an undo step.
   nothing. `C-x C-s` saves and keeps the editor open, with its title
   line.
 - `RET` opens the editor of the card. A save of the editor saves the
-  card and keeps the old text in the history. Send in the header line
+  card and keeps the old text in the history.
+- The editor saves by itself. One second after your last key
+  (`toko-edit-autosave-delay`, default 1.0), the card gets the title
+  and the text of the editor. The editor stays open, and point does
+  not move. Set the option to nil to stop the automatic save. The
+  editor of a card of a stack saves by itself too.
+- One edit keeps one version in the history: the text of the card
+  before the edit. The edit starts when the editor opens and ends when
+  it closes. The automatic saves and `C-x C-s` of the same edit add no
+  other version (see [History](#history)).
+- Cancel (`C-c C-k`) undoes the edit. When the title or the text of
+  the card changed after the open of the editor, it asks "Undo the
+  changes of this edit?". Yes puts back the title and the text of the
+  open, as one undo step of the board, and closes the editor. No keeps
+  the editor open. When the card did not change, Cancel closes the
+  editor. It asks "Drop the changes of this node?" first when the
+  editor has text that is not saved yet. Cancel never shows the Send
+  dialog.
+- Send in the header line
   of the editor (`C-c C-x S`, `toko-edit-send`) saves the card, closes
   the editor and shows the Send dialog of the card.
 - The editor of a card has the look of a card: the text has the sans
@@ -257,6 +275,16 @@ resized keeps its height. This fit is not an undo step.
 - `C-c C-d` in an editor (or its Move button) moves it to its next
   place. toko keeps this place in the database, and the editors of the
   next sessions open there.
+- A click on an empty place of the board (not on a card, without a
+  drag) clears the selection and hides the windows around the board.
+  The editors of the cards of this board save and close. The other
+  windows of the frame go, the side windows too. The windows of the
+  boards stay, and the board keeps the focus. The buffers of the
+  windows stay open: a draft, a capture or a terminal keeps its state.
+  The message "Hid 2 windows; their buffers stay open" gives the
+  number of windows. Set `toko-board-click-hides-windows` to nil to
+  keep the windows. The first click of a double click hides the
+  windows too.
 - The same card can be on several boards. An edit shows on all boards.
 - A paste or a duplicate on the same board makes a copy of the card. A
   paste on another board puts the same card there.
@@ -718,6 +746,8 @@ in a card:
 - Paste image into the card: in the context menu of a card (only when
   the clipboard has an image) and in the command palette (`C-k`).
 - `C-y` in the editor of a card: the link goes at point.
+- `C-y` in the composer of a reply in a thread: the link goes at
+  point, on its own line (see [Reply and fork](#reply-and-fork)).
 
 The clipboard image can be PNG data (a screenshot), the name of an
 image file, or the copied image files of a file manager. toko writes
@@ -2363,7 +2393,9 @@ A thread has one buffer: open it again and you get the same buffer.
   answer.
 - The bodies show formatted, as on the cards: headings, bold, italic,
   lists, inline code and links show without their Markdown or Org
-  markup. A click on a link opens it. The prose uses the face
+  markup. A click on a link opens it. An image shows in the message,
+  480 x 360 pixels at most. Without a graphic display, or when the
+  file is not there, its name shows in gray. The prose uses the face
   `toko-card`. A code block stays monospace on a tint, with the colors
   of its language when Emacs has its major mode (as Org source blocks
   do), and the name of the language at its top. Long lines wrap.
@@ -2413,12 +2445,28 @@ the column of the messages, with the same left edge and width:
   the title." and the counts of the text, live as you type ("12 words ·
   64 chars").
 - An empty composer shows the placeholder "Reply to AGENT...".
-- Its last line has Cancel `C-c C-k` and the primary button Send
-  `C-c C-c`.
+- Its last line has Image, Cancel `C-c C-k` and the primary button
+  Send `C-c C-c`.
 
 The thread scrolls to its end, so the last message sits on the
-composer. The first line is the title, the rest is the body. `C-c C-c`
-(or Send) makes the card as Reply on the board does: the tag `reply`, a
+composer. The first line is the title, the rest is the body. A first
+line with only an image gives a card without a title: all the text is
+the body.
+
+The composer takes images, as the editor of a card does:
+
+- `C-y` pastes the image of the clipboard (see
+  [Paste an image](#paste-an-image)). Without an image, `C-y` pastes
+  the text, as before.
+- `C-c C-x i`, or a click on Image, inserts an image file.
+- `M-x yank-media` pastes an image of the clipboard too.
+
+The image goes in `assets/` of `toko-directory`, and a link goes at
+point, on its own line: Org `[[file:assets/NAME.png]]`, Markdown
+`![NAME](assets/NAME.png)`. The thread shows the image in the message.
+The send gives the agent the absolute path of the image.
+
+`C-c C-c` (or Send) makes the card as Reply on the board does: the tag `reply`, a
 place under the answer on the board of the answer, an edge from the
 answer. Then it sends the card to the agent of the last answer, in the
 session of that answer. `C-c C-k` (or Cancel) closes the composer
@@ -2524,9 +2572,12 @@ collapsed stack gets its place in the layout at the next expand.
 | Context menu > Delete, Delete button | Removes the stack and shows the cards again, in the layout of Expand. No card is deleted. |
 
 In the list, a click on a row (or the arrow keys, then `RET` or Open)
-opens the card in an editor: the stack stays collapsed. `C-c C-c` (or
-the Save button) saves the card, `C-c C-k` (or Cancel) closes the
-editor. Expand expands the stack, Open thread shows the thread of its
+opens the card in an editor: the stack stays collapsed. The editor
+saves by itself, as the editor of a card on the board. `C-c C-c` (or
+the Save button) saves the card and closes the editor. `C-c C-k` (or
+Cancel) closes the editor. When the card changed after the open, it
+asks "Undo the changes of this edit?" first: Yes puts back the text of
+the open. Expand expands the stack, Open thread shows the thread of its
 last card, and Show (Last, First, None) changes the shown card.
 `<escape>` or a click out of the panel closes it.
 
@@ -2635,8 +2686,10 @@ shows the time. `RET` (Set) sets the reminder, and a toast says
 `h` on a card (or History in its context menu, or History in the
 library panel) shows the versions of its text in the buffer
 `*toko history: TITLE*`.
-A save of the card editor keeps the old text in the history (the last
-50 texts). The history keeps the text only, not the title or the tags.
+An edit of the card keeps the old text in the history (the last 50
+texts). One edit is one version, from the open of the editor to its
+close: the automatic saves and `C-x C-s` of the edit add no other
+version. The history keeps the text only, not the title or the tags.
 A card has one history buffer: open it again and you get the same
 buffer. The buffer shows each change of the card at once.
 
