@@ -363,6 +363,30 @@ cards, and `l1' the live node of the running send."
       (should (equal (mapcar (lambda (s) (plist-get s :label)) (plist-get (rary-panel) :sections))
                      '("Running"))))))
 
+(ert-deftest toko-tasks-test-scheduled ()
+  "A scheduled send shows the tasks button; its toast opens Tasks on its row."
+  (toko-queue-test--with-agent
+    (let* ((toast nil)
+           (id (cl-letf (((symbol-function 'rary-show-toast) (lambda (&rest args) (setq toast args))))
+                 (toko-send-later (rary-node q) "fake" (+ (float-time) 3600))))
+           (button (toko-tasks-test--button)))
+      (should (equal (car toast) (format "Scheduled: fake gets \"Refactor the parser\" %s"
+                                         (toko-queue--when (list :at (+ (float-time) 3600))))))
+      (should (equal (plist-get (cdr toast) :action) "Change"))
+      (should (equal (plist-get button :badge) "1"))
+      (should-not (plist-get button :progress))
+      (should (string-search "1 scheduled" (plist-get button :tip)))
+      (should (equal (toko-queue-test--mode-line) "toko: 1 scheduled"))
+      ;; Change: the Tasks panel opens with the row of the send.
+      (with-temp-buffer
+        (funcall (plist-get (cdr toast) :callback)))
+      (should (equal (plist-get (rary-panel) :title) "Tasks"))
+      (should (equal (alist-get 'planned (rary-panel-values)) (cons 'scheduled id)))
+      (rary-panel-cancel)
+      (toko-queue-cancel id)
+      (should-not (toko-tasks-test--button))
+      (should (equal toko-queue--mode-line "")))))
+
 (ert-deftest toko-tasks-test-edit ()
   "Edit (RET) shows the Send dialog with the planned choices; Send replaces the send."
   (toko-tasks-test--with-queue

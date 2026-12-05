@@ -27,10 +27,10 @@
 ;;   planned sends (`toko-queue-planned': queued and scheduled) and the
 ;;   inbox.  A planned send can change there: edit its choices, send it
 ;;   now, move it in its queue or cancel it.  The first toolbar button of
-;;   each board shows while a send runs or waits, or while the inbox has
-;;   items.  `toko-tasks-next' (J) opens the oldest item.
-;; - `toko-agent-mode-line-mode': the number of running and queued
-;;   sends and of items in the mode line, with a spinner while a send
+;;   each board shows while a send runs, waits or is scheduled, or while
+;;   the inbox has items.  `toko-tasks-next' (J) opens the oldest item.
+;; - `toko-agent-mode-line-mode': the number of running, queued and
+;;   scheduled sends and of items in the mode line, with a spinner while a send
 ;;   runs.  `toko-runs' lists the sends, then the items.
 ;; - A toast on the board of the run, or on the board of the selected
 ;;   window, and a desktop notification when an answer comes or a run
@@ -152,7 +152,8 @@ A send whose time passed while Emacs was closed starts at once.  Then
 the queued sends of the table queued come back (`toko-queue-resume').
 A saved send of the last session with a dangerous preset waits: the
 resume asks first (`toko-queue--ask-held').  The database calls this
-function each time it opens."
+function each time it opens.  Then the mode line shows the scheduled
+sends."
   (let ((held (toko-queue--held)))
     (when (or held (toko--select "SELECT 1 FROM queued LIMIT 1"))
       ;; Not inside the open of the database: the sends open board buffers.
@@ -163,7 +164,9 @@ function each time it opens."
   ;; The labels of the scheduled sends and of the reminders.
   (clrhash toko--card-labels)
   (pcase-dolist (`(,card) (toko--select "SELECT card FROM scheduled UNION SELECT card FROM reminders"))
-    (puthash card (toko-queue--labels card) toko--card-labels)))
+    (puthash card (toko-queue--labels card) toko--card-labels))
+  ;; The mode line counts the scheduled sends.
+  (toko-queue--update-mode-line))
 
 ;;;###autoload
 (defun toko-send-later (node agent time &optional context clear model extra)
@@ -195,8 +198,14 @@ of the scheduled send."
     (toko-queue--arm id time)
     (toko-queue--show-labels card)
     (toko-queue--scheduled-changed)
-    (message "%s gets \"%s\" at %s" agent (plist-get (toko-card card) :title)
-             (format-time-string "%F %H:%M" time))
+    (let ((buf (current-buffer)))
+      (toko--tell (format "Scheduled: %s gets \"%s\" %s" agent (toko-queue--title card)
+                          (toko-queue--when (list :at (float time))))
+                  :action "Change" :hint (toko--key 'toko-tasks) :timeout 8
+                  :callback (lambda ()
+                              (when (buffer-live-p buf)
+                                (with-current-buffer buf
+                                  (toko-tasks (cons 'scheduled id)))))))
     id))
 
 (defun toko-queue--start (card board agent model context clear extra cards)
@@ -492,14 +501,21 @@ tell it (`toko-tasks--tell').  Return the new item."
       (toko-tasks--tell item)
       item)))
 
-(defun toko-tasks--summary (runs items)
-  "Return the counts of RUNS and of the inbox ITEMS, or \"\".
-For example \"2 running, 1 queued, 1 answered, 1 failed, 1 reminder\".
-A count of zero does not show."
+(defun toko-queue--scheduled-count ()
+  "Return the number of scheduled sends of the open database, or 0.
+This function does not open the database."
+  (if toko--db (caar (sqlite-select toko--db "SELECT count(*) FROM scheduled")) 0))
+
+(defun toko-tasks--summary (runs items &optional scheduled)
+  "Return the counts of RUNS, of SCHEDULED sends and of the inbox ITEMS, or \"\".
+SCHEDULED is a number or nil.  For example \"2 running, 1 queued,
+1 scheduled, 1 answered, 1 failed, 1 reminder\".  A count of zero does
+not show."
   (let* ((queued (cl-count-if (lambda (r) (plist-get r :queued)) runs))
          (kinds (mapcar (lambda (i) (plist-get i :kind)) items)))
     (string-join
      (cl-loop for (n . label) in `((,(- (length runs) queued) . "running") (,queued . "queued")
+                                   (,(or scheduled 0) . "scheduled")
                                    (,(cl-count 'answer kinds) . "answered")
                                    (,(cl-count 'failed kinds) . "failed")
                                    (,(cl-count 'needs-you kinds) . "need you")
@@ -521,17 +537,21 @@ runs or waits."
 
 (defun toko-tasks--button ()
   "Return the toolbar button of the tasks, or nil.
-It shows while a send runs or waits, or while the inbox has items.  Its
-badge is the number of sends, else of items.  A full ring tells that
-nothing runs and items wait.  The color and the ring that turns while
-sends run or wait come from `toko-tasks--look'."
+It shows while a send runs, waits or is scheduled, or while the inbox
+has items.  Its badge is the number of running, queued and scheduled
+sends, else of items.  A full ring tells that nothing runs and items
+wait.  The color and the ring that turns while sends run or wait come
+from `toko-tasks--look'."
   (let* ((runs (toko-agent-runs))
-         (n (length (or runs toko-tasks--items))))
+         (scheduled (toko-queue--scheduled-count))
+         (sends (+ (length runs) scheduled))
+         (n (if (> sends 0) sends (length toko-tasks--items))))
     (when (> n 0)
       (append (list :key 'toko-tasks :icon (toko--icon "inbox")
                     :badge (if (> n 9) "9+" (number-to-string n))
-                    :progress (and (not runs) 1)
-                    :tip (toko--tip (concat "Tasks: " (toko-tasks--summary runs toko-tasks--items))
+                    :progress (and (not runs) toko-tasks--items 1)
+                    :tip (toko--tip (concat "Tasks: " (toko-tasks--summary runs toko-tasks--items
+                                                                           scheduled))
                                     'toko-tasks))
               (toko-tasks--look runs toko-tasks--items)))))
 
@@ -804,24 +824,26 @@ selects it; RET shows its Send dialog."
     ((or 'edit-text 'now 'up 'down 'remove) (toko-tasks--act action))))
 
 ;;;###autoload
-(defun toko-tasks ()
+(defun toko-tasks (&optional pick)
   "Show the running and planned sends, and the answers, failures and reminders.
 On a board, show them in a panel: a click on a running send shows its
 live node, a click on an answer, a failure or a reminder shows its card
 and removes it from the list.  A planned send (queued or scheduled) has
 Edit (RET), Edit text (e), Send now (N), Up (M-<up>), Down (M-<down>)
-and Cancel (k).  When the selected card has a planned send, its row is
-selected.  Outside a board, show `toko-runs'."
+and Cancel (k).  PICK non-nil is the :key of a planned send, for
+example (scheduled . ID): its row is selected.  Else, when the selected
+card has a planned send, its row is selected.  Outside a board, show
+`toko-runs'."
   (interactive)
   (if (not toko--board)
       (toko-runs)
     (rary-actions-hide t)
     (let ((card (when-let* ((id (car (rary-selected-nodes))))
                   (toko--node-card (rary-node id)))))
-      (setq toko-tasks--pick (and card (plist-get (cl-find card (toko-queue-planned)
+      (setq toko-tasks--pick (or pick (and card (plist-get (cl-find card (toko-queue-planned)
                                                            :key (lambda (p) (plist-get p :card))
                                                            :test #'equal)
-                                                  :key))))
+                                                  :key)))))
     (rary-show-panel (toko-tasks--spec) #'toko-tasks--callback)))
 
 ;;; Running sends in the mode line
@@ -835,11 +857,12 @@ selected.  Outside a board, show `toko-runs'."
   (let ((title (plist-get (toko-card card) :title)))
     (if (string-empty-p (or title "")) "(no title)" title)))
 
-(defun toko-queue-mode-line-text (runs &optional items)
+(defun toko-queue-mode-line-text (runs &optional items scheduled)
   "Return the mode line text of the RUNS of `toko-agent-runs' and the inbox ITEMS.
-For example \"toko: 2 running, 3 queued, 1 answered\".  A count of zero
-does not show; no run and no item gives \"\"."
-  (let ((summary (toko-tasks--summary runs items)))
+SCHEDULED is the number of scheduled sends, or nil.  For example
+\"toko: 2 running, 3 queued, 1 scheduled, 1 answered\".  A count of zero
+does not show; no run, no scheduled send and no item gives \"\"."
+  (let ((summary (toko-tasks--summary runs items scheduled)))
     (if (string-empty-p summary) "" (concat "toko: " summary))))
 
 (defconst toko-queue--frames "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -856,11 +879,11 @@ does not show; no run and no item gives \"\"."
   (toko-queue--update-mode-line))
 
 (defun toko-queue--update-mode-line ()
-  "Show the running and the queued sends and the inbox in the mode line.
+  "Show the running, queued and scheduled sends and the inbox in the mode line.
 While a send runs, a spinner turns before the text.  The text has the
 color of `toko-tasks--look', in bold while the inbox has items."
   (let* ((runs (toko-agent-runs))
-         (text (toko-queue-mode-line-text runs toko-tasks--items)))
+         (text (toko-queue-mode-line-text runs toko-tasks--items (toko-queue--scheduled-count))))
     (cond ((and runs (not toko-queue--spinner))
            (setq toko-queue--spinner (run-at-time 0.15 0.15 #'toko-queue--spin)))
           ((and (not runs) toko-queue--spinner)
@@ -889,9 +912,9 @@ color of `toko-tasks--look', in bold while the inbox has items."
 
 (define-minor-mode toko-agent-mode-line-mode
   "Show the number of running and queued sends to agents in the mode line.
-The text shows only while a send runs or waits, or while the inbox has
-items, for example \"toko: 1 running, 2 queued, 1 answered\".  A click
-on it shows `toko-tasks'."
+The text shows only while a send runs, waits or is scheduled, or while
+the inbox has items, for example \"toko: 1 running, 2 queued, 1
+answered\".  A click on it shows `toko-tasks'."
   :global t
   :init-value t
   :group 'toko
