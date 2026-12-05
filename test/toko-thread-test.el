@@ -13,6 +13,7 @@
 (require 'toko-test (expand-file-name "toko-test" (file-name-directory (macroexp-file-name))))
 (require 'toko-thread)
 (defvar goto-address-mode)
+(defvar yank-media--registered-handlers)
 
 (defmacro toko-thread-test--with-db (&rest body)
   "Run BODY with a new database, then kill the thread and reply buffers."
@@ -514,6 +515,114 @@ Cancel gives the reply line back and selects the thread."
         (should-not (get-buffer "*toko reply*"))
         (should (reply-line-p))
         (should (eq (window-buffer (selected-window)) thread))))))
+
+;;; Images
+
+(defconst toko-thread-test--png
+  (expand-file-name "../docs/board.png" (file-name-directory (macroexp-file-name)))
+  "A PNG file of the repository.")
+
+(ert-deftest toko-thread-test-yank-image ()
+  "C-y in the composer: the clipboard image goes to the assets and its link at point.
+The reply card has the link and no title, and the agent gets the
+absolute name of the image."
+  (toko-thread-test--with-db
+    (pcase-let ((`(,buf ,q) (toko-test--agent-board)))
+      (toko-test--with-fake-claude
+        (let* ((bytes (toko--file-bytes toko-thread-test--png))
+               (a1 (with-current-buffer buf (toko-test--send q)))
+               (thread (toko-thread a1))
+               (clip (cons 'png bytes)))
+          (with-current-buffer thread (toko-thread-reply))
+          (cl-letf (((symbol-function 'rary-image--clipboard) (lambda () clip)))
+            (with-current-buffer "*toko reply*"
+              (should (eq (key-binding (kbd "C-y")) #'toko-thread-yank))
+              (should (eq (key-binding (kbd "C-c C-x i")) #'toko-thread-insert-image))
+              (call-interactively #'toko-thread-yank)
+              (should (string-match "\\`\\[\\[file:\\(assets/pasted-[0-9-]+\\.png\\)\\]\\]\n\\'"
+                                    (buffer-string)))
+              (let ((name (match-string 1 (buffer-string))))
+                (should (equal (toko--file-bytes (expand-file-name name toko-directory)) bytes))
+                (insert "Look at it.")
+                ;; No image on the clipboard: C-y pastes the text of the kill ring.
+                (setq clip nil)
+                (kill-new " Thanks.")
+                (call-interactively #'toko-thread-yank)
+                (should (string-suffix-p "Look at it. Thanks." (buffer-string)))
+                (toko-test--with-prompts
+                  (toko-thread-send)
+                  (should (toko-test--wait (lambda () prompts)))
+                  (should (string-search (format "[[file:%s%s]]" toko-directory name) (car prompts))))
+                (should (toko-test--wait (lambda () (= (toko-thread-test--count thread) 4))))
+                (let ((r (nth 2 (with-current-buffer thread (mapcar #'car toko-thread--positions)))))
+                  (should (equal (plist-get (toko-card r) :title) ""))
+                  (should (equal (plist-get (toko-card r) :body)
+                                 (format "[[file:%s]]\nLook at it. Thanks." name))))))))))))
+
+(ert-deftest toko-thread-test-insert-image ()
+  "C-c C-x i and `yank-media' insert a link at point; the Image button is in the mode line.
+A first line with only an image gives no title."
+  (toko-thread-test--with-db
+    (pcase-let* ((`(,q1 . ,_) (toko-thread-test--chain))
+                 (toko-agents '(("claude" :kind claude)))
+                 (thread (toko-thread q1)))
+      (with-current-buffer thread (toko-thread-reply))
+      (with-current-buffer "*toko reply*"
+        (let ((image (string-search "Image" mode-line-format)))
+          (should (functionp (keymap-lookup (get-text-property image 'keymap mode-line-format)
+                                            "<mode-line> <mouse-1>")))
+          (should (string-search "C-y" (get-text-property image 'help-echo mode-line-format))))
+        (insert "Look\n")
+        (cl-letf (((symbol-function 'rary-image--read-file) (lambda (_) toko-thread-test--png)))
+          (call-interactively #'toko-thread-insert-image))
+        (should (equal (buffer-string) "Look\n[[file:assets/board.png]]\n"))
+        (should (file-exists-p (expand-file-name "assets/board.png" toko-directory)))
+        ;; yank-media writes to the assets too, not with the handler of Org.
+        (should (eq (alist-get "image/.*" yank-media--registered-handlers nil nil #'equal)
+                    #'toko-thread--yank-media))
+        (toko-thread--yank-media 'image/png (toko--file-bytes toko-thread-test--png))
+        (should (string-match-p "\\[\\[file:assets/pasted-[0-9-]+\\.png\\]\\]\n\\'" (buffer-string)))))
+    ;; Markdown: the link of a card, with the alt text.  The file of the
+    ;; Org link above keeps its name: the new copy gets a free name.
+    (with-temp-buffer
+      (let ((toko-default-format 'markdown))
+        (toko-thread--insert-images (list 'files toko-thread-test--png))
+        (should (equal (buffer-string) "![board](assets/board-1.png)\n"))))
+    ;; The title rule.
+    (should (equal (toko-thread--split "\n[[file:assets/a.png]]\nHi\n" 'org)
+                   '("" . "[[file:assets/a.png]]\nHi")))
+    (should (equal (toko-thread--split "![a](assets/a.png)" 'markdown) '("" . "![a](assets/a.png)")))
+    (should (equal (toko-thread--split "Look\n[[file:assets/a.png]]" 'org)
+                   '("Look" . "[[file:assets/a.png]]")))
+    (should (equal (car (toko-thread--split "See [[file:assets/a.png]]" 'org))
+                   "See [[file:assets/a.png]]"))))
+
+(ert-deftest toko-thread-test-image-display ()
+  "An image of a message shows in the thread; its alt text stays the text.
+A missing file, or a display without images, shows the alt text only."
+  (toko-thread-test--with-db
+    (let* ((file (expand-file-name "assets/board.png" toko-directory))
+           (q (toko-card-create :title "Look" :body "![board](assets/board.png)\n\n![gone](assets/gone.png)"
+                                :format 'markdown)))
+      (make-directory (file-name-directory file) t)
+      (copy-file toko-thread-test--png file)
+      (toko-thread-add q nil "question")
+      (cl-flet ((display-at (text)
+                  (save-excursion
+                    (goto-char (point-min))
+                    (search-forward text)
+                    (get-text-property (match-beginning 0) 'display))))
+        (cl-letf (((symbol-function 'display-images-p) (lambda (&rest _) t)))
+          (with-current-buffer (toko-thread q)
+            (let ((image (display-at "board")))
+              (should (eq (car image) 'image))
+              (should (equal (plist-get (cdr image) :file) file))
+              (should (equal (plist-get (cdr image) :max-width) 480)))
+            (should-not (display-at "gone"))
+            (kill-buffer)))
+        (cl-letf (((symbol-function 'display-images-p) (lambda (&rest _) nil)))
+          (with-current-buffer (toko-thread q)
+            (should-not (display-at "board"))))))))
 
 (ert-deftest toko-thread-test-close ()
   "Close kills the thread and its composer and gives the window back.

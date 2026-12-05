@@ -198,7 +198,9 @@ The default title \"Answer: ...\" of an answer does not show."
 (defun toko-thread--pango (markup links)
   "Return the Pango MARKUP of rary-text as text with faces.
 LINKS are the (START END TARGET) of `rary-text-links': the links of
-MARKUP get their targets in order.  An image shows its alternative text."
+MARKUP get their targets in order.  An image shows when the display
+can show it and its file is readable, else its alternative text shows.
+The text of an image is its alternative text, also under the image."
   (let ((stack nil) (out nil) (start 0))
     (cl-flet ((put (text)
                 (unless (string-empty-p text)
@@ -211,10 +213,15 @@ MARKUP get their targets in order.  An image shows its alternative text."
           (put (toko-thread--unescape (substring markup start (match-beginning 0))))
           (setq start (match-end 0))
           (cond ((equal tag "img")
-                 (put (propertize (if (string-match "alt=\"\\([^\"]*\\)\"" attrs)
-                                      (toko-thread--unescape (match-string 1 attrs))
-                                    "image")
-                                  'font-lock-face 'shadow)))
+                 (let* ((src (and (string-match "src=\"\\([^\"]*\\)\"" attrs)
+                                  (toko-thread--unescape (match-string 1 attrs))))
+                        (image (and src (display-images-p) (file-readable-p src)
+                                    (ignore-errors
+                                      (create-image src nil nil :max-width 480 :max-height 360)))))
+                   (put (apply #'propertize (if (string-match "alt=\"\\([^\"]*\\)\"" attrs)
+                                                (toko-thread--unescape (match-string 1 attrs))
+                                              "image")
+                               'font-lock-face 'shadow (and image (list 'display image))))))
                 (close (pop stack))
                 (empty nil)
                 (t (let ((face (toko-thread--tag-face tag attrs)))
@@ -368,11 +375,13 @@ returns the regexp of the last line.")
 (defun toko-thread--prose (text format)
   "Return TEXT in FORMAT without its code blocks as text with faces.
 The conversion is the one of the cards (rary-text): the markup
-characters do not show."
+characters do not show.  The names of the images are relative to
+`toko-directory', as on the boards."
   (if (string-blank-p text) ""
-    (toko-thread--pango (if (eq format 'org) (rary-text-org-to-markup text)
-                          (rary-text-markdown-to-markup text))
-                        (rary-text-links text format))))
+    (let ((default-directory (file-name-as-directory toko-directory)))
+      (toko-thread--pango (if (eq format 'org) (rary-text-org-to-markup text)
+                            (rary-text-markdown-to-markup text))
+                          (rary-text-links text format)))))
 
 (defun toko-thread--render-body (text format)
   "Return the TEXT of a card in FORMAT (`org' or `markdown') as text with faces.
@@ -1039,14 +1048,54 @@ Put the card on the board first when it is not there.  Return the node ID."
 
 (defvar-keymap toko-thread-compose-mode-map
   "C-c C-c" #'toko-thread-send
-  "C-c C-k" #'toko-thread-cancel)
+  "C-c C-k" #'toko-thread-cancel
+  "C-y" #'toko-thread-yank
+  "C-c C-x i" #'toko-thread-insert-image)
 
 (define-minor-mode toko-thread-compose-mode
   "Minor mode of the composer of a thread, the buffer *toko reply*.
 The first line is the title of the new card, the rest is its body.
+A first line with only an image gives no title.  C-y pastes the image
+of the clipboard as a link, as in a card.
 
 \\{toko-thread-compose-mode-map}"
   :lighter " Reply")
+
+(defun toko-thread--insert-images (clip)
+  "Insert at point a link to each image of CLIP, each on its own line.
+CLIP is (png . DATA) or (files . FILES), as `rary-image--clipboard'
+returns.  The images go to assets/ of `toko-directory' and the links
+are the links of an image in a card."
+  (let* ((rary-image-assets-directory (expand-file-name "assets" toko-directory))
+         (files (if (eq (car clip) 'png)
+                    (list (rary-image--paste-data (cdr clip)))
+                  (mapcar #'rary-image-import (cdr clip)))))
+    (rary-image--insert-links files (toko-capture--format) toko-directory
+                              (mapcar #'file-name-base (if (eq (car clip) 'png) files (cdr clip))))))
+
+(defun toko-thread-yank ()
+  "In the composer, insert a link to the image of the clipboard, or yank.
+An image of another program (PNG data, an image file name or a file:
+URI) goes to assets/ of `toko-directory', and a link to it goes at
+point.  Else run the command of C-y of the major mode: the text paste
+does not change."
+  (interactive "*")
+  (if-let* ((clip (rary-image--clipboard)))
+      (toko-thread--insert-images clip)
+    (let ((cmd (let ((toko-thread-compose-mode nil)) (key-binding (kbd "C-y")))))
+      (setq this-command (if (memq cmd '(nil toko-thread-yank)) #'yank cmd))
+      (call-interactively this-command))))
+
+(defun toko-thread-insert-image (file)
+  "In the composer, insert a link to the image FILE at point.
+FILE goes to assets/ of `toko-directory' as `rary-image-import' does."
+  (interactive (list (let ((use-dialog-box nil)) (rary-image--read-file "Insert image: "))))
+  (toko-thread--insert-images (list 'files file)))
+
+(defun toko-thread--yank-media (_type data)
+  "Insert a link to the image DATA at point: the handler of `yank-media'.
+DATA must be PNG data."
+  (toko-thread--insert-images (cons 'png data)))
 
 (defun toko-thread--agent (cards)
   "Return the agent of the last answer of CARDS, or read an agent.
@@ -1086,8 +1135,12 @@ types."
                'face 'toko-thread-meta)))
 
 (defun toko-thread--compose-footer (agent)
-  "Return the mode line of the composer: Cancel and Send to AGENT at the right."
-  (let ((buttons (concat (toko-thread--action "Cancel  C-c C-k" #'toko-thread-cancel
+  "Return the mode line of the composer: Image, Cancel and Send to AGENT.
+The buttons are at the right."
+  (let ((buttons (concat (toko-thread--action "Image" #'toko-thread-insert-image
+                                              "Insert an image file (C-c C-x i); C-y pastes an image of the clipboard")
+                         (toko-thread--space 16)
+                         (toko-thread--action "Cancel  C-c C-k" #'toko-thread-cancel
                                               "Close without a card")
                          (toko-thread--space 16)
                          (toko-thread--action "  Send  C-c C-c  " #'toko-thread-send
@@ -1123,6 +1176,8 @@ This is in `kill-buffer-hook' of the composer."
 The header line has the label and the counts, the text has the surface
 of the cards, the mode line has Cancel and Send."
   (toko-format-mode toko-default-format)
+  ;; The image handler of Org or Markdown writes outside of the assets.
+  (yank-media-handler "image/.*" #'toko-thread--yank-media)
   (toko-thread-compose-mode 1)
   (face-remap-add-relative 'default 'toko-thread-answer 'toko-thread)
   (when (facep 'margin)
@@ -1205,14 +1260,27 @@ Interactively, CARD is the message at point.  The rule:
                           (format "Fork of \"%s\" to %s" (plist-get (toko-card card) :title)
                                   (toko-agent-display-name agent)))))
 
+(defun toko-thread--split (text format)
+  "Return (TITLE . BODY) of the TEXT of the composer in FORMAT, or nil.
+See `toko-capture--split'.  When the first line has only an image,
+TITLE is empty and BODY is all the text: the card shows its default
+title."
+  (when-let* ((split (toko-capture--split text)))
+    (if (string-match-p "\\`[ \t\n]*<img[^>]*/>[ \t]*\\(?:\n\\|\\'\\)"
+                        (if (eq format 'org) (rary-text-org-to-markup text)
+                          (rary-text-markdown-to-markup text)))
+        (cons "" (toko-capture--trim text))
+      split)))
+
 (defun toko-thread-send ()
   "Make the card of the reply buffer, close the buffer and send the card.
 The card goes on the board of the card it follows, with an edge (see
 `toko-stack-follow-up'), and the thread buffer shows it."
   (interactive)
   (pcase-let* ((`(,node-card ,parent ,agent ,clear) toko-thread--target)
-               (split (toko-capture--split (buffer-substring-no-properties (point-min) (point-max))))
                (format (toko-capture--format))
+               (split (toko-thread--split (buffer-substring-no-properties (point-min) (point-max))
+                                          format))
                (board (toko-board-buffer (toko-thread--board node-card))))
     (unless split
       (user-error "Write the text first: the first line is the title"))
