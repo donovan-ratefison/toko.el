@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 ### Added
 
 - A click on an empty place of a board (not on a card, without a drag) hides the windows around the board: the editors of the cards of this board save and close, and the other windows of the frame go, the side windows too. The windows of the boards stay, and the board keeps the focus. The buffers stay open, so a draft, a capture or a terminal keeps its state. The message "Hid 2 windows; their buffers stay open" gives the number of windows. The new option `toko-board-click-hides-windows` (default t) turns it off. The new hook `rary-background-click-functions` of rary runs it.
@@ -509,6 +511,7 @@ The first release: Toko in Emacs, on rary boards.
   import into an open board shows its stacks, and Edit in the library
   opens a hidden card.
 
-[Unreleased]: https://github.com/donovan-ratefison/toko.el/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/donovan-ratefison/toko.el/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.3.0
 [0.2.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.2.0
 [0.1.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.1.0
