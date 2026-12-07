@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
 ### Fixed
 
 - toko.el needs rary 0.2.0: `Package-Requires` asked for rary 0.1.0, which does not have `rary-background-click-functions`, `rary-text-link-functions`, the panels and the toasts that toko.el uses. `RARY_REF` is the commit of the rary release `v0.2.0` in place of a commit without a tag.
@@ -516,7 +518,8 @@ The first release: Toko in Emacs, on rary boards.
   import into an open board shows its stacks, and Edit in the library
   opens a hidden card.
 
-[Unreleased]: https://github.com/donovan-ratefison/toko.el/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/donovan-ratefison/toko.el/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.3.1
 [0.3.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.3.0
 [0.2.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.2.0
 [0.1.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.1.0
