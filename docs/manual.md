@@ -487,8 +487,10 @@ nodes move.
    nodes before the tidy when they are wider. The top left corner of
    the nodes stays, and the blocks are on a grid of 20 units.
 5. In a block, the arrow from a card to its column starts at the right
-   side of the card, and the arrow to a plan card at the bottom. Tidy
-   board does not change the kind or the color of an arrow.
+   side of the card, and the arrow to a plan card at the bottom. The
+   arrow goes into the side of its target that faces it: a port that
+   you chose at the target end goes. Tidy board does not change the
+   kind or the color of an arrow.
 
 The nodes glide to their places, then the view shows them all. The
 change is one undo step (`C-/`).

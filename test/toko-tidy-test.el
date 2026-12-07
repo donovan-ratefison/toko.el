@@ -162,7 +162,7 @@
                (g1 (toko-tidy-test--card "G1" 2000 300))
                (g2 (toko-tidy-test--card "G2" 2300 500))
                (s2 (toko-tidy-test--card "S2" 300 2600))
-               (e-qa (rary-add-edge q a :data '(:from-side "left")))
+               (e-qa (rary-add-edge q a :data '(:from-side "left" :to-side "top")))
                (e-ar (rary-add-edge a r :data '(:from-side "right")))
                (e-qp (rary-add-edge q p :label "plan"))
                (_ (rary-add-edge p pa))
@@ -195,6 +195,7 @@
                            (list (+ (nth 2 (toko-test--box p)) 120) (rary-node-y (rary-node p))))))
           ;; The edges start at the right side, a plan at the bottom.
           (should (equal (plist-get (rary-edge-data (rary-edge e-qa)) :from-side) "right"))
+          (should-not (plist-member (rary-edge-data (rary-edge e-qa)) :to-side))
           (should-not (plist-get (rary-edge-data (rary-edge e-ar)) :from-side))
           (should (equal (plist-get (rary-edge-data (rary-edge e-qp)) :from-side) "bottom"))
           ;; The group keeps its inside.
@@ -208,7 +209,7 @@
           ;; One undo step brings all back.
           (rary-undo)
           (should (equal (toko-tidy-test--places) before))
-          (should (equal (plist-get (rary-edge-data (rary-edge e-qa)) :from-side) "left")))))))
+          (should (equal (rary-edge-data (rary-edge e-qa)) '(:from-side "left" :to-side "top"))))))))
 
 (ert-deftest toko-tidy-test-rows ()
   "The blocks go in rows as wide as the window at zoom 1, in reading order."

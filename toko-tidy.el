@@ -268,8 +268,9 @@ A row is at most as wide as the window at zoom 1, or as the nodes now
 when they are wider.  The top left corner of the nodes stays, on the
 grid of `toko-agent--grid'.  In a block, an edge to the column starts
 at the right side of its card, and an edge to a plan card at the
-bottom.  The nodes glide to their places, as one undo step, and the
-view shows them.  Return the number of blocks."
+bottom; such an edge loses its :to-side, so it goes into the side of
+its target that faces it.  The nodes glide to their places, as one
+undo step, and the view shows them.  Return the number of blocks."
   (interactive (list (and (cdr (rary-selected-nodes)) (rary-selected-nodes))))
   (let* ((tops (cl-remove-if (lambda (id) (or (rary-group-parent id)
                                               (eq (rary-node-kind (rary-node id)) 'caption)))
@@ -322,10 +323,15 @@ view shows them.  Return the number of blocks."
     (toko-agent--glide places
                        (lambda ()
                          (pcase-dolist (`(,edge . ,side) sides)
+                           ;; The layout chooses the target side: a :to-side goes.
                            (let ((data (rary-edge-data edge)))
-                             (unless (equal side (plist-get data :from-side))
+                             (unless (and (equal side (plist-get data :from-side))
+                                          (not (plist-member data :to-side)))
                                (rary-update-edge (rary-edge-id edge)
-                                                 :data (plist-put (copy-sequence data) :from-side side)))))))
+                                                 :data (plist-put (cl-loop for (k v) on data by #'cddr
+                                                                           unless (eq k :to-side)
+                                                                           nconc (list k v))
+                                                                  :from-side side)))))))
     (toko-agent--show-places places 1.25)
     (length blocks)))
 
