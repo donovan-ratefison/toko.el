@@ -101,6 +101,8 @@ Copy link in the context menu of a card, `C-y` in an Org note, then
 
 ### The board as text
 
+![The board as text: C-s and "quote" search the board and select "Fix the parser" [1/2], then "Write tests" [2/2], TAB moves the selection and the echo area shows the title of each card, x opens the Org outline of the board at the right, isearch "notes" and RET select "Release notes" on the board, and a click on a card moves point of the outline to its heading](docs/text.gif)
+
 `x` on a board shows its cards as a read-only Org outline, in reading
 order. isearch, occur, ispell, imenu and screen readers such as
 Emacspeak read the cards there, and `RET` on a heading selects its card

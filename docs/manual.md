@@ -2806,6 +2806,8 @@ ID ID".
 
 ### The board as text
 
+![The board as text: C-s and "quote" search the board and select "Fix the parser" [1/2], then "Write tests" [2/2], TAB moves the selection and the echo area shows the title of each card, x opens the Org outline of the board at the right, isearch "notes" and RET select "Release notes" on the board, and a click on a card moves point of the outline to its heading](text.gif)
+
 A board is an image: isearch, occur, avy, ispell, imenu and screen
 readers cannot read its cards. The board as text shows the same board
 as a read-only Org outline in a second buffer, `*toko text: NAME*`.
