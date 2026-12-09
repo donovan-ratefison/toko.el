@@ -21,6 +21,7 @@
 
 (require 'toko)
 (require 'toko-stack)
+(require 'text-property-search)
 
 (declare-function org-link-make-string "ol" (link &optional description))
 
@@ -112,9 +113,12 @@ ID and the property `toko-text-card'."
 ;;; The text buffer
 
 (defun toko-text--goto (id)
-  "Move point to the heading of the node ID and return point, or return nil."
-  (when-let* ((pos (and id (text-property-any (point-min) (point-max) 'toko-text-id id))))
-    (goto-char pos)))
+  "Move point to the heading of the node ID and return point, or return nil.
+The IDs compare with `equal': a click on the board gives a new string."
+  (when-let* ((match (and id (save-excursion
+                               (goto-char (point-min))
+                               (text-property-search-forward 'toko-text-id id t)))))
+    (goto-char (prop-match-beginning match))))
 
 (defun toko-text--id ()
   "Return the node ID of the heading at point, or signal a `user-error'."

@@ -188,8 +188,9 @@ Check that point is on a heading."
       (set-buffer text)
       (should (equal (toko-text-test--heading-id) a))
       (let ((win (get-buffer-window text)))
+        ;; A click gives a new string, not the ID of the node.
         (with-current-buffer board
-          (rary-select (list b)))
+          (rary-select (list (copy-sequence b))))
         (with-current-buffer text
           (goto-char (window-point win))
           (should (equal (toko-text-test--heading-id) b)))
@@ -216,7 +217,7 @@ Check that point is on a heading."
         (should (assq 'toko-board-text toko-palette-commands))
         (should (equal (plist-get (nthcdr 3 (alist-get 'toko-board-text (cdr (rary-context-menu nil 0 0)))) :keys)
                        "x"))
-        (should (member '("x" . "Board as text: search, spell check, screen reader")
+        (should (member '("x" . "Board as text (Org outline)")
                         (plist-get (car (plist-get (cadr (plist-get (toko-ui--help-spec) :sections)) :items))
                                    :rows)))
         (toko-board-text)

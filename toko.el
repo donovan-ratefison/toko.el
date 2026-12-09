@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Donovan
 ;; Author: Donovan
 ;; Version: 0.3.1
-;; Package-Requires: ((emacs "32.0") (rary "0.3.0"))
+;; Package-Requires: ((emacs "32.0") (rary "0.3.1"))
 ;; Keywords: outlines, tools
 ;; URL: https://github.com/donovan-ratefison/toko.el
 ;; SPDX-License-Identifier: GPL-3.0-or-later
