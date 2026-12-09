@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- A board shows no line numbers, also with `global-display-line-numbers-mode` on, and its right part no longer goes outside the window. `RARY_REF` now has the rary commit with this fix.
+
 ## [0.3.1] - 2026-12-07
 
 ### Fixed
