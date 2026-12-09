@@ -28,6 +28,8 @@ For a short overview, see the [README](../README.md).
 - [History](#history)
 - [Works with Emacs](#works-with-emacs)
   - [Links to cards](#links-to-cards)
+  - [The board as text](#the-board-as-text)
+  - [Search the board](#search-the-board)
   - [Bookmarks](#bookmarks)
   - [Project boards](#project-boards)
   - [Completion](#completion)
@@ -340,6 +342,8 @@ above it.
 | `b` | `toko-boards-panel` | Show the boards panel: open, rename, make, import or export a board. |
 | `?` | `toko-help` | Show the welcome panel and the first keys. |
 | `s`, `/` | `toko-library` | Show the library panel on the board: search all cards and put one on the board (see [Library](#library)). |
+| `C-s`, `C-r` | `rary-search` | Search the text of the cards as you type and select the match (see [Search the board](#search-the-board)). |
+| `x` | `toko-board-text` | Show the board as a read-only Org outline in another window, for search, spell check and screen readers (see [The board as text](#the-board-as-text)). |
 | `j` | `toko-find` | Find a card by its title, with completion, and show it on the board. |
 | `G` | `toko-goto-latest` | Select the newest card of the board and zoom to it. Press `G` again to go to the next older card. |
 | `t` | `toko-set-tags` | Set the tags of the selected card. |
@@ -457,6 +461,7 @@ The context menu of the background:
 | Go to latest card | Select the newest card of the board and zoom to it (`G`). |
 | Add | Paste text as node, Add Org heading here..., Add file here..., Insert image..., New group, Live, Card from a buffer..., Card from a file... (see [Capture](#capture)). |
 | Library..., Command palette..., Tag list... | The panels (`/`, `C-k`, `#`). |
+| Board as text | The board as a read-only Org outline (`x`, see [The board as text](#the-board-as-text)). |
 | Board look..., Tidy board | The look panel (`B`), and Tidy board (`Y`, see [Tidy the board](#tidy-the-board)). |
 | View | Fit view, Select all, Lay out, Minimap (`m`, checked when it shows), Show (or Hide) archived cards (`H`), Legend..., Appearance (Auto, Light or Dark, for all of toko), Background. |
 | Agents | Tasks... (`i`), Running sends (`R`), Scheduled sends (`S`), Clear agent context.... |
@@ -2739,7 +2744,8 @@ From Lisp, `(toko-history CARD)` takes a card ID or the node of a card.
 
 ## Works with Emacs
 
-toko.el works with the built-in features of Emacs: Org links,
+toko.el works with the built-in features of Emacs: Org links, the
+board as text (isearch, occur, ispell, imenu and screen readers),
 bookmarks, projects, completion, the diary, the Org agenda and
 org-protocol. Each part below gives the setup when a feature needs one.
 
@@ -2797,6 +2803,95 @@ board shows in another window. The card is selected and shows in the
 window. An archived card comes back from the archive first, as with
 Restore. A link to a card that does not exist gives "No card with the
 ID ID".
+
+### The board as text
+
+A board is an image: isearch, occur, avy, ispell, imenu and screen
+readers cannot read its cards. The board as text shows the same board
+as a read-only Org outline in a second buffer, `*toko text: NAME*`.
+These tools work in this buffer.
+
+Open it from a board:
+
+- `x`.
+- Board as text in the command palette (`C-k`).
+- Board as text in the context menu of the board background.
+- `M-x toko-board-text`.
+
+The buffer shows in another window. Point is on the heading of the
+selected card, else on the first heading.
+
+The outline has these parts:
+
+- The first line is `#+title: NAME (N cards)`.
+- Each node of the board is a level 1 heading, in reading order: from
+  top to bottom, then from left to right. Nodes whose tops are within
+  40 units are on the same row.
+- The heading of a card is its title, or the first line of its text
+  when it has no title. The tags of the card are Org tags (`:tag:`): a
+  character that Org does not accept in a tag becomes `_`.
+- The text of a card is under its heading, each line with 2 spaces at
+  the start. A line of the card that starts with `*` does not become a
+  heading.
+- A card with arrows to other cards has a line `Links: [[toko:ID][Title]], ...`,
+  with the label of the arrow after the title: `Title (label)`.
+- A stack is the heading `Stack: TITLE`, with its hidden cards as
+  level 2 headings, in the order of the stack.
+- An image or another node has its title, or its file name, and no
+  text. The archived cards that the board hides are not in the outline.
+
+| Key | Command | Action |
+|---|---|---|
+| `RET` | `toko-text-select` | Select the card of the heading at point on the board, and go to the board. On an Org link, `RET` also selects the card. |
+| `o` | `toko-text-edit` | Open the editor of the card at point. |
+| `C-c C-o` | `org-open-at-point` | Open the link at point. |
+| `g` | `toko-text-refresh` | Show the current state of the board. |
+| `x` | `toko-text-board` | Go to the board. |
+| `q` | `quit-window` | Close the window of the outline. |
+
+The header line shows these keys. The tools of Emacs that work in the
+outline:
+
+| Tool | Key | Use |
+|---|---|---|
+| isearch | `C-s` | Search the text of all the cards. Then `RET` stops the search and `RET` again selects the card. |
+| occur | `M-s o` | List the lines that match, from all the cards. |
+| avy | your key of `avy-goto-char-timer` | Jump to a word of a card. |
+| ispell | `M-x ispell-buffer` | Check the spelling of all the cards. The outline is read only: put point on the card, then `o` to fix the word in the editor. |
+| imenu | `M-g i` | Go to a card by its title. |
+| Emacspeak | the keys of Emacspeak | Read the cards aloud. The outline has no property drawers, so the screen reader reads only the titles, the tags and the text. |
+
+The outline follows the board. A change of the board (a new card, a
+move, an edit, an arrow) shows in the outline after 0.3 seconds
+without a key. Point stays on the heading of the same card, else on the
+same line. A selection on the board moves point in the window of the
+outline to the heading of the card. When the board closes, its outline
+closes too.
+
+### Search the board
+
+`C-s` on a board searches the titles and the texts of the cards as
+you type. `C-r` starts at the last match. "Search the board..." in the
+context menu of the board background and in the command palette does
+the same.
+
+1. Press `C-s`. The minibuffer shows "Search board: ".
+2. Type a word. At each key, the board selects the first card that
+   has the word, in reading order, and shows it. The end of the
+   minibuffer gives the count and the title: `[2/5] Fix the parser`.
+3. `C-s` goes to the next match, `C-r` to the previous one. `C-s` with
+   no word uses the last word.
+4. `RET` keeps the card selected. `C-g` puts back the selection and
+   the view of before.
+
+The case follows `case-fold-search`. A capital letter in the word
+makes the search case sensitive, as in Isearch.
+
+When you select one card, the echo area shows its title. A screen
+reader such as Emacspeak reads the echo area, so you hear each card as
+`TAB` and `M-<arrow>` move the selection. Set `rary-echo-selection` to
+nil to turn it off. To read the text of all the cards, use
+[The board as text](#the-board-as-text).
 
 ### Bookmarks
 

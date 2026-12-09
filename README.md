@@ -99,6 +99,16 @@ Copy link in the context menu of a card, `C-y` in an Org note, then
 `C-c C-o` on the link opens the card. Manual:
 [Links to cards](docs/manual.md#links-to-cards).
 
+### The board as text
+
+`x` on a board shows its cards as a read-only Org outline, in reading
+order. isearch, occur, ispell, imenu and screen readers such as
+Emacspeak read the cards there, and `RET` on a heading selects its card
+on the board. On the board, `C-s` searches the text of the cards as you
+type, and the echo area tells the selected card to a screen reader.
+Manual: [The board as text](docs/manual.md#the-board-as-text),
+[Search the board](docs/manual.md#search-the-board).
+
 ### A thread you can fold
 
 ![The thread view: v opens the thread of a card, TAB folds one message, S-TAB folds all of them and shows them again, M-g i lists the messages "claude: ..." and jumps to one, and a click on report.py:7 opens the file at line 7](docs/thread.gif)

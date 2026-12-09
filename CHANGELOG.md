@@ -7,6 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- The board as text: `x` on a board (`toko-board-text`), Board as text in the command palette, in the context menu of the board background and in the welcome panel show the board as a read-only Org outline in another window, `*toko text: NAME*`. Each node is a heading in reading order (from top to bottom, then from left to right), with the tags of the card as Org tags, its text indented under it, and a line `Links:` with a `toko:` link for each arrow. A stack shows its hidden cards as level 2 headings. isearch, occur, avy, ispell, imenu and screen readers such as Emacspeak read the cards there. In the outline, `RET` selects the card of the heading on the board, `o` opens its editor, `g` refreshes, `x` goes to the board and `q` closes the window. The outline follows the changes of the board after 0.3 seconds, a selection on the board moves its point, and it closes with its board. New file `toko-text.el`.
+- Search the board: `C-s` and `C-r` on a board (`rary-search` of rary 0.3.0) search the titles and the texts of the cards as you type and select the match. Search the board... is in the command palette, in the context menu of the board background and in the welcome panel. When one card is selected, the echo area shows its title, for a screen reader (`rary-echo-selection`).
+
+### Changed
+
+- toko.el needs rary 0.3.0 (`Package-Requires` and `RARY_REF`).
+
 ### Fixed
 
 - A board shows no line numbers, also with `global-display-line-numbers-mode` on, and its right part no longer goes outside the window. `RARY_REF` now has the rary commit with this fix.

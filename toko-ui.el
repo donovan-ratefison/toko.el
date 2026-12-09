@@ -1307,6 +1307,8 @@ Its banner is the logo of toko at rest (see toko-logo.el)."
                       :rows (,@(rows '((toko-boards-panel . "Boards")
                                        (toko-library . "Library: find a card")
                                        (toko-goto-latest . "Go to the latest card")
+                                       (rary-search . "Search the text of the cards")
+                                       (toko-board-text . "Board as text: search, spell check, screen reader")
                                        (toko-tags . "Tag list: color, style and order")
                                        (toko-palette . "Command palette")
                                        (toko-tasks . "Tasks: running and planned sends, answers")

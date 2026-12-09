@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Donovan
 ;; Author: Donovan
 ;; Version: 0.3.1
-;; Package-Requires: ((emacs "32.0") (rary "0.2.0"))
+;; Package-Requires: ((emacs "32.0") (rary "0.3.0"))
 ;; Keywords: outlines, tools
 ;; URL: https://github.com/donovan-ratefison/toko.el
 ;; SPDX-License-Identifier: GPL-3.0-or-later
@@ -1365,6 +1365,7 @@ A board in its kill has no canvas (`rary--free'): it is skipped too."
   "B" #'toko-look
   "T" #'toko-toggle-appearance
   "m" #'toko-toggle-minimap
+  "x" #'toko-board-text
   "w" #'toko-copy-text
   "W" #'toko-copy-image
   "<remap> <yank>" #'toko-yank
@@ -1417,6 +1418,7 @@ back to it.  Keys of rary boards work, and:
   (require 'toko-ui)
   (require 'toko-remind)
   (require 'toko-herdr-agent)
+  (require 'toko-text)
   ;; A selection of the card of an answer removes it from the inbox.
   (add-hook 'rary-selection-changed-hook #'toko-tasks--selected nil t)
   (add-hook 'rary-background-click-functions #'toko--hide-around nil t))
@@ -1836,6 +1838,7 @@ VALUE.  The other items show KEYS."
       (add 'toko-goto-latest "Go to latest card" 'toko-goto-latest)
       (add 'toko-library "Library..." 'toko-library)
       (add 'toko-palette "Command palette..." 'toko-palette)
+      (add 'toko-board-text "Board as text" 'toko-board-text)
       (add 'toko-toggle-archived (if toko--show-archived "Hide archived cards" "Show archived cards")
            'toko-toggle-archived)
       (add 'toko-archive-done "Archive done cards" 'toko-archive-done)
@@ -1905,7 +1908,7 @@ reachable.  See `toko--menu-layout'.")
     ("Add" paste-text rary-text-add-org-heading rary-text-add-file rary-insert-image
      rary-new-group rary-live toko-capture-buffer toko-capture-file)
     "--"
-    toko-library toko-palette toko-tag-list
+    toko-library toko-palette toko-tag-list search toko-board-text
     "--"
     toko-look toko-tidy-board
     ("View" fit-view select-all layout minimap toko-toggle-archived toko-legend appearance background)
@@ -3263,6 +3266,7 @@ card, then back to the newest after the oldest."
 (autoload 'toko-tags "toko-tags" "Show the tags in a panel: order, color, style and favorite." t)
 (autoload 'toko-legend "toko-tags" "Show the legend of the board: its tags with a style or a color." t)
 (autoload 'toko-palette "toko-palette" "Show the command palette of the board." t)
+(autoload 'toko-board-text "toko-text" "Show this board as a read-only Org outline in another window." t)
 (autoload 'toko-send-dialog "toko-ui" "Show the Send dialog of a card." t)
 (autoload 'toko-help "toko-ui" "Show the welcome panel." t)
 (autoload 'toko-boards-panel "toko-ui" "Show the boards panel." t)

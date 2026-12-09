@@ -440,8 +440,8 @@ the tables keep a fixed pitch and the headings use the ink face."
                       (rary-context-menu nil 0 0)))
                (menu (rary-context-menu nil 0 0)))
           (should (equal (toko-format-test--top menu)
-                         '("New card here" "Paste here" "Go to latest card" "Add" "Library..." "Command palette..." "Tag list..."
-                           "Board look..." "Tidy board" "View" "Agents" "More")))
+                         '("New card here" "Paste here" "Go to latest card" "Add" "Library..." "Command palette..." "Tag list..." "Search the board..."
+                           "Board as text" "Board look..." "Tidy board" "View" "Agents" "More")))
           (should (lookup-key menu [toko-menu-agents toko-runs]))
           (should-not (cl-set-difference (toko-format-test--items raw)
                                          (toko-format-test--items menu))))))))
