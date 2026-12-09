@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
 ### Added
 
 - The board as text: `x` on a board (`toko-board-text`), Board as text in the command palette, in the context menu of the board background and in the welcome panel show the board as a read-only Org outline in another window, `*toko text: NAME*`. Each node is a heading in reading order (from top to bottom, then from left to right), with the tags of the card as Org tags, its text indented under it, and a line `Links:` with a `toko:` link for each arrow. A stack shows its hidden cards as level 2 headings. isearch, occur, avy, ispell, imenu and screen readers such as Emacspeak read the cards there. In the outline, `RET` selects the card of the heading on the board, `o` opens its editor, `g` refreshes, `x` goes to the board and `q` closes the window. The outline follows the changes of the board after 0.3 seconds, a selection on the board moves its point, and it closes with its board. New file `toko-text.el`.
@@ -532,7 +534,8 @@ The first release: Toko in Emacs, on rary boards.
   import into an open board shows its stacks, and Edit in the library
   opens a hidden card.
 
-[Unreleased]: https://github.com/donovan-ratefison/toko.el/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/donovan-ratefison/toko.el/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.4.0
 [0.3.1]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.3.1
 [0.3.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.3.0
 [0.2.0]: https://github.com/donovan-ratefison/toko.el/releases/tag/v0.2.0
