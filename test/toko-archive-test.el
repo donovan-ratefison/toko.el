@@ -229,6 +229,58 @@ In BODY, `one' and `two' are the nodes of the cards \"One\" and \"Two\"."
         (toko-flush)
         (should-not (toko-archive-test--place two))))))
 
+(ert-deftest toko-archive-test-detach-archived-card ()
+  "Detach a hidden or shown archived card with incident arrows, undo, redo and reload."
+  (toko-archive-test--with-board
+    (let* ((card (toko-archive-test--card one))
+           (arrow (rary-add-edge one two :label "incident")))
+      (toko-flush)
+      (rary-select (list one))
+      (toko-archive)
+      (toko-flush)
+      (should-not (rary-node one))
+      (should (toko-archive-test--place one))
+      (should (toko--select "SELECT 1 FROM edges WHERE board = ? AND id = ?"
+                            (list toko--board arrow)))
+      ;; Hidden archive state: detach edits SQL, while undo restores the
+      ;; library placement and the edge without showing the card.
+      (toko-detach-archived-card card)
+      (should-not (toko-archive-test--place one))
+      (should-not (toko--select "SELECT 1 FROM edges WHERE board = ? AND id = ?"
+                                (list toko--board arrow)))
+      (should (plist-get (toko-card card) :archived))
+      (rary-undo)
+      (should (toko-archive-test--place one))
+      (should (toko--select "SELECT 1 FROM edges WHERE board = ? AND id = ?"
+                            (list toko--board arrow)))
+      (should-not (rary-node one))
+      (rary-redo)
+      (should-not (toko-archive-test--place one))
+      (rary-undo)
+      (toko-toggle-archived)
+      (should (rary-node one))
+      (should (rary-edge arrow))
+      ;; Shown archive state has the same undo/redo behavior in the model.
+      (toko-detach-archived-card card)
+      (should-not (rary-node one))
+      (should-not (rary-edge arrow))
+      (rary-undo)
+      (should (rary-node one))
+      (should (rary-edge arrow))
+      (rary-redo)
+      (toko-flush)
+      (should (toko-card card))
+      (should-not (toko-archive-test--place one))
+      (should-not (toko--select "SELECT 1 FROM edges WHERE board = ? AND id = ?"
+                                (list toko--board arrow)))
+      ;; A flush and reload keep the detached library card and no arrow.
+      (toko-archive-test--reopen)
+      (should (toko-card card))
+      (should-not (rary-node one))
+      (should-not (toko-archive-test--place one))
+      (should-not (toko--select "SELECT 1 FROM edges WHERE board = ? AND id = ?"
+                                (list toko--board arrow))))))
+
 (ert-deftest toko-archive-test-done ()
   "Archive done cards archives the cards with the tag done in one undo step."
   (toko-archive-test--with-board
