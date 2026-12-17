@@ -2848,6 +2848,76 @@ the next save writes their placements again."
   "Record `toko--drop-placements' of NODES for a redo.  This is its undo."
   (toko-stack--record #'toko--drop-placements nodes))
 
+(defun toko--detach-archived-placement (placement edges)
+  "Remove archived PLACEMENT and its incident EDGES from this board.
+Keep the card in the library and record the inverse change."
+  (let ((board (nth 0 placement))
+        (node (nth 1 placement)))
+    (toko--transaction
+      (dolist (edge edges)
+        (toko--exec "DELETE FROM edges WHERE board = ? AND id = ?" (list board (nth 1 edge))))
+      (toko--exec "DELETE FROM placements WHERE board = ? AND node = ?" (list board node)))
+    (let ((rary-inhibit-change-hooks t)
+          (rary-inhibit-undo t))
+      (when (rary-node node)
+        (rary-delete-node node))
+      (dolist (edge edges)
+        (when (rary-edge (nth 1 edge))
+          (rary-delete-edge (nth 1 edge)))))
+    (toko-stack--record #'toko--restore-archived-placement placement edges)))
+
+(defun toko--restore-archived-placement (placement edges)
+  "Restore archived PLACEMENT and EDGES on this board; record its inverse."
+  (let ((board (nth 0 placement))
+        (node (nth 1 placement)))
+    (toko--transaction
+      (toko--exec
+       "INSERT OR REPLACE INTO placements
+          (board, node, card, x, y, w, h, z, kind, title, color, data)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+       placement)
+      (dolist (edge edges)
+        (toko--exec
+         "INSERT OR REPLACE INTO edges (board, id, src, dst, label, kind, color, data)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+         edge)))
+    (when (and (eql board toko--board) toko--show-archived (not (rary-node node)))
+      (let ((rary-inhibit-change-hooks t)
+            (rary-inhibit-undo t)
+            (toko--show-archived t))
+        (rary-add-nodes
+         (cl-remove-if-not (lambda (spec) (equal (plist-get spec :id) node))
+                           (toko--placement-nodes board toko--dark)))
+        (toko-stack--draw-edges)))
+    (toko-stack--record #'toko--detach-archived-placement placement edges)))
+
+(defun toko-detach-archived-card (card-id)
+  "Detach archived CARD-ID from the current board, keeping it in the library.
+Remove its placement and incident arrows as one undoable change."
+  (interactive (list (let ((node (rary-node (car (rary-selected-nodes)))))
+                       (or (and node (toko--node-card node))
+                           (user-error "Select an archived card")))))
+  (toko--board-check)
+  (toko-flush)
+  (let* ((card (toko-card card-id))
+         (placement (car (toko--select
+                          "SELECT board, node, card, x, y, w, h, z, kind, title, color, data
+                             FROM placements WHERE board = ? AND card = ?"
+                          (list toko--board card-id)))))
+    (unless (and card (plist-get card :archived))
+      (user-error "Card is not archived"))
+    (unless placement
+      (user-error "Archived card is not on this board"))
+    (let* ((node (nth 1 placement))
+           (edges (toko--select
+                   "SELECT board, id, src, dst, label, kind, color, data FROM edges
+                     WHERE board = ? AND (src = ? OR dst = ?)"
+                   (list toko--board node node))))
+      (rary-undo-group
+        (toko--detach-archived-placement placement edges)))
+    (toko-ui-update-title)
+    card-id))
+
 (defun toko-remove-from-board ()
   "Remove the selected nodes and edges from the board, after a question.
 The cards stay in the library; an archived card loses its place too.
