@@ -11,6 +11,11 @@
 #+BEGIN: toko-kanban
 [[toko:tk-board-998a7980-21fc-4fe4-b3cf-4da6a4d51d89][Open Kanban]] · [[toko:tk-board-627dd3c7-60d2-486f-878d-3519dbb8b07d][Parent]] · [[toko:tk-board-627dd3c7-60d2-486f-878d-3519dbb8b07d][src]]
 
+*Project metrics*  ·  excludes cancelled tasks
+:   Tasks          No active or completed tasks
+:   Closed         0 in 7 days  ·  0 in 30 days
+:   Pricing        No linked tickets
+
 
 | TODO | DOING | BLOCKED | DONE | CANCELLED |
 |---+---+---+---+---|
